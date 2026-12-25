@@ -25,7 +25,7 @@ ignore them, so from then on plain `npm start` is enough. `npm run create-admin 
 ### Add a test shop
 
 1. In **Shops**, choose **+ Add shop**.
-2. Fill in a shop name and state (a GSTIN is needed for GST bills; any valid one works for testing, like `23AAACG1234A1ZF`).
+2. Fill in a shop name and state (a GSTIN is needed for GST bills; any valid one works for testing, like `23AAACG1234A1ZM`).
 3. Give the owner a name, a username and a temporary password.
 4. For **Database URL** type `file:var/shops/test-shop.db` and leave **Database token** empty. A local file is
    accepted only on your computer; the live site accepts only Turso addresses.
@@ -40,12 +40,13 @@ Stop the server with Ctrl+C. To start again from nothing, stop it and delete the
 ```sh
 npm start             # build the screens if needed, then run on http://localhost:3000
 npm test              # 40 tests: security, shop isolation, bills, stock, two devices at once, screens
-npm run loadtest      # load test with 5 shops (results in docs/LOAD-TEST.md)
+npm run loadtest      # load test with 5 shops
 npm run devices       # 20 devices selling the same product until its stock is gone
-npm run dbwork        # database rows read and written per action, against Turso's free allowance
-npm run latency       # each page's time with a slow, far-away database
-npm run e2e           # browser journeys with Playwright (first: npx playwright install chromium)
 ```
+
+Still being added: the slow-database and database-use tests, browser journeys, the backup script for every shop,
+and the hosting guide.
+
 
 ## Put it online
 
