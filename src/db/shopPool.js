@@ -19,6 +19,7 @@ export function checkShopDbUrl(url, { allowLocal = false } = {}) {
 /** Describes a failure without the token or the address, for the admin page and the logs. */
 export function describeDbError(err) {
   const m = String(err?.message || err || '');
+  if (m === OTHER_SHOP) return m;
   if (/401|unauthori[sz]ed|token|jwt/i.test(m)) return 'The database refused the token. It may be wrong, expired or for another database.';
   if (/blocked|quota|limit exceeded|usage/i.test(m)) return 'Turso has blocked this database, most likely because the free monthly limit was passed.';
   if (/not found|404|does not exist/i.test(m)) return 'No database was found at that address.';
@@ -38,6 +39,9 @@ export const shopUnavailable = () => new AppError(503, 'shop_db_unavailable',
  * the first time someone of that shop needs it. A shop whose database fails is retried after `retryMs`, and its failure
  * never touches other shops or the main site.
  */
+/** A database that already belongs to another shop is never used, so one shop's bills can't mix with another's. */
+const OTHER_SHOP = 'This database already holds another shop\'s data. Use a new, empty database.';
+
 export function createShopPool({ shops, box, clock, log = console, max = 100, retryMs = 30_000, open = openDatabase }) {
   const live = new Map(); // shopId → { db, lastUsed }
   const opening = new Map(); // shopId → Promise
@@ -56,6 +60,7 @@ export function createShopPool({ shops, box, clock, log = console, max = 100, re
     try {
       const db = await open(shop.dbUrl, { authToken: box.open(shop.dbTokenEnc), kind: 'shop' });
       // The rule on negative stock is checked inside the shop's database, so it keeps a copy of that switch.
+      if (await db.get('SELECT shop_id FROM shop_settings WHERE shop_id != ? LIMIT 1', shopId)) { db.close(); throw new Error(OTHER_SHOP); }
       const [flags, row] = await Promise.all([shops.flags(shopId), db.get('SELECT allow_negative_stock FROM shop_settings WHERE shop_id = ?', shopId)]);
       const want = flags.allow_negative_stock ? 1 : 0;
       if (!row) await db.run('INSERT INTO shop_settings (shop_id, allow_negative_stock) VALUES (?, ?) ON CONFLICT (shop_id) DO NOTHING', shopId, want);
@@ -104,11 +109,12 @@ export function createShopPool({ shops, box, clock, log = console, max = 100, re
       if (hit) setTimeout(() => hit.db.close(), 5000).unref?.();
     },
     /** Opens a database just to check the address and token work, then brings its tables up to date. */
-    async check(url, token) {
+    /** Can this address and token be used for shop `shopId` (0 for a new shop)? Returns a problem, or null. */
+    async check(url, token, shopId = 0) {
       let db;
       try {
         db = await open(url, { authToken: token, kind: 'shop' });
-        await db.get('SELECT 1 AS ok');
+        if (await db.get('SELECT shop_id FROM shop_settings WHERE shop_id != ? LIMIT 1', shopId)) return OTHER_SHOP;
         return null;
       } catch (err) {
         return describeDbError(err);

@@ -4,3 +4,4 @@ var/
 test-results/
 playwright-report/
 *.db
+backup/

@@ -10,7 +10,7 @@ import { createClient } from '@libsql/client';
 
 /**
  * Splits SQL into statements at semicolons that end a line, outside quoted text and -- comments
- * (table definitions keep their comments, and a comment may hold an apostrophe).
+ * (table definitions keep their comments, and a comment may hold an apostrophe). A trigger is kept whole up to its END.
  */
 export function splitStatements(sql) {
   const out = []; let cur = ''; let quoted = false;
@@ -27,6 +27,8 @@ export function splitStatements(sql) {
     if (ch === "'") quoted = !quoted;
     else if (ch === ';' && !quoted && (sql[i + 1] === '\n' || sql[i + 1] === '\r' || i === sql.length - 1)) {
       const s = cur.trim().replace(/^(--[^\n]*\n\s*)+/, '');
+      // A trigger's body holds statements of its own; it ends only at its END.
+      if (/^CREATE\s+(TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(s) && !/\bEND\s*;$/i.test(s)) continue;
       if (s && !s.startsWith('--')) out.push(s.slice(0, -1).trim());
       cur = '';
     }

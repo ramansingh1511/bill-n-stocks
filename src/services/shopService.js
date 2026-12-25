@@ -72,7 +72,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
     if (!token && !url.startsWith('file:')) throw badRequest('Paste the database token from Turso.', { fields: { dbToken: 'Paste the token.' } });
     if (token.length > 2000 || /\s/.test(token)) throw badRequest('That does not look like a Turso token.', { fields: { dbToken: 'Check the token.' } });
     if (await shops.urlTaken(url, exceptShopId)) throw conflict('db_taken', 'Another shop already uses this database. Each shop needs its own.', { fields: { dbUrl: 'Already used by another shop.' } });
-    const problem = await pool.check(url, token);
+    const problem = await pool.check(url, token, exceptShopId);
     if (problem) throw badRequest(problem, { fields: { dbToken: problem } });
     return { url, tokenEnc: token ? box.seal(token) : '' };
   }

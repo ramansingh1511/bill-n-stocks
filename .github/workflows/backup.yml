@@ -1,12 +1,13 @@
-# Nightly database backup. Dumps the Turso database as SQL, compresses it, encrypts it with a passphrase and keeps it
-# as a workflow artifact for 30 days. Runs at 02:00 India time every night, and from the Actions tab
+# Nightly database backup. Dumps the main Turso database and EVERY shop's database as SQL, compresses them, encrypts
+# them with a passphrase and keeps the result as a workflow artifact for 30 days. Runs at 02:00 India time every night, and from the Actions tab
 # ("Run workflow") whenever you like. See docs/BACKUPS.md to restore one.
 #
 # Repository secrets it needs (Settings > Secrets and variables > Actions):
-#   TURSO_DATABASE_URL  the libsql:// address of the database
-#   TURSO_AUTH_TOKEN    a database token; a read-only one is enough (turso db tokens create <db> --read-only)
+#   TURSO_DATABASE_URL  the libsql:// address of the MAIN database (the same as on Render)
+#   TURSO_AUTH_TOKEN    the main database's token (the same as on Render)
+#   SHOP_TOKEN_KEY      the same key as on Render; it opens each shop's stored token, in memory only
 #   BACKUP_PASSPHRASE   a long passphrase; keep a copy somewhere safe, without it the backups cannot be opened
-# Until all three are set, the run finishes without a backup and says which secrets are missing.
+# Until all four are set, the run finishes without a backup and says which secrets are missing.
 name: Nightly database backup
 
 on:
@@ -31,11 +32,13 @@ jobs:
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          SHOP_TOKEN_KEY: ${{ secrets.SHOP_TOKEN_KEY }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           missing=""
           [ -n "$TURSO_DATABASE_URL" ] || missing="$missing TURSO_DATABASE_URL"
           [ -n "$TURSO_AUTH_TOKEN" ] || missing="$missing TURSO_AUTH_TOKEN"
+          [ -n "$SHOP_TOKEN_KEY" ] || missing="$missing SHOP_TOKEN_KEY"
           [ -n "$BACKUP_PASSPHRASE" ] || missing="$missing BACKUP_PASSPHRASE"
           if [ -n "$missing" ]; then
             echo "::warning title=Backup skipped::No backup was made. Add these repository secrets to turn backups on:$missing (see docs/BACKUPS.md)."
@@ -59,16 +62,24 @@ jobs:
       - name: Dump, compress and encrypt
         if: steps.secrets.outputs.ready == 'true'
         env:
+          NODE_ENV: production
+          APP_ORIGIN: https://backup.invalid
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          SHOP_TOKEN_KEY: ${{ secrets.SHOP_TOKEN_KEY }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           umask 077
-          name="upsc-recall-$(date -u +%Y-%m-%dT%H%MZ).sql.gz.enc"
-          node scripts/backup-db.js | gzip -9 | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -out "$name"
+          name="shop-billing-$(date -u +%Y-%m-%dT%H%MZ).tar.gz.enc"
+          # A shop whose database can't be read fails the run (so you see it), after every other shop is saved.
+          status=0
+          node scripts/backup-db.js backup || status=$?
+          tar -czf - backup | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -out "$name"
+          rm -rf backup
           ls -l "$name"
           echo "BACKUP_FILE=$name" >> "$GITHUB_ENV"
+          echo "BACKUP_STATUS=$status" >> "$GITHUB_ENV"
 
       - if: steps.secrets.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
@@ -78,3 +89,9 @@ jobs:
           retention-days: 30
           compression-level: 0
           if-no-files-found: error
+
+      - name: Report shops that could not be backed up
+        if: steps.secrets.outputs.ready == 'true' && env.BACKUP_STATUS != '0'
+        run: |
+          echo "::error title=Some shops were not backed up::See the 'Dump, compress and encrypt' step for which shop codes failed."
+          exit 1

@@ -39,13 +39,12 @@ Stop the server with Ctrl+C. To start again from nothing, stop it and delete the
 
 ```sh
 npm start             # build the screens if needed, then run on http://localhost:3000
-npm test              # 40 tests: security, shop isolation, bills, stock, two devices at once, screens
+npm test              # 43 tests: security, shop isolation, bills, stock, devices at once, backups, screens
 npm run loadtest      # load test with 5 shops
 npm run devices       # 20 devices selling the same product until its stock is gone
 ```
 
-Still being added: the slow-database and database-use tests, browser journeys, the backup script for every shop,
-and the hosting guide.
+`node scripts/backup-db.js backup` writes the main database and every shop's database as SQL into `backup/`.
 
 
 ## Put it online

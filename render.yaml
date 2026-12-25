@@ -1,0 +1,35 @@
+# Render Blueprint: Render free web service + Turso databases (one main database, one per shop).
+# The free service sleeps after 15 idle minutes; every bill lives in Turso, so nothing is lost.
+# See docs/DEPLOY-RENDER.md.
+services:
+  - type: web
+    name: shop-billing
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      # The visitor's IP comes from Cloudflare's header (Render sits behind Cloudflare).
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: HASH_CONCURRENCY
+        value: "2"
+      # The main database (shop list, logins, switches).
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      # Encrypts every shop's database token. Make it with: openssl rand -base64 32  (keep a copy: backups need it)
+      - key: SHOP_TOKEN_KEY
+        sync: false
+      # The first admin login, made only while there is no account yet. You must change the password at first login.
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

@@ -125,3 +125,30 @@ test('only so many shop databases stay open at once', async () => {
     void login; void NEW_PW;
   } finally { await srv.close(); }
 });
+
+test("a database that already holds another shop's data is refused, for a new shop and as a replacement", async () => {
+  const srv = await startServer();
+  try {
+    const a = await openShop(srv, { name: 'Shop One', owner: 'one' });
+    const b = await openShop(srv, { name: 'Shop Two', owner: 'two', admin: a.admin });
+    await addProduct(a.owner, { designs: ['Blue Star'], stock: 2 });
+    // A copy of shop one's database at a new address (as after a restore) is still shop one's data.
+    const copyUrl = srv.shopDbUrl();
+    fs.copyFileSync(a.shop.database.url.slice(5), copyUrl.slice(5));
+    const asNew = await a.admin.post('/api/admin/shops', {
+      shop: { name: 'Shop Three', stateCode: '23' },
+      owner: { username: 'three', name: 'Three', password: 'river lamp quiet 42' },
+      database: { url: copyUrl, token: 'local-file' },
+    });
+    assert.equal(asNew.status, 400);
+    assert.match(asNew.body.error.message, /another shop/);
+    const asReplacement = await a.admin.put(`/api/admin/shops/${b.shop.code}/database`, { url: copyUrl, token: 'local-file' });
+    assert.equal(asReplacement.status, 400);
+    // Shop one itself may move to its own copy.
+    const own = await a.admin.put(`/api/admin/shops/${a.shop.code}/database`, { url: copyUrl, token: 'local-file' });
+    assert.equal(own.status, 200);
+    assert.equal(own.body.database.status, 'ready');
+    assert.equal((await a.owner.get('/api/products')).body.products.length, 1);
+    assert.equal((await b.owner.get('/api/products')).body.products.length, 0);
+  } finally { await srv.close(); }
+});
