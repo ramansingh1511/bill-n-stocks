@@ -1,0 +1,53 @@
+import { useState } from 'react';
+import { get } from '../api.js';
+import { ErrorBox, Field, Segmented, StatusTag, money, monthStart, todayIso, useLoad } from '../ui.jsx';
+
+export default function Bills({ ctx }) {
+  const [book, setBook] = useState('gst');
+  const [from, setFrom] = useState(monthStart());
+  const [to, setTo] = useState(todayIso());
+  const [status, setStatus] = useState('');
+  const [q, setQ] = useState('');
+  const [pages, setPages] = useState([]);
+  const query = `book=${book}&from=${from}&to=${to}&status=${status}&q=${encodeURIComponent(q)}`;
+  const first = useLoad(() => get(`/invoices?${query}`), [query], { pollMs: 20000 });
+  const all = [...(first.data?.invoices || []), ...pages.flatMap((p) => p.invoices)];
+  const next = pages.length ? pages[pages.length - 1].next : first.data?.next;
+  const more = async () => setPages([...pages, await get(`/invoices?${query}&before=${next}`)]);
+  const reset = (fn) => (v) => { setPages([]); fn(v?.target ? v.target.value : v); };
+  return (
+    <div className="page">
+      <div className="head">
+        <h1>Bills</h1>
+        <div className="actions">
+          {ctx.isOwner && <a className="btn" href={`api/exports/${book === 'gst' ? 'b2b' : 'b2cs'}.csv?from=${from}&to=${to}`}>Download GSTR-1 {book === 'gst' ? 'B2B' : 'B2C'} CSV</a>}
+          {ctx.isOwner && <a className="btn" href={`api/exports/hsn.csv?from=${from}&to=${to}`}>HSN summary CSV</a>}
+          <a className="btn primary" href={`#new?book=${book}`}>+ New bill</a>
+        </div>
+      </div>
+      <Segmented label="Book" value={book} onChange={reset(setBook)} options={[['gst', 'GST book', 'gst-text'], ['ng', 'Non-GST book', 'ng-text']]} />
+      <div className="card grid4">
+        <Field label="Search" id="q"><input id="q" placeholder="Bill no. or customer" value={q} onChange={reset(setQ)} /></Field>
+        <Field label="From" id="from"><input id="from" type="date" value={from} onChange={reset(setFrom)} /></Field>
+        <Field label="To" id="to"><input id="to" type="date" value={to} onChange={reset(setTo)} /></Field>
+        <Field label="Status" id="st"><select id="st" value={status} onChange={reset(setStatus)}><option value="">All</option><option value="saved">Saved</option><option value="cancelled">Cancelled</option></select></Field>
+      </div>
+      <ErrorBox error={first.error} />
+      <section className="card scroll-x">
+        <table>
+          <thead><tr><th>Bill no.</th><th>Date</th><th>Customer</th>{book === 'gst' && <th>GSTIN</th>}<th className="num">Taxable</th><th className="num">GST</th><th className="num">Total</th><th>Status</th></tr></thead>
+          <tbody>{all.map((i) => (
+            <tr key={i.id}>
+              <td><a href={`#bill/${i.id}`}>{i.number}</a></td><td>{i.date.split('-').reverse().join('/')}</td><td>{i.buyer.name}</td>
+              {book === 'gst' && <td>{i.buyer.gstin}</td>}
+              <td className="num">{money(i.taxablePaise)}</td><td className="num">{money(i.cgstPaise + i.sgstPaise + i.igstPaise)}{i.igstPaise ? ' IGST' : ''}</td>
+              <td className="num">{money(i.totalPaise)}</td><td><StatusTag status={i.status} /></td>
+            </tr>))}</tbody>
+        </table>
+        {first.data && !all.length && <p className="muted">No bills in these dates.</p>}
+        {next && <button type="button" className="btn soft" onClick={more}>Show more</button>}
+        <p className="hint">A cancelled bill keeps its number and its stock went back.</p>
+      </section>
+    </div>
+  );
+}

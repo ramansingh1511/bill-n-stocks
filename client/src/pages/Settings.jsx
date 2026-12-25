@@ -1,0 +1,146 @@
+import { useState } from 'react';
+import { get, patch, post, put } from '../api.js';
+import { ErrorBox, Field, Toggle, useForm, useLoad, when } from '../ui.jsx';
+import { STATE_CODES } from '../../../shared/gst.js';
+
+const FLAGS = [
+  ['product_listing', 'Product listing', 'You can add and change products'],
+  ['non_gst_billing', 'Non-GST billing', 'Shows the Non-GST bill option'],
+  ['allow_negative_stock', 'Allow negative stock', 'A sale saves even when stock shows zero'],
+  ['line_discounts', 'Line discounts', 'A discount column on bill lines'],
+  ['staff_can_cancel', 'Staff can cancel bills', 'Off means only owners can cancel'],
+  ['low_stock_alerts', 'Low-stock alerts', 'Running-low products on the dashboard'],
+];
+
+export default function Settings({ ctx }) {
+  return (
+    <div className="page">
+      <h1>Settings</h1>
+      <div className="row">
+        <Flags ctx={ctx} />
+        <ShopDetails ctx={ctx} />
+      </div>
+      <div className="row">
+        <People ctx={ctx} />
+        <Activity />
+      </div>
+    </div>
+  );
+}
+
+function Flags({ ctx }) {
+  const [flags, setFlags] = useState(ctx.me.flags);
+  const [err, setErr] = useState(null);
+  const flip = async (k, on) => {
+    setErr(null);
+    try { setFlags(await put(`/shop/flags/${k}`, { on })); ctx.reloadMe(); } catch (e) { setErr(e); }
+  };
+  return (
+    <section className="card grow1">
+      <h2>Switches</h2>
+      <ErrorBox error={err} />
+      {FLAGS.map(([k, name, desc]) => (
+        <div key={k} className="flag"><div><b>{name}</b><div className="small muted">{desc}</div></div><Toggle on={flags[k]} label={name} onChange={(on) => flip(k, on)} /></div>
+      ))}
+      <p className="hint">Other devices pick up a change within half a minute.</p>
+    </section>
+  );
+}
+
+function ShopDetails({ ctx }) {
+  const s = ctx.me.shop;
+  const f = useForm({ ...s });
+  const [ok, setOk] = useState('');
+  const save = (e) => {
+    e.preventDefault(); setOk('');
+    f.submit(async (v) => {
+      const { address, city, phone, email, bankName, bankAccount, bankIfsc, bankBranch, terms, declaration, jurisdiction, nonGstMode } = v;
+      await put('/shop', { version: s.version, address, city, phone, email, bankName, bankAccount, bankIfsc, bankBranch, terms, declaration, jurisdiction, nonGstMode });
+      setOk('Saved. New bills will show these details.'); ctx.reloadMe();
+    });
+  };
+  return (
+    <form className="card grow1" onSubmit={save} noValidate>
+      <h2>Details on every bill</h2>
+      <p className="muted small">Name, GSTIN, PAN and state are set by the administrator: <b>{s.name}</b> · {s.gstin || 'no GSTIN'} · {STATE_CODES[s.stateCode]}{s.pan ? ` · PAN ${s.pan}` : ''}</p>
+      <ErrorBox error={f.error} />{ok && <div className="ok" role="status">{ok}</div>}
+      <Field label="Address" id="s-addr" error={f.errors.address}><textarea id="s-addr" rows={2} value={f.values.address} onChange={f.set('address')} /></Field>
+      <div className="grid2">
+        <Field label="City" id="s-city" error={f.errors.city}><input id="s-city" value={f.values.city} onChange={f.set('city')} /></Field>
+        <Field label="Phone" id="s-phone" error={f.errors.phone}><input id="s-phone" value={f.values.phone} onChange={f.set('phone')} /></Field>
+        <Field label="Email" id="s-email" error={f.errors.email}><input id="s-email" value={f.values.email} onChange={f.set('email')} /></Field>
+        <Field label="Court for disputes (city)" id="s-jur" error={f.errors.jurisdiction} hint='Printed as "Subject to … jurisdiction"'><input id="s-jur" value={f.values.jurisdiction} onChange={f.set('jurisdiction')} /></Field>
+        <Field label="Bank name" id="s-bank" error={f.errors.bankName}><input id="s-bank" value={f.values.bankName} onChange={f.set('bankName')} /></Field>
+        <Field label="Account number" id="s-acc" error={f.errors.bankAccount}><input id="s-acc" value={f.values.bankAccount} onChange={f.set('bankAccount')} /></Field>
+        <Field label="IFSC" id="s-ifsc" error={f.errors.bankIfsc}><input id="s-ifsc" value={f.values.bankIfsc} onChange={(e) => f.set('bankIfsc')(e.target.value.toUpperCase())} /></Field>
+        <Field label="Branch" id="s-br" error={f.errors.bankBranch}><input id="s-br" value={f.values.bankBranch} onChange={f.set('bankBranch')} /></Field>
+      </div>
+      <Field label="Terms printed on bills" id="s-terms" error={f.errors.terms}><textarea id="s-terms" rows={2} value={f.values.terms} onChange={f.set('terms')} /></Field>
+      <Field label="Declaration" id="s-decl" error={f.errors.declaration}><textarea id="s-decl" rows={2} value={f.values.declaration} onChange={f.set('declaration')} /></Field>
+      <Field label="Non-GST bills are" id="s-ng" hint="A GST-registered shop must charge GST on taxable goods, also to buyers without a GSTIN. A bill of supply without tax is only for exempt goods or composition dealers. Ask your CA.">
+        <select id="s-ng" value={f.values.nonGstMode} onChange={f.set('nonGstMode')}>
+          <option value="bill_of_supply">Bill of supply (no GST)</option>
+          <option value="tax_invoice">Tax invoice with GST (buyer without GSTIN)</option>
+        </select>
+      </Field>
+      <button className="btn primary" disabled={f.busy}>Save details</button>
+    </form>
+  );
+}
+
+function People({ ctx }) {
+  const { data, reload } = useLoad(() => get('/shop/users'), []);
+  const f = useForm({ username: '', name: '', password: '', role: 'staff' });
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState(null);
+  const add = (e) => { e.preventDefault(); f.submit(async (v) => { await post('/shop/users', v); f.setValues({ username: '', name: '', password: '', role: 'staff' }); setMsg(`Added. Give ${v.name} the username and temporary password; they choose their own at first login.`); reload(); }); };
+  const act = async (fn, done) => { setErr(null); setMsg(''); try { await fn(); setMsg(done); reload(); } catch (e2) { setErr(e2); } };
+  return (
+    <section className="card grow1">
+      <h2>People</h2>
+      <ErrorBox error={err} />{msg && <div className="ok" role="status">{msg}</div>}
+      {(data?.users || []).map((u) => (
+        <div key={u.id} className="person">
+          <div><b>{u.name}</b> <span className="muted">{u.username} · {u.role === 'owner' ? 'Owner' : 'Staff'}{u.active ? '' : ' · switched off'}</span></div>
+          {u.id !== ctx.me.user.id && (
+            <div className="actions">
+              <button type="button" className="link-btn" onClick={() => { const pw = window.prompt(`New temporary password for ${u.name} (8+ characters):`); if (pw) act(() => post(`/shop/users/${u.id}/password`, { password: pw }), 'Password reset. They will choose a new one at login.'); }}>Reset password</button>
+              <button type="button" className="link-btn" onClick={() => act(() => post(`/shop/users/${u.id}/sign-out`), 'Signed out of every device.')}>Sign out devices</button>
+              <button type="button" className="link-btn" onClick={() => act(() => patch(`/shop/users/${u.id}`, { active: !u.active }), u.active ? 'Switched off.' : 'Switched on.')}>{u.active ? 'Switch off' : 'Switch on'}</button>
+            </div>
+          )}
+        </div>
+      ))}
+      <form onSubmit={add} noValidate className="add-person">
+        <h3>Add a person</h3>
+        <ErrorBox error={f.error} />
+        <div className="grid2">
+          <Field label="Name" id="u-name" error={f.errors.name}><input id="u-name" value={f.values.name} onChange={f.set('name')} /></Field>
+          <Field label="Username" id="u-user" error={f.errors.username}><input id="u-user" autoCapitalize="none" value={f.values.username} onChange={f.set('username')} /></Field>
+          <Field label="Temporary password" id="u-pw" error={f.errors.password}><input id="u-pw" type="password" autoComplete="new-password" value={f.values.password} onChange={f.set('password')} /></Field>
+          <Field label="Role" id="u-role"><select id="u-role" value={f.values.role} onChange={f.set('role')}><option value="staff">Staff: bills, customers, stock in</option><option value="owner">Owner: everything</option></select></Field>
+        </div>
+        <button className="btn primary" disabled={f.busy}>Add person</button>
+      </form>
+    </section>
+  );
+}
+
+const ACTION = {
+  bill_cancelled: 'cancelled bill', product_added: 'added product', product_changed: 'changed product', stock_added: 'added stock',
+  stock_correction: 'corrected stock', stock_damaged: 'marked damaged', flag_changed: 'changed switch', user_added: 'added person',
+  user_changed: 'changed person', password_reset: 'reset password of', shop_updated: 'changed shop details', shop_created: 'opened the shop',
+  shop_database_changed: 'changed the database of',
+};
+function Activity() {
+  const { data } = useLoad(() => get('/shop/activity'), [], { pollMs: 30000 });
+  return (
+    <section className="card grow1">
+      <h2>Activity</h2>
+      {(data?.entries || []).map((e) => (
+        <div key={`${e.at}-${e.id}-${e.action}`} className="line-item small"><span>{e.userName} {ACTION[e.action] || e.action} <b>{e.target}</b>{e.detail?.reason ? `: ${e.detail.reason}` : ''}</span><span className="muted">{when(e.at)}</span></div>
+      ))}
+      {data && !data.entries.length && <p className="muted">Nothing yet.</p>}
+    </section>
+  );
+}

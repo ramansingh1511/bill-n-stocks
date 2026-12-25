@@ -89,7 +89,13 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
         if (fields.gstin) fields.stateCode = fields.gstin.slice(0, 2);
         else throw badRequest('Please fix the highlighted fields.', { fields: { stateCode: 'Pick the state the shop is in.' } });
       }
-      const owner = await newUserFields(body.owner || {}, 'owner');
+      let owner;
+      try { owner = await newUserFields(body.owner || {}, 'owner'); } catch (e) {
+        // The owner's fields have their own names on the form, apart from the shop's name.
+        const map = { name: 'ownerName', username: 'ownerUsername', password: 'ownerPassword' };
+        if (e.extra?.fields) e.extra.fields = Object.fromEntries(Object.entries(e.extra.fields).map(([k, v]) => [map[k] || k, v]));
+        throw e;
+      }
       const database = await checkDatabase(body.database);
       const now = clock.now();
       let code;

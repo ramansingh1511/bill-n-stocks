@@ -1,0 +1,219 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { get, newClientKey, post } from '../api.js';
+import { go, hashQuery } from '../App.jsx';
+import { ErrorBox, Field, Segmented, money, qty, useLoad } from '../ui.jsx';
+import { STATE_CODES, computeInvoice, formatPaise, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
+import { INVOICE_META_FIELDS } from '../../../shared/validate.js';
+
+const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', discountPct: '', unitIds: [] });
+
+export default function NewBill({ ctx }) {
+  const { shop, flags } = ctx.me;
+  const [book, setBook] = useState(hashQuery().get('book') === 'ng' && flags.non_gst_billing ? 'ng' : 'gst');
+  const products = useLoad(() => get('/products'), [], { pollMs: 20000 });
+  const [customer, setCustomer] = useState(null);
+  const [buyerName, setBuyerName] = useState('Cash customer');
+  const [placeOfSupply, setPlaceOfSupply] = useState(shop.stateCode);
+  const [lines, setLines] = useState([emptyLine()]);
+  const [meta, setMeta] = useState({});
+  const [note, setNote] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const clientKey = useRef(newClientKey()); // the same key for every retry of this bill
+
+  useEffect(() => { setCustomer(null); }, [book]);
+  useEffect(() => { setPlaceOfSupply(customer?.stateCode || shop.stateCode); }, [customer, shop.stateCode]);
+
+  const list = products.data?.products || [];
+  const byId = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
+  const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
+
+  // The live preview uses the same maths as the server, which works the bill out again when it is saved.
+  const preview = useMemo(() => {
+    const ready = lines.map((l) => {
+      const p = byId.get(l.productId);
+      if (!p) return null;
+      const q = p.trackSerials ? l.unitIds.length * 1000 : parseQty(l.qty);
+      const r = l.rate === '' ? p.pricePaise : parseRupees(l.rate);
+      if (!q || r === null) return null;
+      return { qtyMilli: q, ratePaise: r, discountBp: Math.round(Number(l.discountPct || 0) * 100), gstRateBp: p.gstRateBp, rateIncludesTax: p.priceIncludesTax, hsn: p.hsn };
+    });
+    const ok = ready.filter(Boolean);
+    return { sums: computeInvoice(ok, taxMode), perLine: ready.map((x) => (x ? computeInvoice([x], taxMode).totalPaise - computeInvoice([x], taxMode).roundOffPaise : null)) };
+  }, [lines, byId, taxMode]);
+
+  const update = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+
+  async function save() {
+    setError(null);
+    if (book === 'gst' && !customer) { setError({ message: 'Pick the customer for this GST bill.' }); return; }
+    const body = {
+      book, clientKey: clientKey.current, placeOfSupply, meta, note,
+      ...(customer ? { customerId: customer.id } : { buyer: { name: buyerName, stateCode: placeOfSupply } }),
+      lines: lines.filter((l) => l.productId).map((l) => {
+        const p = byId.get(l.productId);
+        return p?.trackSerials ? { designId: l.designId, unitIds: l.unitIds, rate: l.rate, discountPct: l.discountPct }
+          : { designId: l.designId, qty: l.qty, rate: l.rate, discountPct: l.discountPct };
+      }),
+    };
+    setBusy(true);
+    try {
+      const { invoice } = await post('/invoices', body);
+      clientKey.current = newClientKey();
+      go(`bill/${invoice.id}`);
+    } catch (e) { setError(e); products.reload(); } finally { setBusy(false); }
+  }
+
+  if (book === 'gst' && !shop.gstin) {
+    return <div className="page"><h1>New bill</h1><div className="error">This shop has no GSTIN yet, so it can't make GST bills. Ask the administrator to add it.</div></div>;
+  }
+  return (
+    <div className="page">
+      <div className="head">
+        <h1>New bill</h1>
+        <Segmented label="Bill type" value={book} onChange={setBook}
+          options={[['gst', 'GST bill', 'gst-text'], ...(flags.non_gst_billing ? [['ng', 'Non-GST bill', 'ng-text']] : [])]} />
+      </div>
+      <ErrorBox error={error} />
+      <div className="card grid3">
+        <CustomerPicker shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName} />
+        <Field label="Place of supply" id="pos" hint={taxMode === 'inter' ? 'Another state: IGST' : taxMode === 'intra' ? 'Same state: CGST + SGST' : 'Bill of supply: no GST'}>
+          <select id="pos" value={placeOfSupply} onChange={(e) => setPlaceOfSupply(e.target.value)}>
+            {Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}
+          </select>
+        </Field>
+        <Field label="Bill number" id="no" hint="Given automatically when you save, in the next free number.">
+          <input id="no" readOnly value={book === 'gst' ? 'GST/…' : 'NG/…'} />
+        </Field>
+      </div>
+
+      <section className="card scroll-x">
+        <table className="lines">
+          <thead><tr><th style={{ width: '34%' }}>Product and design</th><th>Qty</th><th>Rate (₹)</th>{flags.line_discounts && <th>Disc %</th>}{taxMode !== 'none' && <th>GST</th>}<th className="num">Amount (₹)</th><th /></tr></thead>
+          <tbody>
+            {lines.map((l, i) => (
+              <BillLine key={l.key} line={l} i={i} products={list} product={byId.get(l.productId)} update={update} flags={flags} taxMode={taxMode}
+                amount={preview.perLine[i]} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))} />
+            ))}
+          </tbody>
+        </table>
+        <button type="button" className="btn soft" onClick={() => setLines((ls) => [...ls, emptyLine()])}>+ Add product line</button>
+        {products.data && !list.length && <p className="muted">No products yet. {ctx.isOwner ? <a href="#products">Add products</a> : 'Ask the owner to add products'} first.</p>}
+      </section>
+
+      <div className="row">
+        <div className="card grow1">
+          <details>
+            <summary>Dispatch and order details (optional)</summary>
+            <div className="grid2">
+              {INVOICE_META_FIELDS.map(([k, label]) => (
+                <Field key={k} label={label} id={`m-${k}`}><input id={`m-${k}`} maxLength={100} value={meta[k] || ''} onChange={(e) => setMeta((m) => ({ ...m, [k]: e.target.value }))} /></Field>
+              ))}
+            </div>
+          </details>
+          <Field label="Note on the bill (optional)" id="note"><input id="note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+          <p className="hint">Saving takes the stock for every line in the same step, and links each stock change to this bill.</p>
+        </div>
+        <div className="card grow1 totals">
+          <div className="t-row"><span>{taxMode === 'none' ? 'Subtotal' : 'Taxable value'}</span><span>{money(preview.sums.taxablePaise)}</span></div>
+          {taxMode === 'intra' && <><div className="t-row muted"><span>CGST</span><span>{money(preview.sums.cgstPaise)}</span></div><div className="t-row muted"><span>SGST</span><span>{money(preview.sums.sgstPaise)}</span></div></>}
+          {taxMode === 'inter' && <div className="t-row muted"><span>IGST</span><span>{money(preview.sums.igstPaise)}</span></div>}
+          <div className="t-row muted"><span>Round off</span><span>{formatPaise(preview.sums.roundOffPaise)}</span></div>
+          <div className="t-row total"><span>Total</span><span>{money(preview.sums.totalPaise)}</span></div>
+          <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save and print'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, setBuyerName }) {
+  const [q, setQ] = useState('');
+  const [adding, setAdding] = useState(false);
+  const found = useLoad(() => get(`/customers?book=${book}&q=${encodeURIComponent(q)}`), [book, q]);
+  if (customer) {
+    return (
+      <Field label={`Customer (${book === 'gst' ? 'GST' : 'non-GST'} book)`} id="cust">
+        <div className="picked"><b>{customer.name}</b>{customer.gstin && <span className="muted"> · {customer.gstin}</span>}
+          <button type="button" className="link-btn" onClick={() => setCustomer(null)}>Change</button></div>
+      </Field>
+    );
+  }
+  return (
+    <div className="field">
+      <label htmlFor="cust">{book === 'gst' ? 'Customer (GST book)' : 'Customer (optional)'}</label>
+      {book === 'ng' && <input aria-label="Buyer name" value={buyerName} onChange={(e) => setBuyerName(e.target.value)} placeholder="Cash customer" />}
+      <input id="cust" placeholder={book === 'gst' ? 'Search name or GSTIN' : 'Or search saved customers'} value={q} onChange={(e) => setQ(e.target.value)} />
+      {q && found.data && (
+        <ul className="pick-list">
+          {found.data.customers.slice(0, 8).map((c) => <li key={c.id}><button type="button" onClick={() => setCustomer(c)}>{c.name}{c.gstin ? ` · ${c.gstin}` : ''}</button></li>)}
+          {!found.data.customers.length && <li className="muted">No match.</li>}
+        </ul>
+      )}
+      {!adding ? <button type="button" className="link-btn" onClick={() => setAdding(true)}>+ Add new customer</button>
+        : <QuickCustomer shopState={shopState} book={book} onSaved={(c) => { setCustomer(c); setAdding(false); }} onCancel={() => setAdding(false)} />}
+    </div>
+  );
+}
+
+function QuickCustomer({ shopState, book, onSaved, onCancel }) {
+  const [v, setV] = useState({ name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' });
+  const [err, setErr] = useState(null);
+  const save = async () => { try { onSaved(await post('/customers', { book, ...v })); } catch (e) { setErr(e); } };
+  return (
+    <div className="quick">
+      <ErrorBox error={err} />
+      <input aria-label="Name" placeholder="Name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />
+      {book === 'gst' ? <input aria-label="GSTIN" placeholder="GSTIN" value={v.gstin} onChange={(e) => setV({ ...v, gstin: e.target.value.toUpperCase() })} />
+        : <select aria-label="State" value={v.stateCode} onChange={(e) => setV({ ...v, stateCode: e.target.value })}>{Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>}
+      <input aria-label="Address" placeholder="Address" value={v.address} onChange={(e) => setV({ ...v, address: e.target.value })} />
+      <input aria-label="City" placeholder="City" value={v.city} onChange={(e) => setV({ ...v, city: e.target.value })} />
+      <div className="actions"><button type="button" className="btn primary" onClick={save}>Save customer</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+    </div>
+  );
+}
+
+function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove }) {
+  const units = useLoad(() => (product?.trackSerials ? get(`/products/${product.id}/units`) : Promise.resolve({ units: [] })), [product?.id]);
+  const designs = product?.designs || [];
+  const design = designs.find((d) => d.id === line.designId);
+  const pickProduct = (id) => {
+    const p = products.find((x) => x.id === id);
+    update(i, { productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: p ? formatPaise(p.pricePaise).replace(/,/g, '') : '', unitIds: [] });
+  };
+  const free = (units.data?.units || []).filter((u) => u.variantId === line.designId);
+  const asked = parseQty(line.qty) || 0;
+  return (
+    <tr>
+      <td>
+        <select aria-label={`Line ${i + 1} product`} value={line.productId} onChange={(e) => pickProduct(e.target.value)}>
+          <option value="">Pick a product…</option>
+          {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {qty(p.stockMilli)} in stock</option>)}
+        </select>
+        {designs.length > 1 && (
+          <select aria-label={`Line ${i + 1} design`} value={line.designId} onChange={(e) => update(i, { designId: e.target.value, unitIds: [] })}>
+            <option value="">Pick the design…</option>
+            {designs.map((d) => <option key={d.id} value={d.id}>{d.design || 'Default'} · {qty(d.stockMilli)} in stock</option>)}
+          </select>
+        )}
+        {product?.trackSerials && line.designId && (
+          <fieldset className="serials"><legend>Serial numbers sold</legend>
+            {free.map((u) => (
+              <label key={u.id}><input type="checkbox" checked={line.unitIds.includes(u.id)}
+                onChange={(e) => update(i, { unitIds: e.target.checked ? [...line.unitIds, u.id] : line.unitIds.filter((x) => x !== u.id) })} /> {u.serial}</label>
+            ))}
+            {!free.length && <span className="bad">None in stock.</span>}
+          </fieldset>
+        )}
+        {design && !product.trackSerials && asked > design.stockMilli && <div className="bad small">Only {qty(design.stockMilli)} in stock. Saving will stop unless the owner allows negative stock.</div>}
+      </td>
+      <td>{product?.trackSerials ? <span className="qty-fixed">{line.unitIds.length}</span>
+        : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={line.qty} onChange={(e) => update(i, { qty: e.target.value })} />}</td>
+      <td><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" value={line.rate} onChange={(e) => update(i, { rate: e.target.value })} /></td>
+      {flags.line_discounts && <td><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} /></td>}
+      {taxMode !== 'none' && <td className="pad">{product ? `${product.gstRateBp / 100}%` : ''}</td>}
+      <td className="num pad">{amount == null ? '' : formatPaise(amount)}</td>
+      <td><button type="button" className="icon-btn" aria-label={`Remove line ${i + 1}`} onClick={remove}>×</button></td>
+    </tr>
+  );
+}

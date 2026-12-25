@@ -31,6 +31,8 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
-    "autocannon": "^9.0.0"
+    "autocannon": "^9.0.0",
+    "esbuild": "^0.28.2",
+    "jsdom": "^26.1.0"
   }
 }

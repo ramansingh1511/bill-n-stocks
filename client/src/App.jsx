@@ -1,0 +1,91 @@
+import { useEffect, useState } from 'react';
+import { get, post, setSignedOutHandler } from './api.js';
+import Login, { ChangePassword } from './pages/Login.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import NewBill from './pages/NewBill.jsx';
+import BillView from './pages/BillView.jsx';
+import Bills from './pages/Bills.jsx';
+import Customers from './pages/Customers.jsx';
+import Stock from './pages/Stock.jsx';
+import ProductHistory from './pages/ProductHistory.jsx';
+import Products from './pages/Products.jsx';
+import Settings from './pages/Settings.jsx';
+import AdminShops from './pages/AdminShops.jsx';
+
+/** The current page from the address after #, like #bill/abc123. */
+function useRoute() {
+  const read = () => (window.location.hash.slice(1).split('?')[0] || '').split('/').filter(Boolean);
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const on = () => { setRoute(read()); window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return route;
+}
+export const go = (path) => { window.location.hash = path; };
+/** The ?name=value part after the page in the address. */
+export const hashQuery = () => new URLSearchParams(window.location.hash.split('?')[1] || '');
+
+const SHOP_NAV = [
+  ['dashboard', 'Dashboard'], ['new', 'New bill'], ['bills', 'Bills'], ['customers', 'Customers'], ['stock', 'Stock'],
+];
+const OWNER_NAV = [['products', 'Products'], ['settings', 'Settings']];
+
+export default function App() {
+  const [me, setMe] = useState(undefined); // undefined: loading; null: signed out
+  const route = useRoute();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  async function loadMe() {
+    try { setMe(await get('/me')); } catch { setMe(null); }
+  }
+  useEffect(() => { setSignedOutHandler(() => setMe(null)); loadMe(); }, []);
+  useEffect(() => setMenuOpen(false), [route.join('/')]);
+
+  if (me === undefined) return <div className="center muted">Loading…</div>;
+  if (!me) return <Login onDone={loadMe} />;
+  if (me.user.mustChangePassword) return <ChangePassword forced user={me.user} onDone={loadMe} />;
+
+  const signOut = async () => { await post('/auth/logout').catch(() => {}); setMe(null); go(''); };
+  const isAdmin = me.user.role === 'platform_admin';
+  const isOwner = me.user.role === 'owner';
+  const [page, arg] = route;
+  const ctx = { me, reloadMe: loadMe, isOwner };
+
+  let body;
+  if (page === 'password') body = <ChangePassword user={me.user} onDone={() => go('')} />;
+  else if (isAdmin) body = <AdminShops arg={page === 'shops' ? arg : undefined} />;
+  else if (page === 'new') body = <NewBill ctx={ctx} />;
+  else if (page === 'bill' && arg) body = <BillView ctx={ctx} id={arg} />;
+  else if (page === 'bills') body = <Bills ctx={ctx} />;
+  else if (page === 'customers') body = <Customers ctx={ctx} />;
+  else if (page === 'stock') body = <Stock ctx={ctx} />;
+  else if (page === 'product' && arg) body = <ProductHistory ctx={ctx} id={arg} />;
+  else if (page === 'products' && isOwner) body = <Products ctx={ctx} />;
+  else if (page === 'settings' && isOwner) body = <Settings ctx={ctx} />;
+  else body = <Dashboard ctx={ctx} />;
+
+  const nav = isAdmin ? [['shops', 'Shops']] : [...SHOP_NAV, ...(isOwner ? OWNER_NAV : [])];
+  const current = page || (isAdmin ? 'shops' : 'dashboard');
+  return (
+    <div className="shell">
+      <header className="topbar no-print">
+        <button type="button" className="menu-btn" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>☰</button>
+        <span className="brand">{me.shop?.name || 'Shop Billing admin'}</span>
+      </header>
+      <nav className={`side no-print ${menuOpen ? 'open' : ''}`} aria-label="Main">
+        <div className="brand-side">{me.shop?.name || 'Shop Billing'}</div>
+        {me.shop && <div className="shop-code">Shop ID {me.shop.code}</div>}
+        {nav.map(([k, label]) => (
+          <a key={k} href={`#${k}`} className={current === k || (k === 'bills' && current === 'bill') || (k === 'stock' && current === 'product') ? 'active' : ''}>{label}</a>
+        ))}
+        <div className="grow" />
+        <div className="who">{me.user.name} · {me.user.role === 'platform_admin' ? 'Admin' : me.user.role === 'owner' ? 'Owner' : 'Staff'}</div>
+        <a href="#password">Change password</a>
+        <button type="button" className="link-btn" onClick={signOut}>Sign out</button>
+      </nav>
+      <main className="main">{body}</main>
+    </div>
+  );
+}

@@ -1,0 +1,61 @@
+import { useState } from 'react';
+import { get, patch, post } from '../api.js';
+import { ErrorBox, Field, Segmented, useForm, useLoad } from '../ui.jsx';
+import { STATE_CODES } from '../../../shared/gst.js';
+
+export default function Customers({ ctx }) {
+  const [book, setBook] = useState('gst');
+  const [q, setQ] = useState('');
+  const [editing, setEditing] = useState(null); // null: adding; a customer: editing
+  const { data, error, reload } = useLoad(() => get(`/customers?book=${book}&q=${encodeURIComponent(q)}`), [book, q]);
+  return (
+    <div className="page">
+      <div className="head"><h1>Customers</h1></div>
+      <Segmented label="Book" value={book} onChange={(b) => { setBook(b); setEditing(null); }}
+        options={[['gst', `GST filers · ${data?.counts?.gst ?? 0}`, 'gst-text'], ['ng', `Non-GST · ${data?.counts?.ng ?? 0}`, 'ng-text']]} />
+      <div className="row">
+        <section className="grow2">
+          <div className="card"><Field label="Search" id="cq"><input id="cq" placeholder={book === 'gst' ? 'Name or GSTIN' : 'Name'} value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>
+          <ErrorBox error={error} />
+          <div className="card scroll-x">
+            <table>
+              <thead><tr><th>Name</th><th>{book === 'gst' ? 'GSTIN' : 'Phone'}</th><th>City</th><th>State</th><th /></tr></thead>
+              <tbody>{(data?.customers || []).map((c) => (
+                <tr key={c.id}><td><b>{c.name}</b></td><td>{book === 'gst' ? c.gstin : c.phone}</td><td>{c.city}</td><td>{STATE_CODES[c.stateCode]}</td>
+                  <td><button type="button" className="link-btn" onClick={() => setEditing(c)}>Edit</button></td></tr>))}</tbody>
+            </table>
+            {data && !data.customers.length && <p className="muted">No customers{q ? ' match' : ' yet'}.</p>}
+          </div>
+        </section>
+        <CustomerForm key={`${book}-${editing?.id || 'new'}`} book={book} customer={editing} shopState={ctx.me.shop.stateCode}
+          onSaved={() => { setEditing(null); reload(); }} onCancel={() => setEditing(null)} />
+      </div>
+    </div>
+  );
+}
+
+function CustomerForm({ book, customer, shopState, onSaved, onCancel }) {
+  const f = useForm(customer ? { ...customer, gstin: customer.gstin || '' } : { name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' });
+  const save = (e) => {
+    e.preventDefault();
+    f.submit(async (v) => {
+      if (customer) await patch(`/customers/${customer.id}`, { ...v, version: customer.version });
+      else await post('/customers', { ...v, book });
+      onSaved();
+    });
+  };
+  return (
+    <form className="card grow1" onSubmit={save} noValidate>
+      <h2>{customer ? `Edit ${customer.name}` : `Add ${book === 'gst' ? 'GST' : 'non-GST'} customer`}</h2>
+      <ErrorBox error={f.error} />
+      <Field label="Name" id="c-name" error={f.errors.name}><input id="c-name" value={f.values.name} onChange={f.set('name')} /></Field>
+      {book === 'gst'
+        ? <Field label="GSTIN" id="c-gstin" error={f.errors.gstin} hint="The state is taken from its first two digits."><input id="c-gstin" value={f.values.gstin} onChange={(e) => f.set('gstin')(e.target.value.toUpperCase())} /></Field>
+        : <Field label="State" id="c-state" error={f.errors.stateCode}><select id="c-state" value={f.values.stateCode} onChange={f.set('stateCode')}>{Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></Field>}
+      <Field label="Phone" id="c-phone" error={f.errors.phone}><input id="c-phone" inputMode="tel" value={f.values.phone} onChange={f.set('phone')} /></Field>
+      <Field label="Address" id="c-addr" error={f.errors.address}><textarea id="c-addr" rows={2} value={f.values.address} onChange={f.set('address')} /></Field>
+      <Field label="City" id="c-city" error={f.errors.city}><input id="c-city" value={f.values.city} onChange={f.set('city')} /></Field>
+      <div className="actions"><button className="btn primary" disabled={f.busy}>Save customer</button>{customer && <button type="button" className="btn" onClick={onCancel}>Cancel</button>}</div>
+    </form>
+  );
+}

@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GOOD_PW, NEW_PW, addCustomer, addProduct, startServer } from './helpers.js';
+import { openPage } from './ui-harness.js';
+
+test('screens: the admin opens a shop; the owner signs in, adds a product with designs, adds stock and makes a GST bill', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    // Admin: sign in, choose a password, add a shop with its owner and database.
+    page = await openPage(srv.base);
+    await page.waitText('Sign in');
+    await page.fill('Username', 'admin'); await page.fill('Password', GOOD_PW);
+    await page.click('Sign in');
+    await page.waitText('No shops yet');
+    await page.click('+ Add shop');
+    await page.fill('Shop name', 'Gwalior Appliances');
+    await page.select('State', 'Madhya Pradesh');
+    await page.fill("Owner's name", 'Ramesh');
+    await page.fill('Username', 'ramesh');
+    await page.fill('Temporary password', GOOD_PW);
+    await page.fill('Database URL', srv.shopDbUrl());
+    await page.fill('Database token', 'local');
+    await page.fill('GSTIN', '23AAACG1234A1Z' + (await import('../shared/validate.js')).gstinCheckChar('23AAACG1234A1Z'));
+    await page.click('Add shop');
+    await page.waitText('Working');
+    assert.ok(page.text().includes('Gwalior Appliances'));
+    await page.click('Sign out');
+    await page.waitText('Billing and stock, on every counter device');
+
+    // Owner: first login forces a new password.
+    await page.fill('Username', 'ramesh'); await page.fill('Password', GOOD_PW); await page.click('Sign in');
+    await page.waitText('Choose your own password');
+    await page.fill('Temporary password', GOOD_PW); await page.fill('New password', NEW_PW); await page.fill('New password again', NEW_PW);
+    await page.click('Save password');
+    await page.waitText('No bills yet');
+
+    // Products: add one with two designs.
+    await page.go('#products');
+    await page.waitText('Add product');
+    await page.fill('Product name', 'Atta Chakki Classic 200');
+    await page.fill('HSN code', '8437');
+    await page.fill('Sale price (₹)', '10338.98');
+    await page.fill('Low-stock level', '2');
+    await page.fill('Designs or colours (optional)', 'Blue Star\nGold Leaf');
+    await page.click('Save product');
+    await page.waitFor(() => page.doc.querySelector('table tbody tr'), 'product row');
+    assert.ok(page.text().includes('Blue Star, Gold Leaf'));
+
+    // Stock: one delivery.
+    await page.go('#stock');
+    await page.waitText('Add stock');
+    await page.fill('Supplier', 'Maker Ltd');
+    await page.select('Line 1 product', 'Atta Chakki Classic 200');
+    await page.select('Line 1 design', 'Blue Star');
+    await page.fill('Line 1 quantity', '5');
+    await page.click('Save stock');
+    await page.waitText('Stock added.');
+    await page.waitFor(() => page.text().includes('Blue Star 5'), 'stock shown');
+
+    // A GST bill to a customer added from the bill screen.
+    await page.go('#new?book=gst');
+    await page.waitText('New bill');
+    await page.click('+ Add new customer');
+    await page.fill('Name', 'Sharma Traders');
+    await page.fill('GSTIN', '24AACCM9902E1Z' + (await import('../shared/validate.js')).gstinCheckChar('24AACCM9902E1Z'));
+    await page.click('Save customer');
+    await page.waitText('Change');
+    await page.select('Line 1 product', 'Atta Chakki Classic 200');
+    await page.select('Line 1 design', 'Blue Star');
+    await page.fill('Line 1 quantity', '2');
+    await page.waitText('IGST');
+    await page.click('Save and print');
+    await page.waitText('GST/26-27/0001');
+    await page.waitText('IGST Collected on Sales');
+    assert.ok(page.text().includes('Indian Rupees Twenty Four Thousand Four Hundred Only'), page.text().slice(0, 2000));
+    await page.click('Print or save as PDF');
+    assert.equal(page.w.__printed, true);
+
+    // Stock went down on the product's history page.
+    await page.go('#stock');
+    await page.waitFor(() => page.text().includes('Blue Star 3'), 'stock after sale');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('screens: an over-sell is stopped with the product named, and the bills list filters by book', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    const { openShop } = await import('./helpers.js');
+    const { owner } = await openShop(srv);
+    const p = await addProduct(owner, { stock: 1, designs: [] });
+    await addCustomer(owner);
+    page = await openPage(srv.base);
+    await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW); await page.click('Sign in');
+    await page.waitText('Today');
+    await page.go('#new?book=ng');
+    await page.waitText('Non-GST bill');
+    await page.select('Line 1 product', p.name);
+    await page.fill('Line 1 quantity', '3');
+    await page.waitText('Only 1 in stock');
+    await page.click('Save and print');
+    await page.waitText('Not enough stock');
+    await page.fill('Line 1 quantity', '1');
+    await page.click('Save and print');
+    await page.waitText('NG/26-27/0001');
+    assert.ok(page.text().includes('BILL OF SUPPLY'));
+    await page.go('#bills');
+    await page.waitText('No bills in these dates');
+    await page.click('Non-GST book');
+    await page.waitText('NG/26-27/0001');
+  } finally { page?.close(); await srv.close(); }
+});
