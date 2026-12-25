@@ -1,5 +1,5 @@
-// Runs before "npm start" and "npm test": builds the front end into dist/ if it has not been built yet, so the
-// server can start even where the deploy's build command was left as "npm ci --omit=dev".
+// Runs before "npm start": builds the front end into dist/ if it has not been built yet, so the server can start even
+// where the deploy's build command was left as "npm ci --omit=dev".
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';

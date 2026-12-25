@@ -17,6 +17,8 @@ export async function openDatabase(url, { authToken, kind = 'main', migrateNow =
   const db = wrap(client);
   try {
     await db.run('PRAGMA foreign_keys = ON').catch(() => {});
+    // A local file shared by two server processes waits for the other's write instead of failing at once.
+    if (url.startsWith('file:')) await db.run('PRAGMA busy_timeout = 5000').catch(() => {});
     if (migrateNow) await migrate(db, kind);
   } catch (err) {
     client.close();

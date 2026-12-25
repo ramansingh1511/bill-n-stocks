@@ -1,0 +1,110 @@
+{
+  "shops": 5,
+  "cpu": "one core (taskset)",
+  "peakMemoryMb": 204,
+  "results": [
+    {
+      "name": "logins (real scrypt, 20 at once)",
+      "connections": 20,
+      "requestsPerSecond": 5,
+      "latencyMs": {
+        "p50": 4283,
+        "p90": 4384,
+        "p99": 4726,
+        "max": 4726
+      },
+      "statusCodes": {
+        "200": 54
+      },
+      "errors": 0,
+      "timeouts": 0,
+      "peakMemoryMb": 159
+    },
+    {
+      "name": "dashboard, 50 at once",
+      "connections": 50,
+      "requestsPerSecond": 557,
+      "latencyMs": {
+        "p50": 57,
+        "p90": 163,
+        "p99": 201,
+        "max": 3150
+      },
+      "statusCodes": {
+        "200": 6679
+      },
+      "errors": 0,
+      "timeouts": 0,
+      "peakMemoryMb": 204
+    },
+    {
+      "name": "product list (100 products), 50 at once",
+      "connections": 50,
+      "requestsPerSecond": 379,
+      "latencyMs": {
+        "p50": 126,
+        "p90": 144,
+        "p99": 198,
+        "max": 3288
+      },
+      "statusCodes": {
+        "200": 4547
+      },
+      "errors": 0,
+      "timeouts": 0,
+      "peakMemoryMb": 185
+    },
+    {
+      "name": "bills list, 50 at once",
+      "connections": 50,
+      "requestsPerSecond": 369,
+      "latencyMs": {
+        "p50": 124,
+        "p90": 145,
+        "p99": 222,
+        "max": 3839
+      },
+      "statusCodes": {
+        "200": 4433
+      },
+      "errors": 0,
+      "timeouts": 0,
+      "peakMemoryMb": 185
+    },
+    {
+      "name": "customer search, 50 at once",
+      "connections": 50,
+      "requestsPerSecond": 929,
+      "latencyMs": {
+        "p50": 46,
+        "p90": 71,
+        "p99": 95,
+        "max": 1524
+      },
+      "statusCodes": {
+        "200": 11152
+      },
+      "errors": 0,
+      "timeouts": 0,
+      "peakMemoryMb": 185
+    },
+    {
+      "name": "saving bills (3 lines each), 20 devices at once across shops",
+      "connections": 20,
+      "requestsPerSecond": 251,
+      "latencyMs": {
+        "p50": 73,
+        "p90": 94,
+        "p99": 166,
+        "max": 960
+      },
+      "statusCodes": {
+        "201": 3010
+      },
+      "errors": 0,
+      "timeouts": 0,
+      "peakMemoryMb": 196
+    }
+  ],
+  "serverErrors": ""
+}

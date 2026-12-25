@@ -27,6 +27,9 @@ export function describeDbError(err) {
   return 'The database could not be opened.';
 }
 
+export const isBusy = (err) => /SQLITE_BUSY|database is locked/i.test(String(err?.message));
+export const shopBusy = () => new AppError(503, 'busy', 'The shop is saving something else this very moment. Please try again.', { retryAfterSeconds: 1 });
+
 export const shopUnavailable = () => new AppError(503, 'shop_db_unavailable',
   "This shop's data can't be reached just now. Please try again in a minute; if it keeps happening, tell the administrator.", { retryAfterSeconds: 30 });
 
@@ -52,12 +55,15 @@ export function createShopPool({ shops, box, clock, log = console, max = 100, re
     const now = clock.now();
     try {
       const db = await open(shop.dbUrl, { authToken: box.open(shop.dbTokenEnc), kind: 'shop' });
-      await db.run('INSERT INTO shop_settings (shop_id) VALUES (?) ON CONFLICT (shop_id) DO NOTHING', shopId);
-      const flags = await shops.flags(shopId);
-      await db.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', flags.allow_negative_stock ? 1 : 0, shopId);
+      // The rule on negative stock is checked inside the shop's database, so it keeps a copy of that switch.
+      const [flags, row] = await Promise.all([shops.flags(shopId), db.get('SELECT allow_negative_stock FROM shop_settings WHERE shop_id = ?', shopId)]);
+      const want = flags.allow_negative_stock ? 1 : 0;
+      if (!row) await db.run('INSERT INTO shop_settings (shop_id, allow_negative_stock) VALUES (?, ?) ON CONFLICT (shop_id) DO NOTHING', shopId, want);
+      else if (Number(row.allow_negative_stock) !== want) await db.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', want, shopId);
       if (shop.dbStatus !== 'ready' || shop.dbError) await shops.setDbStatus(shopId, 'ready', '', now);
       return db;
     } catch (err) {
+      if (isBusy(err)) throw shopBusy(); // another write is in the way: a moment later it works, so nothing is marked broken
       const why = describeDbError(err);
       log.error(`Shop ${shop.code}: ${why}`);
       await shops.setDbStatus(shopId, 'error', why, now).catch(() => {});
@@ -78,7 +84,7 @@ export function createShopPool({ shops, box, clock, log = console, max = 100, re
           live.set(shopId, { db, lastUsed: clock.now() });
           failed.delete(shopId);
           return db;
-        }).catch((err) => { failed.set(shopId, clock.now()); throw err; }).finally(() => opening.delete(shopId)));
+        }).catch((err) => { if (err.code !== 'busy') failed.set(shopId, clock.now()); throw err; }).finally(() => opening.delete(shopId)));
       }
       return opening.get(shopId);
     },

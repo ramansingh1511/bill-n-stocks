@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import { AppError, forbidden, unauthorized } from '../lib/errors.js';
-import { describeDbError, shopUnavailable } from '../db/shopPool.js';
+import { describeDbError, isBusy, shopBusy, shopUnavailable } from '../db/shopPool.js';
 
 export function securityHeaders(config) {
   const csp = [
@@ -130,7 +130,8 @@ const isReachFailure = (err) => !(err instanceof AppError) && !/SQLITE_CONSTRAIN
 export function errorHandler(log, pool) {
   // eslint-disable-next-line no-unused-vars
   return (err, req, res, next) => {
-    if (req.user?.shopId && pool && isReachFailure(err)) {
+    if (isBusy(err)) err = shopBusy();
+    else if (req.user?.shopId && pool && isReachFailure(err)) {
       // One shop's database failing answers that shop with "try again", and never touches the others.
       log.error(`Shop ${req.user.shopId} database: ${describeDbError(err)}`);
       pool.drop(req.user.shopId, err);
