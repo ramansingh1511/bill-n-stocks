@@ -1,0 +1,80 @@
+# Nightly database backup. Dumps the Turso database as SQL, compresses it, encrypts it with a passphrase and keeps it
+# as a workflow artifact for 30 days. Runs at 02:00 India time every night, and from the Actions tab
+# ("Run workflow") whenever you like. See docs/BACKUPS.md to restore one.
+#
+# Repository secrets it needs (Settings > Secrets and variables > Actions):
+#   TURSO_DATABASE_URL  the libsql:// address of the database
+#   TURSO_AUTH_TOKEN    a database token; a read-only one is enough (turso db tokens create <db> --read-only)
+#   BACKUP_PASSPHRASE   a long passphrase; keep a copy somewhere safe, without it the backups cannot be opened
+# Until all three are set, the run finishes without a backup and says which secrets are missing.
+name: Nightly database backup
+
+on:
+  schedule:
+    - cron: '30 20 * * *' # 20:30 UTC = 02:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check the secrets are set
+        id: secrets
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          missing=""
+          [ -n "$TURSO_DATABASE_URL" ] || missing="$missing TURSO_DATABASE_URL"
+          [ -n "$TURSO_AUTH_TOKEN" ] || missing="$missing TURSO_AUTH_TOKEN"
+          [ -n "$BACKUP_PASSPHRASE" ] || missing="$missing BACKUP_PASSPHRASE"
+          if [ -n "$missing" ]; then
+            echo "::warning title=Backup skipped::No backup was made. Add these repository secrets to turn backups on:$missing (see docs/BACKUPS.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - if: steps.secrets.outputs.ready == 'true'
+        run: npm ci --omit=dev
+
+      - name: Dump, compress and encrypt
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          name="upsc-recall-$(date -u +%Y-%m-%dT%H%MZ).sql.gz.enc"
+          node scripts/backup-db.js | gzip -9 | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -out "$name"
+          ls -l "$name"
+          echo "BACKUP_FILE=$name" >> "$GITHUB_ENV"
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_FILE }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error

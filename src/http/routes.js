@@ -1,0 +1,97 @@
+import express from 'express';
+import { badRequest } from '../lib/errors.js';
+import {
+  SHOP_ROLES, clearSessionCookie, jsonBody, requestMeta, requireAuth, requireRole, setSessionCookie,
+} from './middleware.js';
+import { publicUser } from '../services/authService.js';
+import { publicShop } from '../services/shopService.js';
+
+// Every route below that touches shop data reads the shop from req.user (the signed-in account, found on the server
+// from the session cookie). No route takes a shop from the URL or the body.
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+const shop = requireRole(...SHOP_ROLES);
+const owner = requireRole('owner');
+const platform = requireRole('platform_admin');
+
+export function apiRoutes({ config, auth, shops, cache, catalog, customers, invoices, exportsService }) {
+  const r = express.Router();
+
+  r.get('/health', (req, res) => res.json({ ok: true }));
+
+  // ---- signing in -----------------------------------------------------------------------------------------------
+  r.post('/auth/login', wrap(async (req, res) => {
+    const { user, token } = await auth.login(jsonBody(req), requestMeta(req));
+    setSessionCookie(res, config, token);
+    res.json({ user: publicUser(user) });
+  }));
+  r.post('/auth/logout', wrap(async (req, res) => {
+    if (req.sessionHash) await auth.logout(req.sessionHash);
+    clearSessionCookie(res, config);
+    res.json({ ok: true });
+  }));
+  r.post('/auth/logout-everywhere', requireAuth, wrap(async (req, res) => {
+    await auth.logoutEverywhere(req.user.id);
+    clearSessionCookie(res, config);
+    res.json({ ok: true });
+  }));
+  r.post('/me/password', requireAuth, wrap(async (req, res) => res.json(await auth.changePassword(req.user, req.sessionHash, jsonBody(req)))));
+
+  /** Who is signed in, their shop and its switches: everything the page needs to start. */
+  r.get('/me', requireAuth, wrap(async (req, res) => {
+    if (!req.user.shopId) return res.json({ user: publicUser(req.user), shop: null, flags: null });
+    const { shop: s, flags } = await cache.get(req.user.shopId);
+    res.json({ user: publicUser(req.user), shop: publicShop(s), flags });
+  }));
+
+  // ---- the shop's day -------------------------------------------------------------------------------------------
+  r.get('/dashboard', shop, wrap(async (req, res) => res.json(await invoices.dashboard(req.user))));
+
+  r.get('/products', shop, wrap(async (req, res) => res.json({ products: await catalog.list(req.user, { all: req.query.all === '1' }), units: catalog.UNITS })));
+  r.get('/products/:id', shop, wrap(async (req, res) => res.json(await catalog.get(req.user, req.params.id))));
+  r.post('/products', owner, wrap(async (req, res) => res.status(201).json(await catalog.create(req.user, jsonBody(req)))));
+  r.patch('/products/:id', owner, wrap(async (req, res) => res.json(await catalog.update(req.user, req.params.id, jsonBody(req)))));
+  r.get('/products/:id/units', shop, wrap(async (req, res) => res.json({ units: await catalog.units(req.user, req.params.id) })));
+  r.get('/products/:id/history', shop, wrap(async (req, res) => res.json(await catalog.history(req.user, req.params.id, req.query.before))));
+  r.post('/stock/receipts', shop, wrap(async (req, res) => res.status(201).json(await catalog.addStock(req.user, jsonBody(req)))));
+  r.post('/stock/adjustments', owner, wrap(async (req, res) => res.status(201).json(await catalog.adjust(req.user, jsonBody(req)))));
+
+  r.get('/customers', shop, wrap(async (req, res) => res.json(await customers.list(req.user, req.query))));
+  r.post('/customers', shop, wrap(async (req, res) => res.status(201).json(await customers.create(req.user, jsonBody(req)))));
+  r.patch('/customers/:id', shop, wrap(async (req, res) => res.json(await customers.update(req.user, req.params.id, jsonBody(req)))));
+
+  r.get('/invoices', shop, wrap(async (req, res) => res.json(await invoices.list(req.user, req.query))));
+  r.post('/invoices', shop, wrap(async (req, res) => {
+    const out = await invoices.create(req.user, jsonBody(req));
+    res.status(out.replayed ? 200 : 201).json(out);
+  }));
+  r.get('/invoices/:id', shop, wrap(async (req, res) => res.json(await invoices.get(req.user, req.params.id))));
+  r.post('/invoices/:id/cancel', shop, wrap(async (req, res) => res.json(await invoices.cancel(req.user, req.params.id, jsonBody(req)))));
+
+  r.get('/exports/:kind.csv', owner, wrap(async (req, res) => {
+    const text = await exportsService.gstr1(req.user, req.params.kind, String(req.query.from || ''), String(req.query.to || ''));
+    res.set('Content-Disposition', `attachment; filename="${req.params.kind}-${req.query.from}-to-${req.query.to}.csv"`);
+    res.type('text/csv').send(text);
+  }));
+
+  // ---- the shop owner's settings --------------------------------------------------------------------------------
+  r.put('/shop', owner, wrap(async (req, res) => res.json(await shops.updateOwnShop(req.user, jsonBody(req)))));
+  r.put('/shop/flags/:key', owner, wrap(async (req, res) => res.json(await shops.setFlag(req.user, req.params.key, jsonBody(req).on))));
+  r.get('/shop/users', owner, wrap(async (req, res) => res.json({ users: await shops.listStaff(req.user) })));
+  r.post('/shop/users', owner, wrap(async (req, res) => res.status(201).json(await shops.addStaff(req.user, jsonBody(req)))));
+  r.patch('/shop/users/:id', owner, wrap(async (req, res) => res.json(await shops.updateStaff(req.user, req.params.id, jsonBody(req)))));
+  r.post('/shop/users/:id/password', owner, wrap(async (req, res) => res.json(await shops.resetStaffPassword(req.user, req.params.id, jsonBody(req).password))));
+  r.post('/shop/users/:id/sign-out', owner, wrap(async (req, res) => res.json(await shops.signOutStaff(req.user, req.params.id))));
+  r.get('/shop/activity', owner, wrap(async (req, res) => res.json({ entries: await shops.audit(req.user, req.query.before) })));
+
+  // ---- the platform admin's portal ------------------------------------------------------------------------------
+  r.get('/admin/shops', platform, wrap(async (req, res) => res.json({ shops: await shops.listShops() })));
+  r.post('/admin/shops', platform, wrap(async (req, res) => res.status(201).json(await shops.createShop(req.user, jsonBody(req)))));
+  r.put('/admin/shops/:code', platform, wrap(async (req, res) => res.json(await shops.updateShopAsAdmin(req.user, req.params.code, jsonBody(req)))));
+  r.put('/admin/shops/:code/database', platform, wrap(async (req, res) => res.json(await shops.setDatabase(req.user, req.params.code, jsonBody(req)))));
+  r.post('/admin/shops/:code/database/retry', platform, wrap(async (req, res) => res.json(await shops.retryDatabase(req.user, req.params.code))));
+  r.post('/admin/shops/:code/owner-password', platform, wrap(async (req, res) => res.json(await shops.adminResetOwner(req.user, req.params.code, jsonBody(req)))));
+
+  r.use((req, res, next) => next(badRequest('No such address.')));
+  return r;
+}

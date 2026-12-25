@@ -1,0 +1,228 @@
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { publicId } from '../lib/ids.js';
+import { GST_RATES_BP, parseQty, parseRupees } from '../../shared/gst.js';
+import { checkHsn, cleanText } from '../../shared/validate.js';
+
+const UNITS = ['No.', 'Pcs', 'Set', 'Box', 'Kg', 'g', 'Metre', 'Litre', 'Pair', 'Roll', 'Bag', 'Dozen'];
+const MAX_DESIGNS = 100;
+const MAX_LINES = 100;
+const MAX_SERIALS = 500;
+
+const publicProduct = (p) => ({
+  id: p.id, name: p.name, sku: p.sku, hsn: p.hsn, unit: p.unit, gstRateBp: p.gstRateBp, pricePaise: p.pricePaise,
+  priceIncludesTax: p.priceIncludesTax, trackSerials: p.trackSerials, lowStockMilli: p.lowStockMilli, stockMilli: p.stockMilli,
+  active: p.active, isLow: p.isLow, version: p.version,
+  designs: p.designs.map((d) => ({ id: d.id, design: d.design, stockMilli: d.stockMilli, active: d.active })),
+});
+
+function cleanDesigns(list) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || list.length > MAX_DESIGNS) throw badRequest(`Send at most ${MAX_DESIGNS} designs.`);
+  const out = [];
+  for (const d of list) {
+    const v = cleanText(d, { max: 60 });
+    if (v === null) throw badRequest('Each design name must be under 60 characters.', { fields: { designs: 'Each design name must be under 60 characters.' } });
+    if (v && !out.some((x) => x.toLowerCase() === v.toLowerCase())) out.push(v);
+  }
+  return out;
+}
+
+/** Product details from a form; throws 400 naming each bad field. */
+function cleanProduct(body) {
+  const errors = {};
+  const name = cleanText(body.name, { max: 100 });
+  if (!name) errors.name = 'Enter the product name.';
+  const sku = body.sku == null || body.sku === '' ? null : cleanText(body.sku, { max: 40 });
+  if (sku === null && body.sku) errors.sku = 'Keep the SKU under 40 characters.';
+  const hsn = String(body.hsn ?? '').trim();
+  const hsnErr = checkHsn(hsn); if (hsnErr) errors.hsn = hsnErr;
+  const unit = UNITS.includes(body.unit) ? body.unit : null;
+  if (!unit) errors.unit = 'Pick a unit.';
+  const gstRateBp = Number(body.gstRateBp);
+  if (!GST_RATES_BP.includes(gstRateBp)) errors.gstRateBp = 'Pick a GST rate.';
+  const pricePaise = typeof body.price === 'string' ? parseRupees(body.price) : (Number.isInteger(body.pricePaise) && body.pricePaise >= 0 ? body.pricePaise : null);
+  if (pricePaise === null) errors.price = 'Enter a price like 1250 or 1250.50.';
+  const low = body.lowStock === undefined || body.lowStock === '' ? 0 : parseQty(body.lowStock);
+  if (low === null) errors.lowStock = 'Enter a number, or leave it empty.';
+  if (Object.keys(errors).length) throw badRequest('Please fix the highlighted fields.', { fields: errors });
+  return { name, nameKey: name.toLowerCase(), sku, hsn, unit, gstRateBp, pricePaise, priceIncludesTax: body.priceIncludesTax === true,
+    trackSerials: body.trackSerials === true, lowStockMilli: low };
+}
+
+export function createCatalogService({ shopRepos, clock, cache }) {
+  async function canEditProducts(user) {
+    if (user.role !== 'owner') throw forbidden('Only the shop owner can add or change products.');
+    const { flags } = await cache.get(user.shopId);
+    if (!flags.product_listing) throw forbidden('Product changes are switched off. Turn on "Product listing" in Settings first.');
+  }
+  async function product(user, pid) {
+    const { catalog } = await shopRepos(user.shopId);
+    const p = await catalog.getProduct(user.shopId, String(pid));
+    if (!p) throw notFound('That product does not exist.');
+    return p;
+  }
+
+  return {
+    UNITS,
+    list: async (user, { all = false } = {}) => (await (await shopRepos(user.shopId)).catalog.listProducts(user.shopId, { includeInactive: all && user.role === 'owner' })).map(publicProduct),
+    get: async (user, pid) => publicProduct(await product(user, pid)),
+
+    async create(user, body) {
+      await canEditProducts(user);
+      const { catalog, audit } = await shopRepos(user.shopId);
+      const f = cleanProduct(body);
+      let designs = cleanDesigns(body.designs);
+      if (!designs.length) designs = [''];
+      if (await catalog.nameTaken(user.shopId, f.nameKey)) throw conflict('name_taken', 'A product with this name already exists.', { fields: { name: 'A product with this name already exists.' } });
+      const now = clock.now();
+      try {
+        const pid = await catalog.createProduct(user.shopId, f, designs, now,
+          audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'product_added', target: f.name, now }));
+        return publicProduct(await catalog.getProduct(user.shopId, pid));
+      } catch (e) {
+        if (/UNIQUE/.test(e.message)) throw conflict('name_taken', 'A product with this name or SKU already exists.', { fields: { name: 'Already exists.' } });
+        throw e;
+      }
+    },
+
+    /** Changes details, adds designs (`addDesigns`) and switches designs off or on (`designsActive`: { id: bool }). */
+    async update(user, pid, body) {
+      await canEditProducts(user);
+      const { catalog, audit } = await shopRepos(user.shopId);
+      const p = await product(user, pid);
+      if (!Number.isInteger(body.version)) throw badRequest('Reload the page and try again (version missing).');
+      const f = { ...cleanProduct(body), active: body.active === undefined ? p.active : body.active === true };
+      if (f.trackSerials !== p.trackSerials && p.stockMilli !== 0) {
+        throw badRequest('Serial numbers can be switched on or off only while the product has no stock.', { fields: { trackSerials: 'Bring the stock to zero first.' } });
+      }
+      if (await catalog.nameTaken(user.shopId, f.nameKey, p.rowId)) throw conflict('name_taken', 'A product with this name already exists.', { fields: { name: 'Already exists.' } });
+      const addDesigns = cleanDesigns(body.addDesigns);
+      const setActive = [];
+      for (const [vid, on] of Object.entries(body.designsActive || {})) {
+        const d = p.designs.find((x) => x.id === vid);
+        if (!d || typeof on !== 'boolean') throw badRequest('Unknown design.');
+        if (!on && d.stockMilli !== 0) throw badRequest(`"${d.design || 'Default'}" still has stock. Sell or correct it to zero before switching it off.`);
+        setActive.push([vid, on]);
+      }
+      const now = clock.now();
+      const ok = await catalog.updateProduct(user.shopId, p.rowId, body.version, f, { addDesigns, setActive }, now,
+        audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'product_changed', target: f.name, now }));
+      if (!ok) throw conflict('changed', 'Someone else changed this product a moment ago. The newest values are shown; check them and save again.', { current: publicProduct(await product(user, pid)) });
+      return publicProduct(await product(user, pid));
+    },
+
+    async units(user, pid) {
+      const { catalog, audit } = await shopRepos(user.shopId);
+      const p = await product(user, pid);
+      return p.trackSerials ? catalog.unitsInStock(user.shopId, p.rowId) : [];
+    },
+
+    async history(user, pid, before) {
+      const { catalog, audit } = await shopRepos(user.shopId);
+      const p = await product(user, pid);
+      return { product: publicProduct(p), movements: await catalog.movements(user.shopId, p.rowId, { before: before ? Number(before) : null }) };
+    },
+
+    lowStock: async (user) => (await (await shopRepos(user.shopId)).catalog.lowStock(user.shopId)).map(publicProduct),
+
+    /**
+     * "Add stock": one delivery from a supplier with a line per design, written in one atomic batch.
+     * Lines: [{ designId, qty, cost?, serials?: ['2GI-0003', ...] }]. For serial products the quantity is the count of serials.
+     */
+    async addStock(user, body) {
+      const { catalog, audit } = await shopRepos(user.shopId);
+      const lines = body.lines;
+      if (!Array.isArray(lines) || !lines.length || lines.length > MAX_LINES) throw badRequest(`Add between 1 and ${MAX_LINES} lines.`);
+      const supplier = cleanText(body.supplier ?? '', { max: 100 });
+      const billNo = cleanText(body.billNo ?? '', { max: 40 });
+      const note = cleanText(body.note ?? '', { max: 200 });
+      const billDate = body.billDate ? String(body.billDate) : null;
+      if (supplier === null || billNo === null || note === null || (billDate && !/^\d{4}-\d{2}-\d{2}$/.test(billDate))) throw badRequest('Check the supplier, bill number, date and note.');
+      const variants = await catalog.variantsByIds(user.shopId, [...new Set(lines.map((l) => String(l.designId)))]);
+      const byId = new Map(variants.map((v) => [v.variantId, v]));
+      const now = clock.now();
+      const receiptId = publicId();
+      const statements = [catalog.receiptInsert({ receiptId, shopId: user.shopId, supplier, billNo, billDate, note, userId: user.id, userName: user.name, now })];
+      const seenSerials = new Map(); // productRowId → Set
+      for (const [i, l] of lines.entries()) {
+        const v = byId.get(String(l.designId));
+        if (!v || !v.active || !v.variantActive) throw badRequest(`Line ${i + 1}: pick a product and design.`);
+        let qty;
+        let serials = [];
+        if (v.trackSerials) {
+          if (!Array.isArray(l.serials) || !l.serials.length || l.serials.length > MAX_SERIALS) throw badRequest(`Line ${i + 1}: enter the serial number of each piece.`);
+          serials = l.serials.map((s) => cleanText(s, { max: 40 }));
+          if (serials.some((s) => !s)) throw badRequest(`Line ${i + 1}: a serial number is empty or too long.`);
+          const seen = seenSerials.get(v.rowId) || new Set(); seenSerials.set(v.rowId, seen);
+          for (const s of serials) { if (seen.has(s)) throw badRequest(`Serial ${s} is entered twice.`); seen.add(s); }
+          qty = serials.length * 1000;
+        } else {
+          qty = parseQty(l.qty);
+          if (!qty) throw badRequest(`Line ${i + 1}: enter a quantity above zero.`);
+        }
+        const cost = l.cost === undefined || l.cost === '' ? null : parseRupees(l.cost);
+        if (l.cost && cost === null) throw badRequest(`Line ${i + 1}: enter the cost like 1250.50.`);
+        statements.push(...catalog.stockChange({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId: v.rowId, deltaMilli: qty,
+          kind: 'purchase', receiptRowSql: receiptId, costPaise: cost, note: '', userId: user.id, userName: user.name, now }));
+        for (const s of serials) statements.push(catalog.unitInsert({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId: v.rowId, serial: s, now }));
+      }
+      for (const [productRowId, set] of seenSerials) {
+        const taken = await catalog.serialsTaken(productRowId, [...set]);
+        if (taken.length) throw conflict('serial_taken', `These serial numbers are already in stock or sold: ${taken.slice(0, 10).join(', ')}.`);
+      }
+      statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'stock_added', target: billNo || supplier, detail: { lines: lines.length }, now }));
+      try {
+        await catalog.run(statements);
+      } catch (e) {
+        if (/UNIQUE/.test(e.message)) throw conflict('serial_taken', 'One of these serial numbers was added a moment ago on another device.');
+        throw e;
+      }
+      return { added: lines.length };
+    },
+
+    /**
+     * A correction after a count, or damaged goods. Owner only, always with a reason.
+     * { designId, kind: 'correction' | 'damaged', qty: signed text for correction / positive for damaged, unitIds?: [...] }
+     */
+    async adjust(user, body) {
+      if (user.role !== 'owner') throw forbidden('Only the shop owner can correct stock.');
+      const { catalog, audit } = await shopRepos(user.shopId);
+      const kind = body.kind;
+      if (!['correction', 'damaged'].includes(kind)) throw badRequest('Pick correction or damaged.');
+      const reason = cleanText(body.reason ?? '', { max: 200 });
+      if (!reason) throw badRequest('Write the reason for this change.', { fields: { reason: 'Write the reason.' } });
+      const [v] = await catalog.variantsByIds(user.shopId, [String(body.designId)]);
+      if (!v) throw badRequest('Pick a product and design.');
+      const now = clock.now();
+      const statements = [];
+      let delta;
+      if (v.trackSerials) {
+        // Pieces with serial numbers come off stock one by one; a recount that finds more is entered as "Add stock".
+        const ids = Array.isArray(body.unitIds) ? body.unitIds.map(String) : [];
+        if (!ids.length || ids.length > MAX_SERIALS) throw badRequest('Pick the pieces to take off stock.');
+        const units = await catalog.unitsByIds(user.shopId, ids);
+        if (units.length !== ids.length || units.some((u) => u.variantRowId !== v.variantRowId)) throw badRequest('Some of those pieces are not in this design.');
+        if (units.some((u) => u.status !== 'in_stock')) throw conflict('unit_not_available', 'Some of those pieces are no longer in stock.');
+        delta = -units.length * 1000;
+        for (const u of units) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: u.rowId, status: 'removed' }));
+      } else {
+        const text = String(body.qty ?? '').trim();
+        const neg = text.startsWith('-') || text.startsWith('−');
+        const q = parseQty(text.replace(/^[-−+]/, ''));
+        if (!q) throw badRequest('Enter how many to add or remove, like -2 or 3.');
+        delta = kind === 'damaged' || neg ? -q : q;
+      }
+      statements.push(...catalog.stockChange({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId: v.rowId, deltaMilli: delta,
+        kind, note: reason, userId: user.id, userName: user.name, now }));
+      statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: `stock_${kind}`, target: v.name, detail: { delta, reason }, now }));
+      try {
+        await catalog.run(statements);
+      } catch (e) {
+        if (/insufficient_stock/.test(e.message)) throw conflict('insufficient_stock', `That would take ${v.name} below zero.`);
+        if (/unit_not_available/.test(e.message)) throw conflict('unit_not_available', 'Some of those pieces were sold a moment ago.');
+        throw e;
+      }
+      return { changed: true };
+    },
+  };
+}

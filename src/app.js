@@ -1,0 +1,99 @@
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createPasswordHasher } from './lib/crypto.js';
+import { createConcurrencyLimiter } from './lib/limiter.js';
+import { AppError } from './lib/errors.js';
+import { createSecretBox } from './lib/secretBox.js';
+import { requestTiming } from './lib/timing.js';
+import { createShopPool } from './db/shopPool.js';
+import { rateLimitRepo, sessionsRepo, usersRepo } from './repositories/users.js';
+import { auditRepo, shopsRepo } from './repositories/shops.js';
+import { catalogRepo } from './repositories/catalog.js';
+import { customersRepo } from './repositories/customers.js';
+import { invoicesRepo } from './repositories/invoices.js';
+import { createRateLimiter } from './services/rateLimiter.js';
+import { createAuthService } from './services/authService.js';
+import { createShopService } from './services/shopService.js';
+import { createShopCache } from './services/shopCache.js';
+import { createCatalogService } from './services/catalogService.js';
+import { createCustomerService } from './services/customerService.js';
+import { createInvoiceService } from './services/invoiceService.js';
+import { createExportService } from './services/exportService.js';
+import { clientIp, errorHandler, loadSession, sameOriginWrites, securityHeaders } from './http/middleware.js';
+import { apiRoutes } from './http/routes.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const DIST = path.join(ROOT, 'dist');
+
+/**
+ * Builds the app from its parts, so tests can pass in a memory database and a fake clock.
+ * `db` is the main database (shops, logins); each shop's own database is opened through the pool.
+ */
+export function createApp({ config, db, clock = { now: () => Date.now() }, log = console, openShopDb }) {
+  const users = usersRepo(db);
+  const sessions = sessionsRepo(db);
+  const shops = shopsRepo(db);
+  const mainAudit = auditRepo(db);
+  const box = createSecretBox(config.shopTokenKey);
+  const pool = createShopPool({ shops, box, clock, log, max: config.maxOpenShops, ...(openShopDb ? { open: openShopDb } : {}) });
+
+  /** The repositories of one shop's own database. */
+  async function shopRepos(shopId) {
+    const sdb = await pool.get(shopId);
+    return {
+      catalog: catalogRepo(sdb), customers: customersRepo(sdb), invoices: invoicesRepo(sdb), audit: auditRepo(sdb),
+      setNegativeStock: (on) => sdb.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', on ? 1 : 0, shopId),
+    };
+  }
+
+  const auth = createAuthService({
+    config, clock, users, sessions, limiter: createRateLimiter(rateLimitRepo(db), clock), log,
+    hasher: createPasswordHasher(config.scrypt, createConcurrencyLimiter({
+      ...config.hashing,
+      onBusy: () => new AppError(503, 'busy', 'Many people are logging in right now. Please try again in a few seconds.', { retryAfterSeconds: 5 }),
+    })),
+  });
+  const cache = createShopCache({ shops, clock });
+  const shopService = createShopService({ shops, users, sessions, audit: mainAudit, auth, clock, cache, pool, box, config, shopRepos });
+  const catalog = createCatalogService({ shopRepos, clock, cache });
+  const customers = createCustomerService({ shopRepos, clock });
+  const invoices = createInvoiceService({ shopRepos, cache, clock, log });
+  const exportsService = createExportService({ shopRepos });
+
+  // The owner's activity page: people and settings (main database) and stock and bills (the shop's own), newest first.
+  const shopsApi = Object.assign(Object.create(shopService), {
+    async audit(user, before) {
+      const b = before ? Number(before) : null;
+      const [a, s] = await Promise.all([mainAudit.list(user.shopId, { before: null, limit: 200 }), (await shopRepos(user.shopId)).audit.list(user.shopId, { limit: 200 })]);
+      return [...a, ...s].filter((e) => !b || e.at < b).sort((x, y) => y.at - x.at).slice(0, 50);
+    },
+  });
+
+  const app = express();
+  app.disable('x-powered-by');
+  if (config.trustProxy) app.set('trust proxy', config.trustProxy);
+  app.use(securityHeaders(config));
+  app.use('/api',
+    requestTiming({ log, slowMs: config.logSlowMs, summaryEveryMs: (config.logSummaryMinutes ?? 15) * 60_000 }),
+    clientIp(config),
+    sameOriginWrites(config),
+    express.json({ limit: '64kb' }),
+    loadSession(config, auth),
+    (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); },
+    apiRoutes({ config, auth, shops: shopsApi, cache, catalog, customers, invoices, exportsService }));
+
+  const index = path.join(DIST, 'index.html');
+  if (fs.existsSync(index)) {
+    const html = fs.readFileSync(index, 'utf8');
+    app.get(['/', '/index.html'], (req, res) => { res.set('Cache-Control', 'no-cache'); res.type('html').send(html); });
+    app.use(express.static(DIST, {
+      etag: true, index: false,
+      setHeaders: (res, file) => res.set('Cache-Control', file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache'),
+    }));
+  }
+  app.use(errorHandler(log, pool));
+
+  return { app, auth, pool, users, shops };
+}

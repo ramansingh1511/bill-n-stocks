@@ -1,0 +1,134 @@
+import { publicId } from '../lib/ids.js';
+
+// SQL for products, their designs (variants), serial-numbered pieces, deliveries and the stock history.
+// Every query names the shop, so one shop can never read or change another's stock.
+
+const toProduct = (r) => ({
+  id: r.public_id, rowId: Number(r.id), name: r.name, sku: r.sku, hsn: r.hsn, unit: r.unit, gstRateBp: Number(r.gst_rate_bp),
+  pricePaise: Number(r.price_paise), priceIncludesTax: Number(r.price_includes_tax) === 1, trackSerials: Number(r.track_serials) === 1,
+  lowStockMilli: Number(r.low_stock_milli), stockMilli: Number(r.stock_milli), active: Number(r.active) === 1,
+  isLow: Number(r.is_low) === 1, version: Number(r.version), designs: [],
+});
+const toVariant = (r) => ({ id: r.public_id, rowId: Number(r.id), productRowId: Number(r.product_id), design: r.design, stockMilli: Number(r.stock_milli), active: Number(r.active) === 1 });
+
+function attach(products, variants) {
+  const byRow = new Map(products.map((p) => [p.rowId, p]));
+  for (const v of variants) byRow.get(v.productRowId)?.designs.push(v);
+  return products;
+}
+
+export function catalogRepo(db) {
+  return {
+    /** Every product of the shop with its designs: two queries side by side. */
+    async listProducts(shopId, { includeInactive = false } = {}) {
+      const [p, v] = await Promise.all([
+        db.all(`SELECT * FROM products WHERE shop_id = ? ${includeInactive ? '' : 'AND active = 1'} ORDER BY name_key`, shopId),
+        db.all(`SELECT * FROM variants WHERE shop_id = ? ${includeInactive ? '' : 'AND active = 1'} ORDER BY product_id, design`, shopId),
+      ]);
+      return attach(p.map(toProduct), v.map(toVariant));
+    },
+    async getProduct(shopId, pid) {
+      const r = await db.get('SELECT * FROM products WHERE public_id = ? AND shop_id = ?', pid, shopId);
+      if (!r) return null;
+      const v = await db.all('SELECT * FROM variants WHERE product_id = ? AND shop_id = ? ORDER BY design', r.id, shopId);
+      return attach([toProduct(r)], v.map(toVariant))[0];
+    },
+    async nameTaken(shopId, nameKey, exceptRowId = 0) {
+      return Boolean(await db.get('SELECT 1 FROM products WHERE shop_id = ? AND name_key = ? AND id <> ?', shopId, nameKey, exceptRowId));
+    },
+    async createProduct(shopId, f, designs, now, audit) {
+      const pid = publicId();
+      await db.batch([
+        [`INSERT INTO products (public_id, shop_id, name, name_key, sku, hsn, unit, gst_rate_bp, price_paise, price_includes_tax, track_serials,
+          low_stock_milli, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        pid, shopId, f.name, f.nameKey, f.sku, f.hsn, f.unit, f.gstRateBp, f.pricePaise, f.priceIncludesTax ? 1 : 0, f.trackSerials ? 1 : 0, f.lowStockMilli, now, now],
+        ...designs.map((d) => ['INSERT INTO variants (public_id, shop_id, product_id, design, created_at) VALUES (?, ?, (SELECT id FROM products WHERE public_id = ?), ?, ?)',
+          publicId(), shopId, pid, d, now]),
+        audit,
+      ]);
+      return pid;
+    },
+    /**
+     * Saves product details if it is still at `version`, adds new designs and switches designs on or off, in one
+     * write transaction. Returns false when someone else saved first; nothing is written then.
+     */
+    updateProduct(shopId, rowId, version, f, { addDesigns = [], setActive = [] }, now, audit) {
+      return db.transaction(async (tx) => {
+        const r = await tx.run(`UPDATE products SET name = ?, name_key = ?, sku = ?, hsn = ?, unit = ?, gst_rate_bp = ?, price_paise = ?,
+          price_includes_tax = ?, track_serials = ?, low_stock_milli = ?, active = ?, version = version + 1, updated_at = ?
+          WHERE id = ? AND shop_id = ? AND version = ?`,
+        f.name, f.nameKey, f.sku, f.hsn, f.unit, f.gstRateBp, f.pricePaise, f.priceIncludesTax ? 1 : 0, f.trackSerials ? 1 : 0,
+        f.lowStockMilli, f.active ? 1 : 0, now, rowId, shopId, version);
+        if (r.rowsAffected !== 1) return false;
+        await tx.batch([
+          ...addDesigns.map((d) => [`INSERT INTO variants (public_id, shop_id, product_id, design, created_at) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (product_id, design) DO UPDATE SET active = 1`, publicId(), shopId, rowId, d, now]),
+          ...setActive.map(([vid, on]) => ['UPDATE variants SET active = ? WHERE public_id = ? AND product_id = ? AND shop_id = ?', on ? 1 : 0, vid, rowId, shopId]),
+          audit,
+        ]);
+        return true;
+      });
+    },
+    /** Designs by public id, with their product, for a bill or a stock change. Only this shop's rows come back. */
+    async variantsByIds(shopId, ids) {
+      if (!ids.length) return [];
+      const rows = await db.all(`SELECT v.id AS v_id, v.public_id AS v_pid, v.design, v.stock_milli AS v_stock, v.active AS v_active, p.*
+        FROM variants v JOIN products p ON p.id = v.product_id WHERE v.shop_id = ? AND v.public_id IN (${ids.map(() => '?').join(',')})`, shopId, ...ids);
+      return rows.map((r) => ({ ...toProduct(r), variantRowId: Number(r.v_id), variantId: r.v_pid, design: r.design,
+        variantStockMilli: Number(r.v_stock), variantActive: Number(r.v_active) === 1 }));
+    },
+    async unitsByIds(shopId, ids) {
+      if (!ids.length) return [];
+      const rows = await db.all(`SELECT u.id, u.public_id, u.serial, u.status, u.variant_id, v.public_id AS variant_pid, v.design
+        FROM stock_units u JOIN variants v ON v.id = u.variant_id WHERE u.shop_id = ? AND u.public_id IN (${ids.map(() => '?').join(',')})`, shopId, ...ids);
+      return rows.map((r) => ({ rowId: Number(r.id), id: r.public_id, serial: r.serial, status: r.status, variantRowId: Number(r.variant_id), variantId: r.variant_pid, design: r.design }));
+    },
+    async unitsInStock(shopId, productRowId) {
+      const rows = await db.all(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design FROM stock_units u JOIN variants v ON v.id = u.variant_id
+        WHERE u.shop_id = ? AND u.product_id = ? AND u.status = 'in_stock' ORDER BY v.design, u.serial`, shopId, productRowId);
+      return rows.map((r) => ({ id: r.public_id, serial: r.serial, variantId: r.variant_pid, design: r.design }));
+    },
+    async serialsTaken(productRowId, serials) {
+      if (!serials.length) return [];
+      return (await db.all(`SELECT serial FROM stock_units WHERE product_id = ? AND serial IN (${serials.map(() => '?').join(',')})`, productRowId, ...serials)).map((r) => r.serial);
+    },
+    async lowStock(shopId, limit = 10) {
+      return (await db.all('SELECT * FROM products WHERE shop_id = ? AND is_low = 1 ORDER BY stock_milli LIMIT ?', shopId, limit)).map(toProduct);
+    },
+    async movements(shopId, productRowId, { before = null, limit = 50 } = {}) {
+      const rows = await db.all(`SELECT m.*, v.design, i.number AS invoice_number,
+          r.supplier, r.bill_no
+        FROM stock_movements m JOIN variants v ON v.id = m.variant_id
+        LEFT JOIN invoices i ON i.id = m.invoice_id AND i.shop_id = m.shop_id
+        LEFT JOIN stock_receipts r ON r.id = m.receipt_id
+        WHERE m.shop_id = ? AND m.product_id = ? AND (? IS NULL OR m.id < ?) ORDER BY m.id DESC LIMIT ?`,
+      shopId, productRowId, before, before, limit);
+      return rows.map((r) => ({
+        id: Number(r.id), at: Number(r.at), kind: r.kind, qtyMilli: Number(r.qty_milli), stockAfterMilli: Number(r.stock_after_milli),
+        design: r.design, note: r.note, userName: r.user_name, invoiceId: r.invoice_id, invoiceNumber: r.invoice_number,
+        supplier: r.supplier, billNo: r.bill_no, costPaise: r.cost_paise == null ? null : Number(r.cost_paise),
+      }));
+    },
+
+    // ---- statements for atomic batches -------------------------------------------------------------------------
+    /** Changes a design's stock and its product's total, and writes the history line: three statements. */
+    stockChange({ shopId, variantRowId, productRowId, deltaMilli, kind, invoiceId = null, receiptRowSql = null, costPaise = null, note = '', userId, userName = '', now }) {
+      return [
+        ['UPDATE variants SET stock_milli = stock_milli + ? WHERE id = ? AND shop_id = ?', deltaMilli, variantRowId, shopId],
+        ['UPDATE products SET stock_milli = stock_milli + ? WHERE id = ? AND shop_id = ?', deltaMilli, productRowId, shopId],
+        [`INSERT INTO stock_movements (shop_id, product_id, variant_id, at, kind, qty_milli, stock_after_milli, invoice_id, receipt_id, cost_paise, note, user_id, user_name)
+          VALUES (?, ?, ?, ?, ?, ?, (SELECT stock_milli FROM variants WHERE id = ?), ?, ${receiptRowSql ? '(SELECT id FROM stock_receipts WHERE public_id = ?)' : 'NULL'}, ?, ?, ?, ?)`,
+        shopId, productRowId, variantRowId, now, kind, deltaMilli, variantRowId, invoiceId, ...(receiptRowSql ? [receiptRowSql] : []), costPaise, note, userId, userName],
+      ];
+    },
+    receiptInsert: ({ receiptId, shopId, supplier, billNo, billDate, note, userId, now }) => [
+      'INSERT INTO stock_receipts (public_id, shop_id, supplier, bill_no, bill_date, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      receiptId, shopId, supplier, billNo, billDate, note, userId, now],
+    unitInsert: ({ shopId, variantRowId, productRowId, serial, now }) => [
+      'INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at) VALUES (?, ?, ?, ?, ?, ?)',
+      publicId(), shopId, variantRowId, productRowId, serial, now],
+    unitStatus: ({ shopId, unitRowId, status, invoiceId = null }) => [
+      'UPDATE stock_units SET status = ?, invoice_id = ? WHERE id = ? AND shop_id = ?', status, invoiceId, unitRowId, shopId],
+    run: (statements) => db.batch(statements),
+  };
+}

@@ -1,0 +1,114 @@
+import { openDatabase } from './index.js';
+import { AppError } from '../lib/errors.js';
+
+const TURSO_URL = /^libsql:\/\/[a-z0-9](?:[a-z0-9-]{0,62})(?:\.[a-z0-9](?:[a-z0-9-]{0,62}))*\.turso\.io$/;
+const LOCAL_URL = /^file:var\/shops\/[a-z0-9-]{1,40}\.db$/;
+
+/**
+ * Null when `url` may be used as a shop's database, otherwise why not. Only Turso addresses are accepted, so the admin
+ * form can never point the server at another machine. Local files under var/shops/ are allowed only where
+ * ALLOW_LOCAL_SHOP_DB=true (development, tests), and never in production.
+ */
+export function checkShopDbUrl(url, { allowLocal = false } = {}) {
+  if (typeof url !== 'string' || url.length > 200) return 'Paste the database address from Turso, like libsql://shop-name-owner.turso.io';
+  if (TURSO_URL.test(url)) return null;
+  if (allowLocal && (LOCAL_URL.test(url) || /^file:\/.+\.db$/.test(url))) return null;
+  return 'Paste the database address from Turso. It starts with libsql:// and ends with .turso.io';
+}
+
+/** Describes a failure without the token or the address, for the admin page and the logs. */
+export function describeDbError(err) {
+  const m = String(err?.message || err || '');
+  if (/401|unauthori[sz]ed|token|jwt/i.test(m)) return 'The database refused the token. It may be wrong, expired or for another database.';
+  if (/blocked|quota|limit exceeded|usage/i.test(m)) return 'Turso has blocked this database, most likely because the free monthly limit was passed.';
+  if (/not found|404|does not exist/i.test(m)) return 'No database was found at that address.';
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|fetch failed|network|socket|timeout/i.test(m)) return 'The database could not be reached just now.';
+  if (/SQLITE|migration/i.test(m)) return `Updating the database's tables failed: ${m.replace(/libsql:\/\/\S+/g, '[address]').slice(0, 160)}`;
+  return 'The database could not be opened.';
+}
+
+export const shopUnavailable = () => new AppError(503, 'shop_db_unavailable',
+  "This shop's data can't be reached just now. Please try again in a minute; if it keeps happening, tell the administrator.", { retryAfterSeconds: 30 });
+
+/**
+ * Open connections to shops' own databases, at most `max` at once. A shop is opened (and its tables brought up to date)
+ * the first time someone of that shop needs it. A shop whose database fails is retried after `retryMs`, and its failure
+ * never touches other shops or the main site.
+ */
+export function createShopPool({ shops, box, clock, log = console, max = 100, retryMs = 30_000, open = openDatabase }) {
+  const live = new Map(); // shopId → { db, lastUsed }
+  const opening = new Map(); // shopId → Promise
+  const failed = new Map(); // shopId → time of the failure
+
+  function evictIdle() {
+    if (live.size < max) return;
+    const oldest = [...live].sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0];
+    if (oldest) { live.delete(oldest[0]); setTimeout(() => oldest[1].db.close(), 5000).unref?.(); } // let running queries finish
+  }
+
+  async function connect(shopId) {
+    const shop = await shops.findById(shopId);
+    if (!shop) throw shopUnavailable();
+    const now = clock.now();
+    try {
+      const db = await open(shop.dbUrl, { authToken: box.open(shop.dbTokenEnc), kind: 'shop' });
+      await db.run('INSERT INTO shop_settings (shop_id) VALUES (?) ON CONFLICT (shop_id) DO NOTHING', shopId);
+      const flags = await shops.flags(shopId);
+      await db.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', flags.allow_negative_stock ? 1 : 0, shopId);
+      if (shop.dbStatus !== 'ready' || shop.dbError) await shops.setDbStatus(shopId, 'ready', '', now);
+      return db;
+    } catch (err) {
+      const why = describeDbError(err);
+      log.error(`Shop ${shop.code}: ${why}`);
+      await shops.setDbStatus(shopId, 'error', why, now).catch(() => {});
+      throw shopUnavailable();
+    }
+  }
+
+  return {
+    /** The shop's database, opening it if needed. Throws 503 when it can't be reached. */
+    async get(shopId) {
+      const hit = live.get(shopId);
+      if (hit) { hit.lastUsed = clock.now(); return hit.db; }
+      const f = failed.get(shopId);
+      if (f && clock.now() - f < retryMs) throw shopUnavailable();
+      if (!opening.has(shopId)) {
+        opening.set(shopId, connect(shopId).then((db) => {
+          evictIdle();
+          live.set(shopId, { db, lastUsed: clock.now() });
+          failed.delete(shopId);
+          return db;
+        }).catch((err) => { failed.set(shopId, clock.now()); throw err; }).finally(() => opening.delete(shopId)));
+      }
+      return opening.get(shopId);
+    },
+    /** Called when a query on an open shop database fails for a reason outside the query: the next call reconnects. */
+    drop(shopId, err) {
+      const hit = live.get(shopId);
+      if (!hit) return;
+      live.delete(shopId);
+      failed.set(shopId, clock.now());
+      setTimeout(() => hit.db.close(), 5000).unref?.();
+      shops.setDbStatus(shopId, 'error', describeDbError(err), clock.now()).catch(() => {});
+    },
+    /** Forgets a shop (its database settings changed), so the next call opens it afresh. */
+    forget(shopId) {
+      const hit = live.get(shopId);
+      live.delete(shopId); failed.delete(shopId);
+      if (hit) setTimeout(() => hit.db.close(), 5000).unref?.();
+    },
+    /** Opens a database just to check the address and token work, then brings its tables up to date. */
+    async check(url, token) {
+      let db;
+      try {
+        db = await open(url, { authToken: token, kind: 'shop' });
+        await db.get('SELECT 1 AS ok');
+        return null;
+      } catch (err) {
+        return describeDbError(err);
+      } finally { db?.close(); }
+    },
+    get size() { return live.size; },
+    closeAll() { for (const { db } of live.values()) db.close(); live.clear(); },
+  };
+}

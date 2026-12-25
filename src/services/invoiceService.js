@@ -1,0 +1,222 @@
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { publicId } from '../lib/ids.js';
+import { computeInvoice, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
+import { dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
+import { INVOICE_META_FIELDS, cleanText } from '../../shared/validate.js';
+
+const MAX_LINES = 100;
+const PREFIX = { gst: 'GST', ng: 'NG' }; // "GST/26-27/0001": 16 characters at most, as the GST rules ask
+
+/** The shop's details as printed at the top of a bill, kept with the bill so a later change never alters it. */
+const sellerOf = (shop) => ({
+  name: shop.name, address: shop.address, city: shop.city, stateCode: shop.stateCode, gstin: shop.gstin, pan: shop.pan, phone: shop.phone,
+  email: shop.email, bankName: shop.bankName, bankAccount: shop.bankAccount, bankIfsc: shop.bankIfsc, bankBranch: shop.bankBranch,
+  terms: shop.terms, declaration: shop.declaration, jurisdiction: shop.jurisdiction, code: shop.code,
+});
+
+export const publicInvoice = (i) => ({
+  id: i.id, book: i.book, number: i.number, date: i.date, kind: i.kind, buyer: i.buyer, placeOfSupply: i.placeOfSupply, taxMode: i.taxMode,
+  taxablePaise: i.taxablePaise, cgstPaise: i.cgstPaise, sgstPaise: i.sgstPaise, igstPaise: i.igstPaise, roundOffPaise: i.roundOffPaise,
+  totalPaise: i.totalPaise, totalQtyMilli: i.totalQtyMilli, status: i.status, cancelReason: i.cancelReason, createdAt: i.createdAt,
+  createdByName: i.createdByName, meta: i.meta, note: i.note, seller: i.seller,
+  ...(i.items ? { items: i.items.map(({ productRowId, variantRowId, ...rest }) => rest) } : {}),
+});
+
+export function createInvoiceService({ shopRepos, cache, clock, log = console }) {
+  function cleanMeta(meta) {
+    const out = {};
+    if (meta === undefined || meta === null) return out;
+    if (typeof meta !== 'object' || Array.isArray(meta)) throw badRequest('Bill details must be a list of fields.');
+    for (const [k] of INVOICE_META_FIELDS) {
+      if (meta[k] === undefined || meta[k] === '') continue;
+      const v = cleanText(meta[k], { max: 100 });
+      if (v === null) throw badRequest('Keep each bill detail under 100 characters.', { fields: { [k]: 'Too long.' } });
+      if (v) out[k] = v;
+    }
+    return out;
+  }
+
+  return {
+    /**
+     * Saves a bill. Body: { book: 'gst'|'ng', customerId?, buyer?: { name, stateCode }, lines: [{ designId, qty, rate?, discountPct?, unitIds? }],
+     * meta?, note?, clientKey }. Everything is checked here; the number, stock, pieces and day's totals are written in
+     * one atomic batch, and the database itself refuses stock below zero or a piece sold twice, so two devices can
+     * never oversell or share a number. The same clientKey sent again returns the first bill instead of a second one.
+     */
+    async create(user, body) {
+      const { shop, flags } = await cache.get(user.shopId);
+      const { catalog, customers, invoices } = await shopRepos(user.shopId);
+      const book = body.book;
+      if (!['gst', 'ng'].includes(book)) throw badRequest('Pick GST or non-GST.');
+      if (book === 'ng' && !flags.non_gst_billing) throw forbidden('Non-GST bills are switched off for this shop.');
+      if (book === 'gst' && !shop.gstin) throw badRequest('Add the shop\'s GSTIN (ask the administrator) before making GST bills.');
+      const clientKey = String(body.clientKey || '');
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientKey)) throw badRequest('Reload the page and try again (bill key missing).');
+      const earlier = await invoices.findByClientKey(user.shopId, clientKey);
+      if (earlier) return { invoice: publicInvoice(await invoices.get(user.shopId, earlier.id)), replayed: true };
+
+      // The buyer: a saved customer of this book, or (non-GST only) a name typed in.
+      let customer = null;
+      let buyer;
+      if (body.customerId) {
+        customer = await customers.get(user.shopId, String(body.customerId));
+        if (!customer || customer.book !== book) throw badRequest('Pick a customer from this book.');
+        buyer = { name: customer.name, gstin: customer.gstin, stateCode: customer.stateCode, address: customer.address, city: customer.city, phone: customer.phone };
+      } else if (book === 'gst') {
+        throw badRequest('A GST bill needs a customer with a GSTIN.', { fields: { customer: 'Pick or add a customer.' } });
+      } else {
+        const name = cleanText(body.buyer?.name || 'Cash customer', { max: 80 });
+        const stateCode = body.buyer?.stateCode || shop.stateCode;
+        if (!name || !STATE_CODES[stateCode]) throw badRequest('Check the buyer name and state.');
+        buyer = { name, gstin: null, stateCode, address: '', city: '', phone: '' };
+      }
+      const placeOfSupply = body.placeOfSupply && STATE_CODES[body.placeOfSupply] ? body.placeOfSupply : buyer.stateCode;
+      const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
+
+      const lines = body.lines;
+      if (!Array.isArray(lines) || !lines.length) throw badRequest('Add at least one product.');
+      if (lines.length > MAX_LINES) throw badRequest(`A bill can have at most ${MAX_LINES} lines.`);
+      const variants = new Map((await catalog.variantsByIds(user.shopId, [...new Set(lines.map((l) => String(l.designId)))])).map((v) => [v.variantId, v]));
+      const allUnitIds = lines.flatMap((l) => (Array.isArray(l.unitIds) ? l.unitIds.map(String) : []));
+      if (new Set(allUnitIds).size !== allUnitIds.length) throw badRequest('The same piece is picked twice.');
+      const units = new Map((await catalog.unitsByIds(user.shopId, allUnitIds)).map((u) => [u.id, u]));
+
+      const prepared = lines.map((l, i) => {
+        const v = variants.get(String(l.designId));
+        const at = `Line ${i + 1}`;
+        if (!v || !v.active || !v.variantActive) throw badRequest(`${at}: pick a product.`);
+        let qtyMilli; let serials = [];
+        if (v.trackSerials) {
+          const ids = Array.isArray(l.unitIds) ? l.unitIds.map(String) : [];
+          if (!ids.length) throw badRequest(`${at}: pick the serial number of each ${v.name} sold.`);
+          serials = ids.map((id) => {
+            const u = units.get(id);
+            if (!u || u.variantRowId !== v.variantRowId) throw badRequest(`${at}: a picked piece is not this product and design.`);
+            if (u.status !== 'in_stock') throw conflict('unit_not_available', `${at}: serial ${u.serial} is no longer in stock.`);
+            return { rowId: u.rowId, id: u.id, serial: u.serial, design: u.design };
+          });
+          qtyMilli = serials.length * 1000;
+        } else {
+          qtyMilli = parseQty(l.qty);
+          if (!qtyMilli) throw badRequest(`${at}: enter a quantity above zero.`);
+        }
+        const ratePaise = l.rate === undefined || l.rate === '' ? v.pricePaise : parseRupees(l.rate);
+        if (ratePaise === null) throw badRequest(`${at}: enter the rate like 1250 or 1250.50.`);
+        let discountBp = 0;
+        if (l.discountPct !== undefined && l.discountPct !== '' && Number(l.discountPct) !== 0) {
+          if (!flags.line_discounts) throw badRequest('Discounts are switched off for this shop.');
+          const d = Number(l.discountPct);
+          if (!Number.isFinite(d) || d < 0 || d > 100 || Math.round(d * 100) !== d * 100) throw badRequest(`${at}: a discount is a percent from 0 to 100.`);
+          discountBp = Math.round(d * 100);
+        }
+        return { productRowId: v.rowId, variantRowId: v.variantRowId, description: v.name, design: v.design, hsn: v.hsn, unit: v.unit,
+          qtyMilli, ratePaise, discountBp, gstRateBp: v.gstRateBp, rateIncludesTax: v.priceIncludesTax,
+          serials, name: v.name };
+      });
+
+      const sums = computeInvoice(prepared, taxMode);
+      const now = clock.now();
+      const date = dayOf(now);
+      const inv = {
+        id: publicId(), book, fy: financialYear(date), date, kind: taxMode === 'none' ? 'bill_of_supply' : 'tax_invoice', customerRowId: customer?.rowId ?? null,
+        seller: sellerOf(shop), buyer, placeOfSupply, taxMode, taxablePaise: sums.taxablePaise, cgstPaise: sums.cgstPaise, sgstPaise: sums.sgstPaise,
+        igstPaise: sums.igstPaise, roundOffPaise: sums.roundOffPaise, totalPaise: sums.totalPaise, totalQtyMilli: sums.totalQtyMilli,
+        meta: cleanMeta(body.meta), note: cleanText(body.note ?? '', { max: 300, multiline: true }) ?? '', clientKey, createdBy: user.id, createdByName: user.name,
+      };
+      const items = sums.lines.map((l) => ({ ...l, serials: l.serials.map(({ id, serial, design }) => ({ id, serial, design })) }));
+      const statements = [
+        ...invoices.saveStatements({ inv, items, shopId: user.shopId, prefix: PREFIX[book], now }),
+      ];
+      for (const l of sums.lines) {
+        statements.push(...catalog.stockChange({ shopId: user.shopId, variantRowId: l.variantRowId, productRowId: l.productRowId, deltaMilli: -l.qtyMilli,
+          kind: 'sale', invoiceId: inv.id, userId: user.id, userName: user.name, now }));
+        for (const s of l.serials) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: s.rowId, status: 'sold', invoiceId: inv.id }));
+      }
+      statements.push(invoices.numberStatement(inv.id));
+      try {
+        await invoices.run(statements);
+      } catch (e) {
+        const m = String(e.message);
+        if (/insufficient_stock/.test(m)) {
+          // Find which line is short, from the stock as it is now.
+          const now2 = new Map((await catalog.variantsByIds(user.shopId, [...variants.keys()])).map((v) => [v.variantRowId, v]));
+          const need = new Map();
+          for (const l of prepared) need.set(l.variantRowId, (need.get(l.variantRowId) || 0) + l.qtyMilli);
+          const short = [...need].filter(([id, q]) => (now2.get(id)?.variantStockMilli ?? 0) < q)
+            .map(([id]) => { const v = now2.get(id); return { designId: v.variantId, name: v.name, design: v.design, stockMilli: v.variantStockMilli }; });
+          throw conflict('insufficient_stock', `Not enough stock: ${short.map((s) => `${s.name}${s.design ? ` (${s.design})` : ''} has ${s.stockMilli / 1000}`).join(', ') || 'a product sold out a moment ago'}.`, { short });
+        }
+        if (/unit_not_available/.test(m)) throw conflict('unit_not_available', 'One of the picked serial numbers was sold a moment ago on another device. Pick again.');
+        if (/UNIQUE/.test(m) && /client_key/.test(m)) {
+          const first = await invoices.findByClientKey(user.shopId, clientKey);
+          if (first) return { invoice: publicInvoice(await invoices.get(user.shopId, first.id)), replayed: true };
+        }
+        throw e;
+      }
+      return { invoice: publicInvoice(await invoices.get(user.shopId, inv.id)), replayed: false };
+    },
+
+    async get(user, id) {
+      const { invoices } = await shopRepos(user.shopId);
+      const inv = await invoices.get(user.shopId, String(id));
+      if (!inv) throw notFound('That bill does not exist.');
+      return publicInvoice(inv);
+    },
+
+    async list(user, q) {
+      const { invoices } = await shopRepos(user.shopId);
+      const book = q.book === 'ng' ? 'ng' : 'gst';
+      const today = dayOf(clock.now());
+      const from = isIsoDate(q.from) ? q.from : `${today.slice(0, 8)}01`;
+      const to = isIsoDate(q.to) ? q.to : today;
+      const status = ['saved', 'cancelled'].includes(q.status) ? q.status : '';
+      const search = typeof q.q === 'string' ? q.q.trim().slice(0, 60) : '';
+      const before = typeof q.before === 'string' && /^\d{4}-\d{2}-\d{2}\d{8}$/.test(q.before) ? q.before : null;
+      const rows = await invoices.list(user.shopId, book, { from, to, status, q: search, before });
+      const last = rows[rows.length - 1];
+      return { invoices: rows.map(publicInvoice), next: rows.length === 50 && last ? `${last.date}${String(last.seq).padStart(8, '0')}` : null, from, to };
+    },
+
+    /** Cancels a bill: it keeps its number, and its stock and pieces go back, all in one batch. */
+    async cancel(user, id, body) {
+      const { flags } = await cache.get(user.shopId);
+      if (user.role !== 'owner' && !flags.staff_can_cancel) throw forbidden('Only the shop owner can cancel bills.');
+      const reason = cleanText(body.reason ?? '', { max: 200 });
+      if (!reason) throw badRequest('Write why this bill is cancelled.', { fields: { reason: 'Write the reason.' } });
+      const { catalog, invoices, audit } = await shopRepos(user.shopId);
+      const inv = await invoices.get(user.shopId, String(id));
+      if (!inv) throw notFound('That bill does not exist.');
+      if (inv.status === 'cancelled') throw conflict('already_cancelled', 'This bill is already cancelled.');
+      const now = clock.now();
+      const statements = [invoices.cancelStatement({ shopId: user.shopId, id: inv.id, reason, userId: user.id, userName: user.name, now })];
+      const units = await catalog.unitsByIds(user.shopId, inv.items.flatMap((it) => it.serials.map((s) => s.id)));
+      for (const it of inv.items) {
+        statements.push(...catalog.stockChange({ shopId: user.shopId, variantRowId: it.variantRowId, productRowId: it.productRowId, deltaMilli: it.qtyMilli,
+          kind: 'sale_cancelled', invoiceId: inv.id, note: reason, userId: user.id, userName: user.name, now }));
+      }
+      for (const u of units) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: u.rowId, status: 'in_stock', invoiceId: null }));
+      statements.push(invoices.dailyStatement({ shopId: user.shopId, book: inv.book, date: inv.date, sign: -1, inv }));
+      statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'bill_cancelled', target: inv.number, detail: { reason }, now }));
+      try {
+        await invoices.run(statements);
+      } catch (e) {
+        if (/already_cancelled/.test(e.message)) throw conflict('already_cancelled', 'This bill was cancelled a moment ago on another device.');
+        throw e;
+      }
+      log.info?.(`Bill cancelled in shop ${user.shopId}`);
+      return publicInvoice(await invoices.get(user.shopId, inv.id));
+    },
+
+    async dashboard(user) {
+      const { flags } = await cache.get(user.shopId);
+      const { catalog, invoices } = await shopRepos(user.shopId);
+      const today = dayOf(clock.now());
+      const [totals, recent, low] = await Promise.all([
+        invoices.daily(user.shopId, today), invoices.recent(user.shopId, 6),
+        flags.low_stock_alerts ? catalog.lowStock(user.shopId, 8) : Promise.resolve([]),
+      ]);
+      return { today, totals, recent: recent.map(publicInvoice),
+        lowStock: low.map((p) => ({ id: p.id, name: p.name, stockMilli: p.stockMilli, lowStockMilli: p.lowStockMilli, unit: p.unit })) };
+    },
+  };
+}
