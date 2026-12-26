@@ -53,7 +53,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     // Stock: straight from the saved product, with the product already picked.
     await page.click('Add its stock now');
     await page.waitText('Add stock received');
-    assert.equal(page.value('Line 1 product'), page.doc.querySelector('select[aria-label="Line 1 product"] option:checked').value);
+    assert.equal(page.value('Line 1 product'), 'Atta Chakki Classic 200', 'the saved product is already picked');
     await page.fill('Supplier (optional)', 'Maker Ltd');
     await page.select('Line 1 design', 'Blue Star');
     await page.fill('Line 1 quantity', '5');

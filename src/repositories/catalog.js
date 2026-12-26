@@ -83,6 +83,13 @@ export function catalogRepo(db) {
         FROM stock_units u JOIN variants v ON v.id = u.variant_id WHERE u.shop_id = ? AND u.public_id IN (${ids.map(() => '?').join(',')})`, shopId, ...ids);
       return rows.map((r) => ({ rowId: Number(r.id), id: r.public_id, serial: r.serial, status: r.status, variantRowId: Number(r.variant_id), variantId: r.variant_pid, design: r.design }));
     },
+    /** A piece in stock with exactly this serial number (any capitals), or null. */
+    async unitBySerial(shopId, serial) {
+      const r = await db.get(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design, p.public_id AS product_pid, p.name
+        FROM stock_units u JOIN variants v ON v.id = u.variant_id JOIN products p ON p.id = u.product_id
+        WHERE u.shop_id = ? AND u.serial = ? COLLATE NOCASE AND u.status = 'in_stock' AND p.active = 1 ORDER BY u.id LIMIT 1`, shopId, serial);
+      return r && { unitId: r.public_id, serial: r.serial, designId: r.variant_pid, design: r.design, productId: r.product_pid, productName: r.name };
+    },
     async unitsInStock(shopId, productRowId) {
       const rows = await db.all(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design FROM stock_units u JOIN variants v ON v.id = u.variant_id
         WHERE u.shop_id = ? AND u.product_id = ? AND u.status = 'in_stock' ORDER BY v.design, u.serial`, shopId, productRowId);

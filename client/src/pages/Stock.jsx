@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { get, post } from '../api.js';
 import { ErrorBox, Field, PanelHead, qty, useLoad } from '../ui.jsx';
 import { hashQuery } from '../App.jsx';
+import ProductPicker from '../ProductPicker.jsx';
 import { okToLeave, useLeaveGuard } from '../dialog.jsx';
 
 export default function Stock({ ctx }) {
@@ -119,9 +120,9 @@ function AddStock({ products, productId, onDone, onHide }) {
           <div key={i} className="stock-line">
             <div className="stock-line-head"><b>Product {i + 1}</b>{lines.length > 1 && <button type="button" className="link-btn" onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</button>}</div>
             <Field label="Product" id={`sl-p-${i}`}>
-              <select id={`sl-p-${i}`} aria-label={`Line ${i + 1} product`} value={l.productId} onChange={(e) => { const np = byId.get(e.target.value); up(i, { productId: e.target.value, designId: np?.designs.length === 1 ? np.designs[0].id : '', qty: '', serials: '' }); }}>
-                <option value="">Pick a product…</option>{products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </select>
+              <ProductPicker id={`sl-p-${i}`} label={`Line ${i + 1} product`} products={products} value={l.productId}
+                describe={(x) => ({ note: `${qty(x.stockMilli)} in stock` })}
+                onPick={(id) => { if (id === l.productId) return; const np = byId.get(id); up(i, { productId: id, designId: np?.designs.length === 1 ? np.designs[0].id : '', qty: '', serials: '' }); }} />
             </Field>
             {p && p.designs.length > 1 && (
               <Field label="Design or colour" id={`sl-d-${i}`}>
@@ -179,8 +180,9 @@ function Adjust({ products, productId, onDone, onHide }) {
       <PanelHead title="Correct stock" onHide={onHide} />
       <p className="hint">After counting, or for damaged goods. Sales and cancelled bills change stock by themselves.</p>
       <ErrorBox error={err} />{ok && <div className="ok" role="status">{ok}</div>}
-      <Field label="Product" id="ap"><select id="ap" value={v.productId} onChange={(e) => { const np = products.find((x) => x.id === e.target.value); setV({ ...v, productId: e.target.value, designId: np?.designs.length === 1 ? np.designs[0].id : '', unitIds: [] }); }}>
-        <option value="">Pick a product…</option>{products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+      <Field label="Product" id="ap"><ProductPicker id="ap" label="Product" products={products} value={v.productId}
+        describe={(x) => ({ note: `${qty(x.stockMilli)} in stock` })}
+        onPick={(id) => { if (id === v.productId) return; const np = products.find((x) => x.id === id); setV({ ...v, productId: id, designId: np?.designs.length === 1 ? np.designs[0].id : '', unitIds: [] }); }} /></Field>
       {p && p.designs.length > 1 && <Field label="Design" id="ad"><select id="ad" value={v.designId} onChange={(e) => setV({ ...v, designId: e.target.value })}>
         <option value="">Pick the design…</option>{p.designs.map((d) => <option key={d.id} value={d.id}>{d.design} · {qty(d.stockMilli)}</option>)}</select></Field>}
       <fieldset className="radios"><legend>Type</legend>

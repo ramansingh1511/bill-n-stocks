@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { NEW_PW, addProduct, openShop, startServer } from './helpers.js';
 import { openPage } from './ui-harness.js';
 
-const option = (page, label, text) => [...page.doc.querySelector(`[aria-label="${label}"]`).options].find((o) => o.textContent.includes(text));
+// A product's row in a line's search list, as the shopkeeper sees it when the box is tapped.
+const option = async (page, label, text) => {
+  const row = (await page.matches(label)).find((o) => o.textContent.includes(text));
+  return row && { textContent: row.textContent, disabled: row.getAttribute('aria-disabled') === 'true' };
+};
+const designOption = (page, label, text) => [...page.doc.querySelector(`[aria-label="${label}"]`).options].find((o) => o.textContent.includes(text));
 const box = (page, text) => [...page.doc.querySelectorAll('.serials label')].filter((l) => l.textContent.includes(text));
 const signIn = async (srv) => {
   const page = await openPage(srv.base);
@@ -29,8 +34,7 @@ test('a serial ticked on one line is not offered on another, and a product with 
     await page.select('Line 1 product', 'Solo Mill');
     await page.check('SN-Sol-0-0');
     await page.click('Add product line');
-    await page.waitFor(() => option(page, 'Line 2 product', 'Solo Mill'), 'line 2');
-    const solo = option(page, 'Line 2 product', 'Solo Mill');
+        const solo = await option(page, 'Line 2 product', 'Solo Mill');
     assert.ok(solo.disabled, 'nothing left, so it cannot be picked again');
     assert.match(solo.textContent, /none left, the rest is on this bill/);
 
@@ -38,7 +42,7 @@ test('a serial ticked on one line is not offered on another, and a product with 
     await page.select('Line 2 product', 'Pair Mill');
     await page.check('SN-Pai-0-0');
     await page.click('Add product line');
-    assert.match(option(page, 'Line 3 product', 'Pair Mill').textContent, /1 left after this bill's other lines/);
+    assert.match((await option(page, 'Line 3 product', 'Pair Mill')).textContent, /1 left after this bill's other lines/);
     await page.select('Line 3 product', 'Pair Mill');
     await page.waitFor(() => box(page, 'SN-Pai-0-0').length === 2, 'both lists');
     const onLine3 = box(page, 'SN-Pai-0-0')[1];
@@ -49,7 +53,7 @@ test('a serial ticked on one line is not offered on another, and a product with 
     await page.select('Line 2 product', 'Plain Item');
     await page.waitFor(() => box(page, 'SN-Pai-0-0').length === 1 && !box(page, 'SN-Pai-0-0')[0].querySelector('input').disabled, 'freed after changing the line');
     page.doc.querySelector('[aria-label="Remove line 2"]').click(); await page.sleep(30);
-    assert.ok(option(page, 'Line 2 product', 'Solo Mill').disabled, 'line 1 still holds the only Solo Mill');
+    assert.ok((await option(page, 'Line 2 product', 'Solo Mill')).disabled, 'line 1 still holds the only Solo Mill');
     await page.check('SN-Pai-0-0');
     await page.click('Save bill');
     await page.waitText('saved');
@@ -68,8 +72,7 @@ test('lines of the same product share its stock; designs count on their own; too
     await page.select('Line 1 product', 'Plain Item');
     await page.fill('Line 1 quantity', '3');
     await page.click('Add product line');
-    await page.waitFor(() => option(page, 'Line 2 product', 'Plain Item'), 'line 2');
-    assert.match(option(page, 'Line 2 product', 'Plain Item').textContent, /1 left after this bill's other lines/);
+        assert.match((await option(page, 'Line 2 product', 'Plain Item')).textContent, /1 left after this bill's other lines/);
     await page.select('Line 2 product', 'Plain Item'); // a second line, for example at another rate
     await page.waitText('Also on line 1 of this bill.');
     await page.fill('Line 2 quantity', '2');
@@ -84,9 +87,9 @@ test('lines of the same product share its stock; designs count on their own; too
     await page.fill('Line 3 quantity', '2');
     await page.click('Add product line');
     await page.select('Line 4 product', 'Colour Fan');
-    await page.waitFor(() => option(page, 'Line 4 design', 'Red'), 'designs on line 4');
-    assert.ok(option(page, 'Line 4 design', 'Red').disabled, 'all of Red is on line 3');
-    assert.ok(!option(page, 'Line 4 design', 'Green').disabled);
+    await page.waitFor(() => designOption(page, 'Line 4 design', 'Red'), 'designs on line 4');
+    assert.ok(designOption(page, 'Line 4 design', 'Red').disabled, 'all of Red is on line 3');
+    assert.ok(!designOption(page, 'Line 4 design', 'Green').disabled);
     await page.select('Line 4 design', 'Green');
     await page.click('Save bill');
     await page.waitText('saved');

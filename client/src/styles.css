@@ -271,3 +271,17 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
   .segmented { width: 100%; } .segmented button { flex: 1 1 0; }
 }
 @media print { .bill-scroll { overflow: visible; border: 0; } .bill-scroll .bill { min-width: 0; } .phone-bar, .only-phone { display: none !important; } }
+
+/* Product search (New bill, Add stock, Correct stock) */
+.picker { position: relative; }
+.picker input { width: 100%; }
+.picker-list { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 4px 0 0; padding: 4px 0; list-style: none; background: #fff;
+  border: 1px solid #cbd2d9; border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, .14); max-height: min(50vh, 360px); overflow-y: auto; }
+.picker-list li[role="option"] { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; min-height: 44px; align-items: center;
+  padding: 8px 12px; cursor: pointer; }
+.picker-list li.active { background: #eff6ff; }
+.picker-list li.disabled { color: var(--muted, #64748b); cursor: not-allowed; }
+.picker-name { font-weight: 600; }
+.picker-note { font-size: 13px; color: var(--muted, #64748b); }
+.picker-empty, .picker-more { padding: 10px 12px; }
+.picker-empty .btn { margin-left: 8px; }

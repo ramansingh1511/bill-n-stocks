@@ -6,6 +6,7 @@ import { clearLeaveGuard, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES, computeInvoice, formatPaise, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
 import { EXAMPLES } from '../../../shared/validate.js';
 import BillDetails from './BillDetails.jsx';
+import ProductPicker from '../ProductPicker.jsx';
 
 const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', discountPct: '', unitIds: [] });
 
@@ -163,7 +164,7 @@ export default function NewBill({ ctx }) {
           <tbody>
             {lines.map((l, i) => (
               <BillLine key={l.key} line={l} i={i} products={list} product={byId.get(l.productId)} update={update} flags={flags} taxMode={taxMode}
-                others={elsewhere(i)} stockRound={stockRound}
+                others={elsewhere(i)} stockRound={stockRound} canAdd={ctx.isOwner}
                 amount={preview.perLine[i]} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))} />
             ))}
           </tbody>
@@ -241,9 +242,12 @@ function QuickCustomer({ shopState, book, onSaved, onCancel }) {
   );
 }
 
-function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound }) {
-  const units = useLoad(() => (product?.trackSerials ? get(`/products/${product.id}/units`) : Promise.resolve({ units: [] })), [product?.id, stockRound]);
-  const inStockIds = units.data && product?.trackSerials ? units.data.units.map((u) => u.id) : null;
+const findSerial = async (serial) => (await get(`/units/find?serial=${encodeURIComponent(serial)}`)).unit;
+
+function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound, canAdd }) {
+  const units = useLoad(async () => ({ forProduct: product?.id, ...(product?.trackSerials ? await get(`/products/${product.id}/units`) : { units: [] }) }), [product?.id, stockRound]);
+  // Only a list loaded for this very product may take pieces off the line (not the list of the product picked before).
+  const inStockIds = units.data && !units.loading && product?.trackSerials && units.data.forProduct === product.id ? units.data.units.map((u) => u.id) : null;
   useEffect(() => { // a ticked piece that is no longer in stock comes off this line
     if (inStockIds && line.unitIds.some((u) => !inStockIds.includes(u))) update(i, { unitIds: line.unitIds.filter((u) => inStockIds.includes(u)) });
   }, [inStockIds?.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -257,8 +261,14 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   };
   const designs = product?.designs || [];
   const design = designs.find((d) => d.id === line.designId);
-  const pickProduct = (id) => {
+  const pickProduct = (id, serial) => {
     const p = products.find((x) => x.id === id);
+    if (serial) { // a serial number typed in full: that very piece, unless another line already has it
+      const elsewhereLine = others.units.get(serial.unitId);
+      update(i, { productId: id, designId: serial.designId, rate: p ? formatPaise(p.pricePaise).replace(/,/g, '') : '', unitIds: elsewhereLine ? [] : [serial.unitId] });
+      return;
+    }
+    if (id === line.productId) return;
     update(i, { productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: p ? formatPaise(p.pricePaise).replace(/,/g, '') : '', unitIds: [] });
   };
   const free = (units.data?.units || []).filter((u) => u.variantId === line.designId);
@@ -266,13 +276,12 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   return (
     <tr className="line-row">
       <td className="c-product" data-label={`Product ${i + 1}`}>
-        <select aria-label={`Line ${i + 1} product`} value={line.productId} onChange={(e) => pickProduct(e.target.value)}>
-          <option value="">Pick a product…</option>
-          {products.map((p) => {
+        <ProductPicker label={`Line ${i + 1} product`} products={products} value={line.productId} onPick={pickProduct}
+          findSerial={findSerial} addHref={canAdd ? '#products?do=add' : undefined} placeholder="Type a name, design or serial"
+          describe={(p) => {
             const left = productLeft(p);
-            return <option key={p.id} value={p.id} disabled={!negativeOk && left <= 0 && p.id !== line.productId}>{p.name} · {stockNote(left, others.product.has(p.id), p.stockMilli)}</option>;
-          })}
-        </select>
+            return { note: stockNote(left, others.product.has(p.id), p.stockMilli), disabled: !negativeOk && left <= 0 && p.id !== line.productId };
+          }} />
         {designs.length > 1 && (
           <select aria-label={`Line ${i + 1} design`} value={line.designId} onChange={(e) => update(i, { designId: e.target.value, unitIds: [] })}>
             <option value="">Pick the design…</option>

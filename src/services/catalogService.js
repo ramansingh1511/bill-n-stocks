@@ -111,6 +111,13 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       return publicProduct(await product(user, pid));
     },
 
+    async findSerial(user, serial) {
+      const s = typeof serial === 'string' ? serial.trim() : '';
+      if (!s || s.length > 60) return null;
+      const { catalog } = await shopRepos(user.shopId);
+      return catalog.unitBySerial(user.shopId, s);
+    },
+
     async units(user, pid) {
       const { catalog, audit } = await shopRepos(user.shopId);
       const p = await product(user, pid);
