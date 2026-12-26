@@ -49,11 +49,12 @@ scrypt password hashing behind a work queue, one error for a wrong username or p
 failures, random session tokens stored only as hashes in HttpOnly SameSite cookies, a strict Content Security Policy,
 same-origin checks on every write, server-side role checks, formula-safe CSV exports. No secret is stored in this
 repository: configuration comes from the host's environment ([.env.example](.env.example) lists the names), and a
-secret scan runs on every push. Backups run from a separate private repository.
+secret scan runs on every push. Backups run from separate private repositories, one per shop and one for the main
+database ([backup-kits/](backup-kits/)).
 
 ## Tests and measurements
 
-`npm test` runs 43 tests: authentication and lockout, shop isolation, a shop's database down or with a bad token,
+`npm test` runs 44 tests: authentication and lockout, shop isolation, a shop's database down or with a bad token,
 failed migrations, GST maths checked against a real-world invoice to the paisa, stock and serial numbers, many devices
 billing the same stock at once, backup and restore, and UI journeys in jsdom.
 
@@ -102,7 +103,7 @@ Stop the server with Ctrl+C. To start again from nothing, stop it and delete the
 
 ```sh
 npm start             # build the screens if needed, then run on http://localhost:3000
-npm test              # 43 tests: security, shop isolation, bills, stock, devices at once, backups, screens
+npm test              # 44 tests: security, shop isolation, bills, stock, devices at once, backups, screens
 npm run loadtest      # load test with 5 shops
 npm run devices       # 20 devices selling the same product until its stock is gone
 ```
@@ -124,4 +125,5 @@ src/      Express app: http, services, repositories, db (migrations, shop databa
 scripts/  build check, backup and restore, load test, concurrent-devices test
 test/     node:test suites
 docs/     architecture, hosting, backups
+backup-kits/  workflows for the private backup repositories (one per shop, one for the main database)
 ```

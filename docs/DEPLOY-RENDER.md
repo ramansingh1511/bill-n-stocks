@@ -54,8 +54,8 @@ On your Mac, in Terminal:
 openssl rand -base64 32
 ```
 
-Copy the line it prints. This is `SHOP_TOKEN_KEY`. Keep a copy in your password manager: the nightly backup needs the
-same key. If it is ever lost, the site keeps working only after you paste each shop's token again in the admin portal.
+Copy the line it prints. This is `SHOP_TOKEN_KEY`. Keep a copy in your password manager: a restored main database
+needs the same key. If it is ever lost, the site keeps working only after you paste each shop's token again in the admin portal.
 
 ## 4. Render: the website
 
@@ -99,8 +99,8 @@ rarely opened mostly sleeps and uses few hours.
 
 ## 6. Nightly backup
 
-Backups run from a small **private** repository of their own, never from the public code repository: see
-[BACKUPS.md](BACKUPS.md). They save the main database and every shop's database each night, encrypted.
+Backups run from small **private** repositories, never from the public code repository: one for the main database
+and one per shop, which can later move to the shopkeeper's GitHub. See [BACKUPS.md](BACKUPS.md).
 
 ## Afterwards
 

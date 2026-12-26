@@ -71,3 +71,22 @@ test('one unreachable shop database does not stop the backup of the others', asy
     assert.ok(fs.existsSync(path.join(out, 'main.sql')));
   } finally { await srv.close(); fs.rmSync(work, { recursive: true, force: true }); }
 });
+
+test("a shop's own backup kit needs only that shop's database address and token", async () => {
+  const { execFileSync } = await import('node:child_process');
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'billing-backup-'));
+  const srv = await startServer();
+  try {
+    const a = await openShop(srv, { name: 'Shop One', owner: 'one' });
+    const p = await addProduct(a.owner, { designs: ['Blue Star'], stock: 4 });
+    const cu = await addCustomer(a.owner);
+    assert.equal((await a.owner.post('/api/invoices', { clientKey: key(), book: 'gst', customerId: cu.id, lines: [{ designId: p.designs[0].id, qty: '1' }] })).status, 201);
+    const out = path.join(work, 'shop.sql');
+    // Only the shop's own address in the environment: no main database, no SHOP_TOKEN_KEY.
+    execFileSync(process.execPath, ['scripts/dump-one.js', out], { env: { PATH: process.env.PATH, DUMP_DATABASE_URL: a.shop.database.url }, stdio: 'pipe' });
+    const restored = await restoreInto(path.join(work, 'restored.db'), out);
+    assert.equal((await restored.execute('SELECT number FROM invoices')).rows[0].number, 'GST/26-27/0001');
+    assert.equal(Number((await restored.execute("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('users','sessions','shops')")).rows[0].n), 0, 'no logins in a shop backup');
+    restored.close();
+  } finally { await srv.close(); fs.rmSync(work, { recursive: true, force: true }); }
+});

@@ -1,0 +1,6 @@
+# Never commit a backup, a decrypted dump or a secret.
+*.sql
+*.sql.gz
+*.enc
+.env
+.env.*

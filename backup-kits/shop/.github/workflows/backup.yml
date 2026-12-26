@@ -1,0 +1,86 @@
+# Nightly backup of ONE shop's database, for a small PRIVATE repository of its own (one per shop, in your account or the shopkeeper's).
+# Copy this file to .github/workflows/backup.yml in that private repository (see the README beside it).
+# It checks out the public code, dumps the database as SQL, compresses and encrypts it with the passphrase and keeps
+# it as a workflow artifact for 30 days. Runs at 02:00 India time and on demand. Needs nothing but these secrets:
+#   SHOP_DATABASE_URL  the shop's own libsql:// address (from the shop's Turso account)
+#   SHOP_DATABASE_TOKEN  a READ-ONLY token for that one database
+#   BACKUP_PASSPHRASE   a long passphrase; keep a copy somewhere safe, without it the backups cannot be opened
+name: Nightly database backup
+
+on:
+  schedule:
+    - cron: '30 20 * * *' # 20:30 UTC = 02:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+env:
+  CODE_REPOSITORY: ramansingh1511/bill-n-stocks # the public code repository
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check the secrets are set
+        id: secrets
+        env:
+          DB_URL: ${{ secrets.SHOP_DATABASE_URL }}
+          DB_TOKEN: ${{ secrets.SHOP_DATABASE_TOKEN }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          missing=""
+          [ -n "$DB_URL" ] || missing="$missing SHOP_DATABASE_URL"
+          [ -n "$DB_TOKEN" ] || missing="$missing SHOP_DATABASE_TOKEN"
+          [ -n "$BACKUP_PASSPHRASE" ] || missing="$missing BACKUP_PASSPHRASE"
+          if [ -n "$missing" ]; then
+            echo "::warning title=Backup skipped::No backup was made. Add these repository secrets:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CODE_REPOSITORY }}
+          ref: main
+          persist-credentials: false
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - if: steps.secrets.outputs.ready == 'true'
+        run: npm ci --omit=dev
+
+      - name: Dump, compress and encrypt
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          DUMP_DATABASE_URL: ${{ secrets.SHOP_DATABASE_URL }}
+          DUMP_AUTH_TOKEN: ${{ secrets.SHOP_DATABASE_TOKEN }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          name="shop-$(date -u +%Y-%m-%dT%H%MZ).sql.gz.enc"
+          node scripts/dump-one.js backup.sql
+          gzip -9 -c backup.sql | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -out "$name"
+          rm -f backup.sql
+          ls -l "$name"
+          echo "BACKUP_FILE=$name" >> "$GITHUB_ENV"
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_FILE }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
