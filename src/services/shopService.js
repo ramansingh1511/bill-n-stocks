@@ -1,9 +1,10 @@
+import { STATE_CODES } from '../../shared/gst.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId, shopCode } from '../lib/ids.js';
 import { checkShopDbUrl } from '../db/shopPool.js';
 import { FLAG_DEFAULTS } from '../repositories/shops.js';
 import {
-  checkGstin, checkIfsc, checkName, checkPan, checkPassword, checkPhone, checkStateCode, checkUsername, cleanText, normalizeUsername,
+  checkGstin, checkIfsc, compactId, checkName, checkPan, checkPassword, checkPhone, checkStateCode, checkUsername, cleanText, normalizeUsername,
 } from '../../shared/validate.js';
 
 // Details the platform admin sets when opening a shop. The owner can change the rest (address, phone, bank, terms).
@@ -23,20 +24,20 @@ function cleanShopFields(body, allowed) {
     if (body[k] === undefined) continue;
     if (k === 'name') { const e = checkName(body.name); if (e) errors.name = e; else out.name = cleanText(body.name, { max: 80 }); continue; }
     if (k === 'gstin') {
-      const g = String(body.gstin ?? '').trim().toUpperCase();
+      const g = compactId(body.gstin);
       if (!g) { out.gstin = null; continue; }
       const e = checkGstin(g); if (e) errors.gstin = e; else out.gstin = g;
       continue;
     }
     if (k === 'stateCode') { const e = checkStateCode(body.stateCode); if (e) errors.stateCode = e; else out.stateCode = body.stateCode; continue; }
-    if (k === 'pan') { const v = String(body.pan ?? '').trim().toUpperCase(); const e = checkPan(v); if (e) errors.pan = e; else out.pan = v; continue; }
+    if (k === 'pan') { const v = compactId(body.pan); const e = checkPan(v); if (e) errors.pan = e; else out.pan = v; continue; }
     if (k === 'phone') { const v = String(body.phone ?? '').trim(); const e = checkPhone(v); if (e) errors.phone = e; else out.phone = v; continue; }
-    if (k === 'bankIfsc') { const v = String(body.bankIfsc ?? '').trim().toUpperCase(); const e = checkIfsc(v); if (e) errors.bankIfsc = e; else out.bankIfsc = v; continue; }
-    if (k === 'nonGstMode') { if (!['bill_of_supply', 'tax_invoice'].includes(body.nonGstMode)) errors.nonGstMode = 'Pick how non-GST bills are made.'; else out.nonGstMode = body.nonGstMode; continue; }
+    if (k === 'bankIfsc') { const v = compactId(body.bankIfsc); const e = checkIfsc(v); if (e) errors.bankIfsc = e; else out.bankIfsc = v; continue; }
+    if (k === 'nonGstMode') { if (!['bill_of_supply', 'tax_invoice'].includes(body.nonGstMode)) errors.nonGstMode = 'Pick how bills without GST are made.'; else out.nonGstMode = body.nonGstMode; continue; }
     if (k === 'invoiceLayout') { if (!['standard', 'compact'].includes(body.invoiceLayout)) errors.invoiceLayout = 'Pick a bill layout.'; else out.invoiceLayout = body.invoiceLayout; continue; }
     if (['address', 'terms', 'declaration'].includes(k)) text(k, 500, true); else text(k);
   }
-  if (out.gstin && out.stateCode && out.gstin.slice(0, 2) !== out.stateCode) errors.stateCode = 'The state must match the first two digits of the GSTIN.';
+  if (out.gstin && out.stateCode && out.gstin.slice(0, 2) !== out.stateCode) errors.stateCode = `The GSTIN is registered in ${STATE_CODES[out.gstin.slice(0, 2)]} (code ${out.gstin.slice(0, 2)}). Pick that state, or check the GSTIN.`;
   if (Object.keys(errors).length) throw badRequest('Please fix the highlighted fields.', { fields: errors });
   return out;
 }
@@ -89,6 +90,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
         if (fields.gstin) fields.stateCode = fields.gstin.slice(0, 2);
         else throw badRequest('Please fix the highlighted fields.', { fields: { stateCode: 'Pick the state the shop is in.' } });
       }
+
       let owner;
       try { owner = await newUserFields(body.owner || {}, 'owner'); } catch (e) {
         // The owner's fields have their own names on the form, apart from the shop's name.

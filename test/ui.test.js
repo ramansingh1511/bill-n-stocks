@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GOOD_PW, NEW_PW, addCustomer, addProduct, startServer } from './helpers.js';
+import { GOOD_PW, NEW_PW, addCustomer, addProduct, openShop, startServer } from './helpers.js';
 import { openPage } from './ui-harness.js';
 
 test('screens: the admin opens a shop; the owner signs in, adds a product with designs, adds stock and makes a GST bill', async () => {
@@ -109,5 +109,71 @@ test('screens: an over-sell is stopped with the product named, and the bills lis
     await page.waitText('No bills in these dates');
     await page.click('Non-GST book');
     await page.waitText('NG/26-27/0001');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('screens: form messages say what is wrong, update as the field is fixed, and the shop panel can be hidden', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    page = await openPage(srv.base);
+    await page.waitText('Sign in');
+    await page.fill('Username', 'admin'); await page.fill('Password', GOOD_PW);
+    await page.click('Sign in');
+    await page.waitText('No shops yet');
+    await page.click('+ Add shop');
+    await page.waitText('Add a shop');
+    // A hint with a valid example shows before anything is typed.
+    assert.ok(page.text().includes('like 23ABCDE1234F1Z8'));
+
+    // The old example with a wrong last character: a clear message when the field is left.
+    await page.fill('GSTIN', '23ABCDE1234F1Z5');
+    await page.blur('GSTIN');
+    await page.waitText('The last character should be 8 for this GSTIN, not 5');
+    // Fixing it clears the message straight away and fills in the state and PAN.
+    await page.fill('GSTIN', '23ABCDE1234F1Z8');
+    await page.waitFor(() => !page.text().includes('last character should be'), 'GSTIN message cleared');
+    assert.equal(page.value('PAN'), 'ABCDE1234F');
+    assert.equal(page.value('State'), '23');
+
+    await page.fill('Phone', '52525252525522552');
+    await page.blur('Phone');
+    await page.waitText('this has 17');
+    await page.fill('Phone', '98765 43210');
+    await page.waitFor(() => !page.text().includes('this has 17'), 'phone message cleared');
+
+    await page.fill('PAN', 'ABCD1234F');
+    await page.blur('PAN');
+    await page.waitText('A PAN has 10 characters; this has 9');
+
+    // The panel hides with its button and with Escape.
+    await page.click('✕ Hide panel');
+    await page.waitFor(() => !page.text().includes('Add a shop'), 'panel hidden');
+    await page.click('+ Add shop');
+    await page.waitText('Add a shop');
+    await page.key('Escape');
+    await page.waitFor(() => !page.text().includes('Add a shop'), 'panel hidden by Escape');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('screens: stopping a shop\'s logins asks first, and Manage toggles the panel', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    const { shop } = await openShop(srv);
+    page = await openPage(srv.base);
+    await page.waitText('Sign in');
+    await page.fill('Username', 'admin'); await page.fill('Password', NEW_PW);
+    await page.click('Sign in');
+    await page.waitText(shop.code);
+    await page.click('Manage');
+    await page.waitText('Stop shop logins');
+    let asked = '';
+    page.w.confirm = (m) => { asked = m; return false; };
+    await page.click('Stop shop logins');
+    assert.match(asked, /Stop all logins for/);
+    assert.ok(page.text().includes('Stop shop logins'), 'still open after saying no');
+    await page.click('Hide');
+    await page.waitFor(() => !page.text().includes('Stop shop logins'), 'Manage link hides the panel');
   } finally { page?.close(); await srv.close(); }
 });

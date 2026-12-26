@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { get, patch, post } from '../api.js';
 import { ErrorBox, Field, Segmented, useForm, useLoad } from '../ui.jsx';
+import { HINTS } from '../../../shared/validate.js';
+import { CUSTOMER_CHECKS, onGstin } from '../idFields.js';
 import { STATE_CODES } from '../../../shared/gst.js';
 
 export default function Customers({ ctx }) {
@@ -35,7 +37,7 @@ export default function Customers({ ctx }) {
 }
 
 function CustomerForm({ book, customer, shopState, onSaved, onCancel }) {
-  const f = useForm(customer ? { ...customer, gstin: customer.gstin || '' } : { name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' });
+  const f = useForm(customer ? { ...customer, gstin: customer.gstin || '' } : { name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' }, CUSTOMER_CHECKS);
   const save = (e) => {
     e.preventDefault();
     f.submit(async (v) => {
@@ -48,11 +50,11 @@ function CustomerForm({ book, customer, shopState, onSaved, onCancel }) {
     <form className="card grow1" onSubmit={save} noValidate>
       <h2>{customer ? `Edit ${customer.name}` : `Add ${book === 'gst' ? 'GST' : 'non-GST'} customer`}</h2>
       <ErrorBox error={f.error} />
-      <Field label="Name" id="c-name" error={f.errors.name}><input id="c-name" value={f.values.name} onChange={f.set('name')} /></Field>
+      <Field label="Name" id="c-name" error={f.errors.name}><input id="c-name" value={f.values.name} onChange={f.set('name')} onBlur={f.blur('name')} /></Field>
       {book === 'gst'
-        ? <Field label="GSTIN" id="c-gstin" error={f.errors.gstin} hint="The state is taken from its first two digits."><input id="c-gstin" value={f.values.gstin} onChange={(e) => f.set('gstin')(e.target.value.toUpperCase())} /></Field>
+        ? <Field label="GSTIN" id="c-gstin" error={f.errors.gstin} hint={`15 characters, like ${HINTS.gstin.split('like ')[1].split('.')[0]}. The state is taken from its first two digits.`}><input id="c-gstin" autoCapitalize="characters" spellCheck={false} maxLength={20} value={f.values.gstin} onChange={onGstin(f, { pan: false })} onBlur={f.blur('gstin')} /></Field>
         : <Field label="State" id="c-state" error={f.errors.stateCode}><select id="c-state" value={f.values.stateCode} onChange={f.set('stateCode')}>{Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></Field>}
-      <Field label="Phone" id="c-phone" error={f.errors.phone}><input id="c-phone" inputMode="tel" value={f.values.phone} onChange={f.set('phone')} /></Field>
+      <Field label="Phone" id="c-phone" error={f.errors.phone} hint={HINTS.phone}><input id="c-phone" type="tel" inputMode="tel" value={f.values.phone} onChange={f.set('phone')} onBlur={f.blur('phone')} /></Field>
       <Field label="Address" id="c-addr" error={f.errors.address}><textarea id="c-addr" rows={2} value={f.values.address} onChange={f.set('address')} /></Field>
       <Field label="City" id="c-city" error={f.errors.city}><input id="c-city" value={f.values.city} onChange={f.set('city')} /></Field>
       <div className="actions"><button className="btn primary" disabled={f.busy}>Save customer</button>{customer && <button type="button" className="btn" onClick={onCancel}>Cancel</button>}</div>

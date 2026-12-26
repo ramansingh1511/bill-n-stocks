@@ -1,6 +1,6 @@
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { STATE_CODES } from '../../shared/gst.js';
-import { checkGstin, checkName, checkPhone, cleanText } from '../../shared/validate.js';
+import { checkGstin, compactId, checkName, checkPhone, cleanText } from '../../shared/validate.js';
 
 const publicCustomer = (c) => ({ id: c.id, book: c.book, name: c.name, gstin: c.gstin, stateCode: c.stateCode, address: c.address, city: c.city, phone: c.phone, version: c.version });
 
@@ -11,11 +11,11 @@ function cleanCustomer(body, book) {
   let gstin = null;
   let stateCode = String(body.stateCode || '');
   if (book === 'gst') {
-    gstin = String(body.gstin || '').trim().toUpperCase();
+    gstin = compactId(body.gstin);
     const gErr = checkGstin(gstin); if (gErr) errors.gstin = gErr;
     if (!gErr) stateCode = gstin.slice(0, 2);
   }
-  if (!STATE_CODES[stateCode]) errors.stateCode = 'Pick a state.';
+  if (!STATE_CODES[stateCode]) errors.stateCode = 'Pick the state from the list.';
   const address = cleanText(body.address ?? '', { max: 300, multiline: true });
   const city = cleanText(body.city ?? '', { max: 60 });
   const phone = String(body.phone ?? '').trim();

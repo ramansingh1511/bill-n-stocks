@@ -90,6 +90,9 @@ export async function openPage(base) {
       const el = await waitFor(() => [...doc.querySelectorAll('label')].find((l) => l.textContent.trim() === label)?.querySelector('input'), `checkbox ${label}`);
       el.click(); await sleep(10);
     },
+    async blur(label) { const el = await waitFor(() => byLabel(label), `field ${label}`); el.dispatchEvent(new w.FocusEvent('focusout', { bubbles: true })); await sleep(10); },
+    value: (label) => byLabel(label)?.value,
+    async key(k) { w.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true })); await sleep(30); },
     go: async (hash) => { w.location.hash = hash; await sleep(30); },
     close: () => { root.unmount(); w.close(); globalThis.fetch = realFetch; },
   };

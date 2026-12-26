@@ -30,9 +30,9 @@ test('tax: a line\'s tax rounds per line; totals round to the rupee with the rou
 test('GSTIN: format, state code and check character', () => {
   assert.equal(gstinCheckChar('27AAPFU0939F1Z'), 'V'); // a published sample GSTIN, 27AAPFU0939F1ZV
   assert.equal(checkGstin('27AAPFU0939F1ZV'), null);
-  assert.match(checkGstin('27AAPFU0939F1ZW'), /typing mistake/);
+  assert.match(checkGstin('27AAPFU0939F1ZW'), /last character should be V for this GSTIN, not W/);
   assert.match(checkGstin('99AAPFU0939F1ZV'), /state code/);
-  assert.match(checkGstin('27AAPFU0939F1Z'), /15 characters/);
+  assert.match(checkGstin('27AAPFU0939F1Z'), /15 characters; this has 14/);
 });
 
 test('dates: India day and financial year', () => {

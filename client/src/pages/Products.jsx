@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { get, patch, post } from '../api.js';
 import { ErrorBox, Field, money, qty, useForm, useLoad } from '../ui.jsx';
+import { HINTS } from '../../../shared/validate.js';
+import { PRODUCT_CHECKS } from '../idFields.js';
 import { GST_RATES_BP, formatPaise, formatQty } from '../../../shared/gst.js';
 
 export default function Products({ ctx }) {
@@ -39,7 +41,7 @@ function ProductForm({ product, units, disabled, onSaved, onCancel }) {
   const f = useForm(product
     ? { name: product.name, sku: product.sku || '', hsn: product.hsn, unit: product.unit, gstRateBp: product.gstRateBp, price: formatPaise(product.pricePaise).replace(/,/g, ''),
       priceIncludesTax: product.priceIncludesTax, trackSerials: product.trackSerials, lowStock: product.lowStockMilli ? formatQty(product.lowStockMilli) : '', active: product.active, newDesigns: '' }
-    : { name: '', sku: '', hsn: '', unit: 'No.', gstRateBp: 1800, price: '', priceIncludesTax: false, trackSerials: false, lowStock: '', active: true, newDesigns: '' });
+    : { name: '', sku: '', hsn: '', unit: 'No.', gstRateBp: 1800, price: '', priceIncludesTax: false, trackSerials: false, lowStock: '', active: true, newDesigns: '' }, PRODUCT_CHECKS);
   const [designsActive, setDesignsActive] = useState({});
   const save = (e) => {
     e.preventDefault();
@@ -60,7 +62,7 @@ function ProductForm({ product, units, disabled, onSaved, onCancel }) {
         <Field label="Product name" id="p-name" error={f.errors.name}><input id="p-name" value={f.values.name} onChange={f.set('name')} /></Field>
         <div className="grid2">
           <Field label="SKU (optional)" id="p-sku" error={f.errors.sku}><input id="p-sku" value={f.values.sku} onChange={f.set('sku')} /></Field>
-          <Field label="HSN code" id="p-hsn" error={f.errors.hsn}><input id="p-hsn" inputMode="numeric" value={f.values.hsn} onChange={f.set('hsn')} /></Field>
+          <Field label="HSN code" id="p-hsn" error={f.errors.hsn} hint={HINTS.hsn}><input id="p-hsn" inputMode="numeric" maxLength={8} value={f.values.hsn} onChange={f.set('hsn')} onBlur={f.blur('hsn')} /></Field>
           <Field label="GST rate" id="p-rate" error={f.errors.gstRateBp}><select id="p-rate" value={f.values.gstRateBp} onChange={f.set('gstRateBp')}>{GST_RATES_BP.map((r) => <option key={r} value={r}>{r / 100}%</option>)}</select></Field>
           <Field label="Unit" id="p-unit" error={f.errors.unit}><select id="p-unit" value={f.values.unit} onChange={f.set('unit')}>{units.map((u) => <option key={u}>{u}</option>)}</select></Field>
           <Field label="Sale price (₹)" id="p-price" error={f.errors.price}><input id="p-price" inputMode="decimal" value={f.values.price} onChange={f.set('price')} /></Field>

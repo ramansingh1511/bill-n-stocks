@@ -154,3 +154,8 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
   .bill-foot { grid-template-columns: 1fr; } .bill-foot > div + div { border-left: 0; border-top: 1px solid #555; }
 }
 @media (max-width: 480px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.panel-head h2 { margin: 0; }
+.panel-head .btn { flex: none; }
+.field-error + .hint { margin-top: 2px; }
+@media print { .panel-head .btn { display: none; } }

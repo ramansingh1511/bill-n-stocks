@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { get, patch, post, put } from '../api.js';
 import { ErrorBox, Field, Toggle, useForm, useLoad, when } from '../ui.jsx';
+import { HINTS } from '../../../shared/validate.js';
+import { SHOP_CHECKS, STAFF_CHECKS } from '../idFields.js';
 import { STATE_CODES } from '../../../shared/gst.js';
 
 const FLAGS = [
@@ -49,7 +51,7 @@ function Flags({ ctx }) {
 
 function ShopDetails({ ctx }) {
   const s = ctx.me.shop;
-  const f = useForm({ ...s });
+  const f = useForm({ ...s }, SHOP_CHECKS);
   const [ok, setOk] = useState('');
   const save = (e) => {
     e.preventDefault(); setOk('');
@@ -67,12 +69,12 @@ function ShopDetails({ ctx }) {
       <Field label="Address" id="s-addr" error={f.errors.address}><textarea id="s-addr" rows={2} value={f.values.address} onChange={f.set('address')} /></Field>
       <div className="grid2">
         <Field label="City" id="s-city" error={f.errors.city}><input id="s-city" value={f.values.city} onChange={f.set('city')} /></Field>
-        <Field label="Phone" id="s-phone" error={f.errors.phone}><input id="s-phone" value={f.values.phone} onChange={f.set('phone')} /></Field>
+        <Field label="Phone" id="s-phone" error={f.errors.phone} hint={HINTS.phone}><input id="s-phone" type="tel" inputMode="tel" value={f.values.phone} onChange={f.set('phone')} onBlur={f.blur('phone')} /></Field>
         <Field label="Email" id="s-email" error={f.errors.email}><input id="s-email" value={f.values.email} onChange={f.set('email')} /></Field>
         <Field label="Court for disputes (city)" id="s-jur" error={f.errors.jurisdiction} hint='Printed as "Subject to … jurisdiction"'><input id="s-jur" value={f.values.jurisdiction} onChange={f.set('jurisdiction')} /></Field>
         <Field label="Bank name" id="s-bank" error={f.errors.bankName}><input id="s-bank" value={f.values.bankName} onChange={f.set('bankName')} /></Field>
         <Field label="Account number" id="s-acc" error={f.errors.bankAccount}><input id="s-acc" value={f.values.bankAccount} onChange={f.set('bankAccount')} /></Field>
-        <Field label="IFSC" id="s-ifsc" error={f.errors.bankIfsc}><input id="s-ifsc" value={f.values.bankIfsc} onChange={(e) => f.set('bankIfsc')(e.target.value.toUpperCase())} /></Field>
+        <Field label="IFSC" id="s-ifsc" error={f.errors.bankIfsc} hint={HINTS.ifsc}><input id="s-ifsc" autoCapitalize="characters" spellCheck={false} maxLength={14} value={f.values.bankIfsc} onChange={(e) => f.set('bankIfsc')(e.target.value.toUpperCase())} onBlur={f.blur('bankIfsc')} /></Field>
         <Field label="Branch" id="s-br" error={f.errors.bankBranch}><input id="s-br" value={f.values.bankBranch} onChange={f.set('bankBranch')} /></Field>
       </div>
       <Field label="Terms printed on bills" id="s-terms" error={f.errors.terms}><textarea id="s-terms" rows={2} value={f.values.terms} onChange={f.set('terms')} /></Field>
@@ -90,7 +92,7 @@ function ShopDetails({ ctx }) {
 
 function People({ ctx }) {
   const { data, reload } = useLoad(() => get('/shop/users'), []);
-  const f = useForm({ username: '', name: '', password: '', role: 'staff' });
+  const f = useForm({ username: '', name: '', password: '', role: 'staff' }, STAFF_CHECKS);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState(null);
   const add = (e) => { e.preventDefault(); f.submit(async (v) => { await post('/shop/users', v); f.setValues({ username: '', name: '', password: '', role: 'staff' }); setMsg(`Added. Give ${v.name} the username and temporary password; they choose their own at first login.`); reload(); }); };

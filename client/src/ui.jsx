@@ -31,9 +31,15 @@ export function useLoad(fn, deps = [], { pollMs = 0 } = {}) {
   return { ...state, reload: () => run(true) };
 }
 
-export function ErrorBox({ error }) {
+/** The error from a save. With `showFields`, each field's message is listed too, for forms without labelled fields. */
+export function ErrorBox({ error, showFields = false }) {
   if (!error) return null;
-  return <div className="error" role="alert">{error.message}</div>;
+  const fields = showFields && error.fields ? Object.values(error.fields) : [];
+  return (
+    <div className="error" role="alert">
+      {fields.length ? fields.map((m) => <div key={m}>{m}</div>) : error.message}
+    </div>
+  );
 }
 
 export function Field({ label, error, hint, children, id }) {
@@ -41,7 +47,8 @@ export function Field({ label, error, hint, children, id }) {
     <div className="field">
       <label htmlFor={id}>{label}</label>
       {children}
-      {error ? <div className="field-error">{error}</div> : hint ? <div className="hint">{hint}</div> : null}
+      {error && <div className="field-error" id={id ? `${id}-error` : undefined} role="alert">{error}</div>}
+      {hint && <div className="hint">{hint}</div>}
     </div>
   );
 }
@@ -71,19 +78,58 @@ export function StatusTag({ status }) {
 }
 
 /** A small form state helper: values, per-field errors from the server, and a busy flag. */
-export function useForm(initial) {
+/**
+ * Form state. `checks` maps a field to the same check the server runs (from shared/validate.js), so a field can be
+ * checked when it is left (`blur`) and its message cleared or updated as soon as it is edited, instead of waiting
+ * for Save. The server still checks everything again.
+ */
+export function useForm(initial, checks = {}) {
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState({});
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setValues((v) => ({ ...v, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e }));
+  const recheck = (k, value) => setErrors((old) => {
+    if (!(k in old) || !old[k]) return old;
+    const next = { ...old };
+    const msg = checks[k] ? checks[k](value) : null;
+    if (msg) next[k] = msg; else delete next[k];
+    return next;
+  });
+  const setValue = (k, value) => { setValues((v) => ({ ...v, [k]: value })); recheck(k, value); };
+  const set = (k) => (e) => setValue(k, e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e);
+  const blur = (k) => () => {
+    if (!checks[k]) return;
+    setValues((v) => {
+      const msg = String(v[k] ?? '') === '' ? null : checks[k](v[k]);
+      setErrors((old) => { const next = { ...old }; if (msg) next[k] = msg; else delete next[k]; return next; });
+      return v;
+    });
+  };
   async function submit(fn) {
     setBusy(true); setError(null); setErrors({});
     try { return await fn(values); } catch (e) { setError(e); setErrors(e.fields || {}); return undefined; } finally { setBusy(false); }
   }
-  return { values, setValues, set, errors, error, busy, submit, setError };
+  return { values, setValues, set, setValue, blur, errors, error, busy, submit, setError };
 }
 
 export const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 export const monthStart = () => `${todayIso().slice(0, 8)}01`;
 export const when = (ms) => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+/**
+ * The title row of a side panel, with a Hide panel button that also answers the Escape key. "Hide" on purpose:
+ * it only folds the panel away and is never confused with an action such as closing a shop.
+ */
+export function PanelHead({ title, onHide, children }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) onHide(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onHide]);
+  return (
+    <div className="panel-head">
+      <h2>{title}{children}</h2>
+      <button type="button" className="btn small" onClick={onHide} aria-label="Hide this panel" title="Hide this panel (Esc)">✕ Hide panel</button>
+    </div>
+  );
+}

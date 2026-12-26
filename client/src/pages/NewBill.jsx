@@ -3,7 +3,7 @@ import { get, newClientKey, post } from '../api.js';
 import { go, hashQuery } from '../App.jsx';
 import { ErrorBox, Field, Segmented, money, qty, useLoad } from '../ui.jsx';
 import { STATE_CODES, computeInvoice, formatPaise, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
-import { INVOICE_META_FIELDS } from '../../../shared/validate.js';
+import { EXAMPLES, INVOICE_META_FIELDS } from '../../../shared/validate.js';
 
 const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', discountPct: '', unitIds: [] });
 
@@ -162,9 +162,9 @@ function QuickCustomer({ shopState, book, onSaved, onCancel }) {
   const save = async () => { try { onSaved(await post('/customers', { book, ...v })); } catch (e) { setErr(e); } };
   return (
     <div className="quick">
-      <ErrorBox error={err} />
+      <ErrorBox error={err} showFields />
       <input aria-label="Name" placeholder="Name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />
-      {book === 'gst' ? <input aria-label="GSTIN" placeholder="GSTIN" value={v.gstin} onChange={(e) => setV({ ...v, gstin: e.target.value.toUpperCase() })} />
+      {book === 'gst' ? <input aria-label="GSTIN" placeholder={`GSTIN, like ${EXAMPLES.gstin}`} autoCapitalize="characters" spellCheck={false} maxLength={20} value={v.gstin} onChange={(e) => setV({ ...v, gstin: e.target.value.toUpperCase() })} />
         : <select aria-label="State" value={v.stateCode} onChange={(e) => setV({ ...v, stateCode: e.target.value })}>{Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>}
       <input aria-label="Address" placeholder="Address" value={v.address} onChange={(e) => setV({ ...v, address: e.target.value })} />
       <input aria-label="City" placeholder="City" value={v.city} onChange={(e) => setV({ ...v, city: e.target.value })} />
