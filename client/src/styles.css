@@ -297,3 +297,4 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .wa-steps ol { padding-left: 20px; } .wa-steps li { margin: 6px 0; }
 .wa-hook { margin: 12px 0; }
 .ok-text { color: #15803d; } .warn { color: #b45309; }
+.quick-dates { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }

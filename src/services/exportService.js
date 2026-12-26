@@ -1,6 +1,6 @@
 import { badRequest } from '../lib/errors.js';
 import { B2CL_LIMIT_PAISE, STATE_CODES } from '../../shared/gst.js';
-import { isIsoDate } from '../../shared/dates.js';
+import { checkDateRange } from '../../shared/dates.js';
 
 // CSV files for the GST return, in the columns of the GST offline tool's B2B, B2CS and HSN sheets.
 
@@ -18,10 +18,11 @@ const gstDate = (iso) => {
   return `${d}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1]}-${y}`;
 };
 
-export function createExportService({ shopRepos, shopState }) {
+export function createExportService({ shopRepos, shopState, clock = { now: () => Date.now() } }) {
   return {
     async gstr1(user, kind, from, to) {
-      if (!isIsoDate(from) || !isIsoDate(to) || from > to) throw badRequest('Pick a from and to date.');
+      const bad = checkDateRange(from, to, '9999-12-31'); // a range that runs past today is fine: no bills there yet
+      if (bad) throw badRequest(bad.message);
       const { invoices } = await shopRepos(user.shopId);
       if (kind === 'b2b') {
         const rows = [['GSTIN/UIN of Recipient', 'Receiver Name', 'Invoice Number', 'Invoice date', 'Invoice Value', 'Place Of Supply',

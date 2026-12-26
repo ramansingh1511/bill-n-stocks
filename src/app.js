@@ -69,7 +69,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
     settings: whatsappSettingsRepo(db), shopRepos, cache, box, clock, log, audit: mainAudit, renderPdf: renderBillPdf,
     meta: createMetaClient({ base: config.whatsappApiBase, timeoutMs: config.whatsappTimeoutMs }), appOrigin: () => config.appOrigin,
   });
-  const exportsService = createExportService({ shopRepos, shopState: async (user) => (await cache.get(user.shopId)).shop.stateCode });
+  const exportsService = createExportService({ shopRepos, clock, shopState: async (user) => (await cache.get(user.shopId)).shop.stateCode });
 
   // The owner's activity page: people and settings (main database) and stock and bills (the shop's own), newest first.
   const shopsApi = Object.assign(Object.create(shopService), {

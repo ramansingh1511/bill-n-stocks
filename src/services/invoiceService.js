@@ -1,7 +1,7 @@
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId } from '../lib/ids.js';
 import { computeInvoice, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
-import { dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
+import { checkDateRange, checkPastDate, dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
 import { INVOICE_META_FIELDS, cleanText } from '../../shared/validate.js';
 
 const MAX_LINES = 100;
@@ -32,6 +32,11 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const v = cleanText(meta[k], { max: 100 });
       if (v === null) throw badRequest('Keep each bill detail under 100 characters.', { fields: { [k]: 'Too long.' } });
       if (v) out[k] = v;
+    }
+    // Dates on the bill's header: a real day, not after the bill's own day.
+    for (const [k, label] of [['buyerOrderDate', "buyer's order date"], ['deliveryNoteDate', 'delivery note date']]) {
+      const why = checkPastDate(out[k], dayOf(clock.now()), label);
+      if (why) throw badRequest(why, { fields: { [k]: why } });
     }
     return out;
   }
@@ -177,8 +182,10 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const { invoices } = await shopRepos(user.shopId);
       const book = q.book === 'ng' ? 'ng' : 'gst';
       const today = dayOf(clock.now());
-      const from = isIsoDate(q.from) ? q.from : `${today.slice(0, 8)}01`;
-      const to = isIsoDate(q.to) ? q.to : today;
+      const from = q.from === undefined || q.from === '' ? `${today.slice(0, 8)}01` : q.from;
+      const to = q.to === undefined || q.to === '' ? today : q.to;
+      const bad = checkDateRange(String(from), String(to), '9999-12-31'); // the page keeps to past days; the server refuses only a broken range
+      if (bad) throw badRequest(bad.message, { fields: { [bad.field]: bad.message } });
       const status = ['saved', 'cancelled'].includes(q.status) ? q.status : '';
       const search = typeof q.q === 'string' ? q.q.trim().slice(0, 60) : '';
       const before = typeof q.before === 'string' && /^\d{4}-\d{2}-\d{2}\d{8}$/.test(q.before) ? q.before : null;

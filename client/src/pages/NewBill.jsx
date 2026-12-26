@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, newClientKey, post } from '../api.js';
 import { go, hashQuery } from '../App.jsx';
-import { ErrorBox, Field, Segmented, money, qty, useLoad } from '../ui.jsx';
+import { ErrorBox, Field, Segmented, money, qty, todayIso, useLoad } from '../ui.jsx';
+import { checkPastDate } from '../../../shared/dates.js';
 import { clearLeaveGuard, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES, computeInvoice, formatPaise, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
 import { EXAMPLES, whatsappNumber } from '../../../shared/validate.js';
@@ -101,6 +102,10 @@ export default function NewBill({ ctx }) {
     if (book === 'gst' && !customer) { setError({ message: 'Pick or add the customer with GSTIN for this bill.' }); return; }
     const short = shortage();
     if (short) { setError({ message: short }); return; }
+    for (const [k, label] of [['buyerOrderDate', "buyer's order date"], ['deliveryNoteDate', 'delivery note date']]) {
+      const why = checkPastDate(meta[k], todayIso(), label);
+      if (why) { setError({ message: `${why} It is under Transport and order details.` }); return; }
+    }
     if (waReady && wa.send) {
       const n = whatsappNumber(wa.phone);
       if (n.error) { setError({ message: `WhatsApp number: ${n.error} Or untick "Send on WhatsApp" to save the bill without sending it.` }); return; }

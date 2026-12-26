@@ -2,7 +2,7 @@
 // words. Closed, it is one clear row (with a summary once something is filled in); open, small named groups with a
 // hint each. The printed bill keeps the standard invoice labels (INVOICE_META_FIELDS).
 import { useState } from 'react';
-import { Field } from '../ui.jsx';
+import { Field, todayIso } from '../ui.jsx';
 
 const GROUPS = [
   { title: 'Transport', fields: [
@@ -41,7 +41,7 @@ export default function BillDetails({ meta, setMeta }) {
   const summary = filled.map(([k]) => `${SHORT[k]}: ${meta[k]}`).join(' · ');
   const input = ([k, label, hint, type]) => (
     <Field key={k} label={label} id={`m-${k}`} hint={hint || undefined}>
-      <input id={`m-${k}`} type={type || 'text'} maxLength={100} value={meta[k] || ''} onChange={(e) => setMeta((m) => ({ ...m, [k]: e.target.value }))} />
+      <input id={`m-${k}`} type={type || 'text'} maxLength={100} max={type === 'date' ? todayIso() : undefined} value={meta[k] || ''} onChange={(e) => setMeta((m) => ({ ...m, [k]: e.target.value }))} />
     </Field>
   );
   if (!open) {

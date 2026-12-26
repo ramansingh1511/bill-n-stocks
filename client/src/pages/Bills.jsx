@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { get } from '../api.js';
 import { ErrorBox, Field, Segmented, StatusTag, money, monthStart, todayIso, useLoad } from '../ui.jsx';
+import { checkDateRange, quickRanges } from '../../../shared/dates.js';
 
 export default function Bills({ ctx }) {
   const hasGstin = Boolean(ctx.me.shop?.gstin);
@@ -13,8 +14,14 @@ export default function Bills({ ctx }) {
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const [pages, setPages] = useState([]);
+  const today = todayIso();
+  const bad = checkDateRange(from, to, today); // a broken range shows its reason at the box, never an empty list
   const query = `book=${book}&from=${from}&to=${to}&status=${status}&q=${encodeURIComponent(q)}`;
-  const first = useLoad(() => get(`/invoices?${query}`), [query], { pollMs: 20000 });
+  const first = useLoad(() => (bad ? Promise.resolve(null) : get(`/invoices?${query}`)), [query, Boolean(bad)], { pollMs: bad ? 0 : 20000 });
+  const pickFrom = (v) => { setPages([]); setFrom(v); if (v && to && v > to && v <= today) setTo(v); }; // To moves along, so it is never before From
+  const csv = (kind, label) => (bad
+    ? <button type="button" className="btn" disabled title="Fix the dates first">{label}</button>
+    : <a className="btn" href={`api/exports/${kind}.csv?from=${from}&to=${to}`}>{label}</a>);
   const all = [...(first.data?.invoices || []), ...pages.flatMap((p) => p.invoices)];
   const next = pages.length ? pages[pages.length - 1].next : first.data?.next;
   const more = async () => setPages([...pages, await get(`/invoices?${query}&before=${next}`)]);
@@ -24,19 +31,23 @@ export default function Bills({ ctx }) {
       <div className="head">
         <h1>Bills</h1>
         <div className="actions">
-          {ctx.isOwner && (book === 'gst'
-            ? <a className="btn" href={`api/exports/b2b.csv?from=${from}&to=${to}`}>GSTR-1 B2B CSV</a>
-            : <><a className="btn" href={`api/exports/b2cs.csv?from=${from}&to=${to}`}>GSTR-1 B2CS CSV</a><a className="btn" href={`api/exports/b2cl.csv?from=${from}&to=${to}`}>GSTR-1 B2CL CSV</a></>)}
-          {ctx.isOwner && <a className="btn" href={`api/exports/${book === 'gst' ? 'hsn_b2b' : 'hsn_b2c'}.csv?from=${from}&to=${to}`}>HSN summary {book === 'gst' ? 'B2B' : 'B2C'} CSV</a>}
+          {ctx.isOwner && (book === 'gst' ? csv('b2b', 'GSTR-1 B2B CSV') : <>{csv('b2cs', 'GSTR-1 B2CS CSV')}{csv('b2cl', 'GSTR-1 B2CL CSV')}</>)}
+          {ctx.isOwner && csv(book === 'gst' ? 'hsn_b2b' : 'hsn_b2c', `HSN summary ${book === 'gst' ? 'B2B' : 'B2C'} CSV`)}
           <a className="btn primary" href={`#new?book=${hasGstin ? book : 'ng'}`}>New bill</a>
         </div>
       </div>
       {showGst && <Segmented label="Book" value={book} onChange={reset(setBook)} options={[['gst', hasGstin ? 'Customers with GSTIN' : 'With GSTIN (old bills)', 'gst-text'], ['ng', 'Customers without GSTIN', 'ng-text']]} />}
       <div className="card grid4">
         <Field label="Search" id="q"><input id="q" placeholder="Bill no. or customer" value={q} onChange={reset(setQ)} /></Field>
-        <Field label="From" id="from"><input id="from" type="date" value={from} onChange={reset(setFrom)} /></Field>
-        <Field label="To" id="to"><input id="to" type="date" value={to} onChange={reset(setTo)} /></Field>
+        <Field label="From" id="from" error={bad?.field === 'from' ? bad.message : undefined}><input id="from" type="date" max={today} value={from} onChange={(e) => pickFrom(e.target.value)} /></Field>
+        <Field label="To" id="to" error={bad?.field === 'to' ? bad.message : undefined}><input id="to" type="date" min={from || undefined} max={today} value={to} onChange={reset(setTo)} /></Field>
         <Field label="Status" id="st"><select id="st" value={status} onChange={reset(setStatus)}><option value="">All</option><option value="saved">Saved</option><option value="cancelled">Cancelled</option></select></Field>
+      </div>
+      <div className="quick-dates" role="group" aria-label="Quick dates">
+        {quickRanges(today).map(([label, f, t]) => (
+          <button key={label} type="button" className={`btn small ${from === f && to === t ? 'primary' : ''}`} aria-pressed={from === f && to === t}
+            onClick={() => { setPages([]); setFrom(f); setTo(t); }}>{label}</button>
+        ))}
       </div>
       <ErrorBox error={first.error} />
       <section className="card scroll-x">
@@ -51,7 +62,8 @@ export default function Bills({ ctx }) {
               <td><a className="link-btn" href={`#bill/${i.id}`}>Open</a></td>
             </tr>))}</tbody>
         </table>
-        {first.data && !all.length && <p className="muted">No bills in these dates.</p>}
+        {bad && <p className="bad">{bad.message}</p>}
+        {!bad && first.data && !all.length && <p className="muted">No bills in these dates.</p>}
         {next && <button type="button" className="btn" onClick={more}>Show more bills</button>}
         <p className="hint">A cancelled bill keeps its number and its stock went back.</p>
       </section>

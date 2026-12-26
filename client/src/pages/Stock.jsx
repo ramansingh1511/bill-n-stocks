@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { get, post } from '../api.js';
-import { ErrorBox, Field, PanelHead, qty, useLoad } from '../ui.jsx';
+import { ErrorBox, Field, PanelHead, qty, todayIso, useLoad } from '../ui.jsx';
+import { checkPastDate } from '../../../shared/dates.js';
 import { hashQuery } from '../App.jsx';
 import ProductPicker from '../ProductPicker.jsx';
 import { okToLeave, useLeaveGuard } from '../dialog.jsx';
@@ -111,7 +112,7 @@ function AddStock({ products, productId, onDone, onHide }) {
       <Field label="Supplier (optional)" id="sup"><input id="sup" value={head.supplier} onChange={(e) => setHead({ ...head, supplier: e.target.value })} /></Field>
       <div className="grid2">
         <Field label="Supplier's bill no. (optional)" id="sbn"><input id="sbn" value={head.billNo} onChange={(e) => setHead({ ...head, billNo: e.target.value })} /></Field>
-        <Field label="Bill date (optional)" id="sbd"><input id="sbd" type="date" value={head.billDate} onChange={(e) => setHead({ ...head, billDate: e.target.value })} /></Field>
+        <Field label="Bill date (optional)" id="sbd" error={checkPastDate(head.billDate, todayIso(), "supplier's bill date") || undefined}><input id="sbd" type="date" max={todayIso()} value={head.billDate} onChange={(e) => setHead({ ...head, billDate: e.target.value })} /></Field>
       </div>
       {lines.map((l, i) => {
         const p = byId.get(l.productId);

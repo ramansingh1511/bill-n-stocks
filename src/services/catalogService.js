@@ -2,6 +2,7 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId } from '../lib/ids.js';
 import { GST_RATES_BP, parseQty, parseRupees } from '../../shared/gst.js';
 import { checkHsn, cleanText } from '../../shared/validate.js';
+import { checkPastDate, dayOf } from '../../shared/dates.js';
 
 const UNITS = ['No.', 'Pcs', 'Set', 'Box', 'Kg', 'g', 'Metre', 'Litre', 'Pair', 'Roll', 'Bag', 'Dozen'];
 const MAX_DESIGNS = 100;
@@ -147,7 +148,9 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       const billNo = cleanText(body.billNo ?? '', { max: 40 });
       const note = cleanText(body.note ?? '', { max: 200 });
       const billDate = body.billDate ? String(body.billDate) : null;
-      if (supplier === null || billNo === null || note === null || (billDate && !/^\d{4}-\d{2}-\d{2}$/.test(billDate))) throw badRequest('Check the supplier, bill number, date and note.');
+      if (supplier === null || billNo === null || note === null) throw badRequest('Check the supplier, bill number and note.');
+      const dateWhy = checkPastDate(billDate, dayOf(clock.now()), "supplier's bill date");
+      if (dateWhy) throw badRequest(dateWhy, { fields: { billDate: dateWhy } });
       const variants = await catalog.variantsByIds(user.shopId, [...new Set(lines.map((l) => String(l.designId)))]);
       const byId = new Map(variants.map((v) => [v.variantId, v]));
       const now = clock.now();
