@@ -118,8 +118,10 @@ export default function NewBill({ ctx }) {
       ...(waReady && wa.send ? { whatsapp: { send: true, phone: wa.phone } } : {}),
       lines: lines.filter((l) => l.productId).map((l) => {
         const p = byId.get(l.productId);
-        return p?.trackSerials ? { designId: l.designId, unitIds: l.unitIds, rate: l.rate, discountPct: l.discountPct }
-          : { designId: l.designId, qty: l.qty, rate: l.rate, discountPct: l.discountPct };
+        // Discounts switched off (maybe on another device while this bill was typed): none is sent, as the total shows.
+        const discountPct = flags.line_discounts ? l.discountPct : '';
+        return p?.trackSerials ? { designId: l.designId, unitIds: l.unitIds, rate: l.rate, discountPct }
+          : { designId: l.designId, qty: l.qty, rate: l.rate, discountPct };
       }),
     };
     if (running.current) return;
@@ -135,6 +137,9 @@ export default function NewBill({ ctx }) {
       // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
+      // The first Save went through before the connection dropped, and the bill was changed since: the next Save
+      // makes a new bill, as the message says.
+      if (e.code === 'repeat_changed') clientKey.current = newClientKey();
       setError(e); products.reload(); setStockRound((r) => r + 1);
     } finally { running.current = false; setBusy(false); }
   }
@@ -262,7 +267,7 @@ function QuickCustomer({ shopState, book, onSaved, onCancel }) {
   const save = async () => {
     if (running.current) return; // a second press before the page redraws
     running.current = true; setBusy(true);
-    try { onSaved(await post('/customers', { book, ...v, requestKey: requestKey.current })); } catch (e) { setErr(e); } finally { running.current = false; setBusy(false); }
+    try { onSaved(await post('/customers', { book, ...v, requestKey: requestKey.current })); } catch (e) { if (e.code === 'repeat_changed') requestKey.current = newClientKey(); setErr(e); } finally { running.current = false; setBusy(false); }
   };
   return (
     <div className="quick">

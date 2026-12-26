@@ -163,10 +163,10 @@ function ActivityLine({ e }) {
 }
 
 function Activity() {
-  const { data } = useLoad(() => get('/shop/activity'), [], { pollMs: 30000 });
-  const [older, setOlder] = useState([]);
-  const next = older.length ? older[older.length - 1].next : data?.next;
-  const entries = [...(data?.entries || []), ...older.flatMap((p) => p.entries)];
+  const [want, setWant] = useState(50); // every entry shown is read again on each refresh
+  const { data } = useLoad(() => get(`/shop/activity?limit=${want}`), [want], { pollMs: 30000 });
+  const next = data?.next;
+  const entries = data?.entries || [];
   return (
     <section className="card grow1">
       <h2>Activity</h2>
@@ -174,7 +174,7 @@ function Activity() {
         <ActivityLine key={`${e.at}-${e.id}-${e.action}`} e={e} />
       ))}
       {data && !entries.length && <p className="muted">Nothing yet.</p>}
-      {next && <button type="button" className="btn" onClick={async () => setOlder([...older, await get(`/shop/activity?before=${next}`)])}>Show older activity</button>}
+      {next && <button type="button" className="btn" onClick={() => setWant((w) => w + 50)}>Show older activity</button>}
     </section>
   );
 }

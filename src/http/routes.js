@@ -53,7 +53,7 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.patch('/products/:id', owner, wrap(async (req, res) => res.json(await catalog.update(req.user, req.params.id, jsonBody(req)))));
   r.get('/units/find', shop, wrap(async (req, res) => res.json({ unit: await catalog.findSerial(req.user, req.query.serial) })));
   r.get('/products/:id/units', shop, wrap(async (req, res) => res.json({ units: await catalog.units(req.user, req.params.id) })));
-  r.get('/products/:id/history', shop, wrap(async (req, res) => res.json(await catalog.history(req.user, req.params.id, req.query.before))));
+  r.get('/products/:id/history', shop, wrap(async (req, res) => res.json(await catalog.history(req.user, req.params.id, req.query.before, req.query.limit))));
   r.post('/stock/receipts', shop, wrap(async (req, res) => res.status(201).json(await catalog.addStock(req.user, jsonBody(req)))));
   r.post('/stock/adjustments', owner, wrap(async (req, res) => res.status(201).json(await catalog.adjust(req.user, jsonBody(req)))));
 
@@ -100,7 +100,7 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.post('/shop/whatsapp/template-check', owner, wrap(async (req, res) => res.json(await whatsapp.checkTemplate(req.user))));
   r.post('/shop/whatsapp/test', owner, wrap(async (req, res) => res.json(await whatsapp.sendTest(req.user, jsonBody(req)))));
   r.post('/shop/whatsapp/disconnect', owner, wrap(async (req, res) => res.json(await whatsapp.disconnect(req.user))));
-  r.get('/shop/activity', owner, wrap(async (req, res) => res.json(await shops.audit(req.user, req.query.before))));
+  r.get('/shop/activity', owner, wrap(async (req, res) => res.json(await shops.audit(req.user, req.query.before, req.query.limit))));
 
   // ---- the platform admin's portal ------------------------------------------------------------------------------
   r.get('/admin/shops', platform, wrap(async (req, res) => res.json({ shops: await shops.listShops() })));

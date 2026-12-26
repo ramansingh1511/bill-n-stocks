@@ -44,7 +44,7 @@ export default function Stock({ ctx }) {
               <tbody>{products.map((p) => (
                 <tr key={p.id}>
                   <td><b>{p.name}</b>{p.trackSerials && <div className="small muted">Serial numbers</div>}</td>
-                  <td className="small">{p.designs.length > 1 ? p.designs.filter((d) => d.design || d.stockMilli).map((d) => `${d.design || 'Default'} ${qty(d.stockMilli)}`).join(' · ') : '—'}</td>
+                  <td className="small">{p.designs.some((d) => d.design) ? p.designs.filter((d) => d.design || d.stockMilli).map((d) => `${d.design || 'Default'} ${qty(d.stockMilli)}`).join(' · ') : '—'}</td>
                   <td className={`num ${p.isLow ? 'bad' : ''}`}><b>{qty(p.stockMilli)}</b> {p.unit}</td>
                   <td className="num">{p.lowStockMilli ? qty(p.lowStockMilli) : ''}</td>
                   <td><div className="row-actions">
@@ -108,7 +108,7 @@ function AddStock({ products, productId, onDone, onHide }) {
         : { designId: l.designId, qty: l.qty, cost: l.cost })) });
       requestKey.current = newClientKey();
       setOk('Stock saved. It shows in the list and on New bill now.'); setLines([firstLine()]); setHead({ supplier: '', billNo: '', billDate: '' }); onDone();
-    } catch (e) { setErr(e); } finally { running.current = false; setBusy(false); }
+    } catch (e) { if (e.code === 'repeat_changed') requestKey.current = newClientKey(); setErr(e); } finally { running.current = false; setBusy(false); }
   }
   return (
     <div className="panel">
@@ -186,7 +186,7 @@ function Adjust({ products, productId, onDone, onHide }) {
       await post('/stock/adjustments', { requestKey: requestKey.current, designId: v.designId, kind: v.kind, qty: v.qty, reason: v.reason, unitIds: v.unitIds });
       requestKey.current = newClientKey();
       setOk('Correction saved and logged.'); setV({ ...v, qty: '', reason: '', unitIds: [] }); onDone(); units.reload();
-    } catch (e) { setErr(e); } finally { running.current = false; setBusy(false); }
+    } catch (e) { if (e.code === 'repeat_changed') requestKey.current = newClientKey(); setErr(e); } finally { running.current = false; setBusy(false); }
   }
   return (
     <div className="panel">

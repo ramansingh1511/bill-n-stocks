@@ -82,11 +82,19 @@ function Shell() {
     window.document.addEventListener('visibilitychange', tick);
     return () => { clearInterval(t); window.document.removeEventListener('visibilitychange', tick); };
   }, [me, again]);
+  const [pending, setPending] = useState(null); // signed in again with a temporary password: choose a new one first
   async function signedInAgain() {
     const now = await get('/me').catch(() => null);
     if (!now) return;
     if (now.user.id !== me?.user?.id) { clearLeaveGuard(); setAgain(false); setMe(now); go(''); return; } // someone else: their own fresh page
+    // A temporary password (the owner reset it): the new password is chosen in the same box, so the page stays.
+    if (now.user.mustChangePassword) { setPending(now); return; }
     setMe(now); setAgain(false);
+  }
+  async function passwordChosen() {
+    const now = await get('/me').catch(() => null);
+    setPending(null); setAgain(false);
+    if (now) setMe(now);
   }
   useEffect(() => setMenuOpen(false), [route.join('/')]);
 
@@ -152,10 +160,30 @@ function Shell() {
         {body}
       </main>
       {again && (
-        <div className="modal-backdrop">
-          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><Login again onDone={signedInAgain} /></div>
-        </div>
+        <KeepFocus key={pending ? 'password' : 'sign-in'}>
+          {pending ? <ChangePassword forced inBox user={pending.user} onDone={passwordChosen} /> : <Login again onDone={signedInAgain} />}
+        </KeepFocus>
       )}
+    </div>
+  );
+}
+
+/** The "Sign in again" box: Tab and Shift+Tab stay inside it, as in the other pop-ups, and it opens on its first box. */
+function KeepFocus({ children }) {
+  const box = useRef(null);
+  useEffect(() => { box.current?.querySelector('input')?.focus(); }, []);
+  const onKeyDown = (e) => {
+    if (e.key !== 'Tab') return;
+    const items = [...box.current.querySelectorAll('input, button, a[href], select, textarea')].filter((x) => !x.disabled);
+    if (!items.length) return;
+    const first = items[0]; const last = items[items.length - 1];
+    const at = window.document.activeElement;
+    if (e.shiftKey && (at === first || !box.current.contains(at))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (at === last || !box.current.contains(at))) { e.preventDefault(); first.focus(); }
+  };
+  return (
+    <div className="modal-backdrop">
+      <div className="modal" ref={box} role="dialog" aria-modal="true" aria-labelledby="modal-title" onKeyDown={onKeyDown}>{children}</div>
     </div>
   );
 }

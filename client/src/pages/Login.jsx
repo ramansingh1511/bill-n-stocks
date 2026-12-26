@@ -40,7 +40,7 @@ export default function Login({ onDone, again = false }) {
   );
 }
 
-export function ChangePassword({ user, forced, onDone }) {
+export function ChangePassword({ user, forced, onDone, inBox = false }) {
   const f = useForm({ currentPassword: '', newPassword: '', repeat: '' }, { newPassword: (v) => checkPassword(v, { username: user.username, name: user.name }) });
   const submit = (e) => {
     e.preventDefault();
@@ -48,11 +48,11 @@ export function ChangePassword({ user, forced, onDone }) {
     f.submit(async ({ currentPassword, newPassword }) => { await post('/me/password', { currentPassword, newPassword }); onDone(forced ? undefined : 'Password changed.'); });
   };
   return (
-    <div className={forced ? 'login-form center-page' : 'page narrow'}>
+    <div className={inBox ? '' : forced ? 'login-form center-page' : 'page narrow'}>
       {!forced && <BackButton fallback="" />}
-      <form className="card" onSubmit={submit} noValidate>
-        <h2>{forced ? 'Choose your own password' : 'Change your password'}</h2>
-        {forced && <p className="muted">Your account was set up with a temporary password. Pick one only you know.</p>}
+      <form className={inBox ? '' : 'card'} onSubmit={submit} noValidate>
+        <h2 id={inBox ? 'modal-title' : undefined}>{forced ? 'Choose your own password' : 'Change your password'}</h2>
+        {forced && <p className="muted">{inBox ? 'You signed in with a temporary password. Pick one only you know; what you typed on the page is kept.' : 'Your account was set up with a temporary password. Pick one only you know.'}</p>}
         <ErrorBox error={f.error} />
         <Field label={forced ? 'Temporary password' : 'Current password'} id="cur" error={f.errors.currentPassword}>
           <input id="cur" type="password" autoComplete="current-password" value={f.values.currentPassword} onChange={f.set('currentPassword')} />

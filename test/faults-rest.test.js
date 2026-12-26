@@ -203,7 +203,7 @@ test('faults 16 and 19: every design has a name in Add stock; a wrong discount s
 
 test('faults 20, 22 and 23: long words break, big amounts and long names stay inside, phone targets are at least 40 high', () => {
   const css = fs.readFileSync(new URL('../client/src/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /\.bill, \.bill td, \.bill th \{ overflow-wrap: anywhere;/);
+  assert.match(css, /\.bill \.desc, \.bill \.party \{ overflow-wrap: anywhere; \}/);
   assert.match(css, /\.stat \.value \{ overflow-wrap: anywhere;/);
   assert.match(css, /\.low-item \{ flex-wrap: wrap; \}/);
   assert.match(css, /\.btn\.small \{ min-height: 40px;/);

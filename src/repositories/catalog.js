@@ -147,7 +147,9 @@ export function catalogRepo(db) {
       publicId(), shopId, variantRowId, productRowId, serial, now],
     /** A piece taken off stock by a correction, back in stock with its own row, so its history stays one piece's. */
     unitBack: ({ shopId, unitRowId, variantRowId, now }) => [
-      "UPDATE stock_units SET status = 'in_stock', variant_id = ?, invoice_id = NULL, added_at = ? WHERE id = ? AND shop_id = ? AND status = 'removed'",
+      // No condition on the status: if another device put it back first, the database refuses (units_back_once) and
+      // the whole delivery is undone, so the stock can't count the piece twice.
+      "UPDATE stock_units SET status = 'in_stock', variant_id = ?, invoice_id = NULL, added_at = ? WHERE id = ? AND shop_id = ?",
       variantRowId, now, unitRowId, shopId],
     unitStatus: ({ shopId, unitRowId, status, invoiceId = null }) => [
       'UPDATE stock_units SET status = ?, invoice_id = ? WHERE id = ? AND shop_id = ?', status, invoiceId, unitRowId, shopId],

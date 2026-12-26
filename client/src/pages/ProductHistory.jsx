@@ -5,11 +5,12 @@ import { BackButton, ErrorBox, money, qty, useLoad, when } from '../ui.jsx';
 const KIND = { purchase: 'Stock added', sale: 'Sold', sale_cancelled: 'Bill cancelled', correction: 'Correction', damaged: 'Damaged' };
 
 export default function ProductHistory({ ctx, id }) {
-  const { data, error } = useLoad(() => get(`/products/${id}/history`), [id], { pollMs: 20000 });
-  const [older, setOlder] = useState([]); // pages of older changes, kept while the newest page refreshes
-  const all = [...(data?.movements || []), ...older.flatMap((p) => p.movements).filter((m) => !(data?.movements || []).some((x) => x.id === m.id))];
-  const next = older.length ? older[older.length - 1].next : data?.next;
-  const more = async () => setOlder([...older, await get(`/products/${id}/history?before=${next}`)]);
+  // Every row shown is read again on each refresh, so a change made meanwhile can't fall out between pages.
+  const [want, setWant] = useState(50);
+  const { data, error } = useLoad(() => get(`/products/${id}/history?limit=${want}`), [id, want], { pollMs: 20000 });
+  const all = data?.movements || [];
+  const next = data?.next;
+  const more = () => setWant((w) => w + 50);
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!data) return <div className="page muted">Loading…</div>;
   const p = data.product;
@@ -26,7 +27,7 @@ export default function ProductHistory({ ctx, id }) {
       <div className="head">
         <div className="stats small-stats">
           <div className="stat"><div className="label">In stock</div><div className={`value ${p.isLow ? 'bad' : ''}`}>{qty(p.stockMilli)}</div></div>
-          {p.designs.filter((d) => p.designs.length > 1 && (d.design || d.stockMilli)).map((d) => <div key={d.id} className="stat"><div className="label">{d.design || 'Default'}</div><div className="value">{qty(d.stockMilli)}</div></div>)}
+          {p.designs.filter((d) => p.designs.some((x) => x.design) && (d.design || d.stockMilli)).map((d) => <div key={d.id} className="stat"><div className="label">{d.design || 'Default'}</div><div className="value">{qty(d.stockMilli)}</div></div>)}
         </div>
       </div>
       <section className="card scroll-x">

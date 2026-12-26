@@ -226,9 +226,11 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
   table.stack thead { display: none; }
   table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100%; }
   table.stack tr { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; margin-bottom: 10px; background: #fff; }
-  table.stack td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 7px 0; text-align: right; overflow-wrap: anywhere; }
+  /* The column name floats left; the cell's own content stays together on the right ("13 No.", "+1 Bill cancelled"). */
+  table.stack td { display: block; border: 0; padding: 7px 0; text-align: right; overflow-wrap: anywhere; }
+  table.stack td::after { content: ''; display: table; clear: both; }
   table.stack td + td { border-top: 1px solid #f0f2f5; }
-  table.stack td::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; flex: none; max-width: 45%; }
+  table.stack td::before { content: attr(data-label); float: left; margin-right: 12px; color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; max-width: 45%; }
   table.stack td[data-label=""]::before, table.stack td:not([data-label])::before { content: none; }
   table.stack td:first-child { font-size: 16px; text-align: left; }
   table.stack .row-actions { width: 100%; justify-content: stretch; }
@@ -300,7 +302,8 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .quick-dates { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 
 /* Long words and big amounts stay inside their boxes */
-.bill, .bill td, .bill th { overflow-wrap: anywhere; word-break: break-word; }
+.bill .desc, .bill .party { overflow-wrap: anywhere; } /* only the name and the parties wrap inside a word */
+.bill .bill-lines th, .bill .bill-lines td:not(.desc) { white-space: nowrap; } /* HSN, No., Sl and per stay whole */
 .stat .value { overflow-wrap: anywhere; font-size: clamp(18px, 5vw, 24px); }
 .low-item { flex-wrap: wrap; } .low-item > span { min-width: 0; overflow-wrap: anywhere; flex: 1 1 160px; }
 .low-item .link-btn { flex: none; white-space: nowrap; }

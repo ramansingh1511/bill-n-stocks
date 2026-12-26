@@ -63,7 +63,9 @@ function CustomerForm({ book, customer, shopState, onSaved, onHide, conflict, on
     e.preventDefault();
     f.submit(async (v) => {
       if (customer) await patch(`/customers/${customer.id}`, { ...v, version: customer.version });
-      else await post('/customers', { ...v, book, requestKey: requestKey.current });
+      else {
+        try { await post('/customers', { ...v, book, requestKey: requestKey.current }); } catch (e) { if (e.code === 'repeat_changed') requestKey.current = newClientKey(); throw e; }
+      }
       onSaved(v.name);
     });
   };

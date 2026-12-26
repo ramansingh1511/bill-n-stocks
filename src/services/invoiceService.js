@@ -1,6 +1,7 @@
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId } from '../lib/ids.js';
-import { computeInvoice, parseDiscount, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
+import { computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
+import { bodyHash } from '../repositories/requestKeys.js';
 import { checkDateRange, checkPastDate, dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
 import { INVOICE_META_FIELDS, cleanText } from '../../shared/validate.js';
 
@@ -57,8 +58,18 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       if (book === 'gst' && !shop.gstin) throw badRequest('Add the shop\'s GSTIN (ask the administrator) before making GST bills.');
       const clientKey = String(body.clientKey || '');
       if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientKey)) throw badRequest('Reload the page and try again (bill key missing).');
+      const requestHash = bodyHash(body, ['clientKey', 'whatsapp']);
+      // The same Save sent again (a retry) gets the first bill back. If the bill was changed in between, the first
+      // one stands and the change is not taken: say so, never "saved".
+      const replay = async (inv) => {
+        const full = publicInvoice(await invoices.get(user.shopId, inv.id));
+        if (inv.requestHash && inv.requestHash !== requestHash) {
+          throw conflict('repeat_changed', `Bill ${full.number} was already saved a moment ago, before your change (total ₹${formatPaise(full.totalPaise)}). Your change was not saved. Open that bill to check it; press Save bill again to make a new bill with what is on screen now.`, { invoiceId: full.id, number: full.number });
+        }
+        return { invoice: full, replayed: true };
+      };
       const earlier = await invoices.findByClientKey(user.shopId, clientKey);
-      if (earlier) return { invoice: publicInvoice(await invoices.get(user.shopId, earlier.id)), replayed: true };
+      if (earlier) return replay(earlier);
 
       // The buyer: a saved customer of this book, or (non-GST only) a name typed in.
       let customer = null;
@@ -136,7 +147,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         id: publicId(), book, fy: financialYear(date), date, kind: taxMode === 'none' ? 'bill_of_supply' : 'tax_invoice', customerRowId: customer?.rowId ?? null,
         seller: sellerOf(shop), buyer, placeOfSupply, taxMode, taxablePaise: sums.taxablePaise, cgstPaise: sums.cgstPaise, sgstPaise: sums.sgstPaise,
         igstPaise: sums.igstPaise, roundOffPaise: sums.roundOffPaise, totalPaise: sums.totalPaise, totalQtyMilli: sums.totalQtyMilli,
-        meta: cleanMeta(body.meta), note, clientKey, createdBy: user.id, createdByName: user.name,
+        meta: cleanMeta(body.meta), note, clientKey, requestHash, createdBy: user.id, createdByName: user.name,
       };
       const items = sums.lines.map((l) => ({ ...l, serials: l.serials.map(({ id, serial, design }) => ({ id, serial, design })) }));
       const statements = [
@@ -168,7 +179,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         }
         if (/UNIQUE/.test(m) && /client_key/.test(m)) {
           const first = await invoices.findByClientKey(user.shopId, clientKey);
-          if (first) return { invoice: publicInvoice(await invoices.get(user.shopId, first.id)), replayed: true };
+          if (first) return replay(first);
         }
         throw e;
       }

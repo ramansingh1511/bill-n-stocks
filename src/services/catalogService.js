@@ -3,7 +3,7 @@ import { publicId } from '../lib/ids.js';
 import { GST_RATES_BP, parseQty, parseRupees } from '../../shared/gst.js';
 import { checkHsn, cleanText } from '../../shared/validate.js';
 import { checkPastDate, dayOf } from '../../shared/dates.js';
-import { isRequestKey } from '../repositories/requestKeys.js';
+import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
 
 const UNITS = ['No.', 'Pcs', 'Set', 'Box', 'Kg', 'g', 'Metre', 'Litre', 'Pair', 'Roll', 'Bag', 'Dozen'];
 const MAX_DESIGNS = 100;
@@ -57,8 +57,15 @@ async function firstAnswer(requestKeys, user, body, kind) {
   const hit = await requestKeys.find(user.shopId, body.requestKey, kind);
   if (!hit) return null;
   if (!hit.sameKind) throw badRequest('Reload the page and try again (request key reused).');
+  // The same press sent again after a dropped connection, but with details changed in between: never answer "saved".
+  if (hit.bodyHash && hit.bodyHash !== bodyHash(body)) throw repeatChanged(hit.result.summary, kind === 'stock_receipt' ? 'delivery' : 'correction');
   return { ...hit.result, replayed: true };
 }
+
+/** A save that went through before the connection dropped, while the details on screen were changed afterwards. */
+export const repeatChanged = (summary, thing) => conflict('repeat_changed',
+  `This ${thing} was already saved a moment ago, before your change${summary ? `: ${summary}` : ''}. Your change was not saved. Check it, then press Save again to save it as a new ${thing}.`,
+  { summary });
 
 const skuTaken = () => conflict('sku_taken', 'A product with this SKU already exists.', { fields: { sku: 'A product with this SKU already exists.' } });
 
@@ -152,14 +159,16 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       return p.trackSerials ? catalog.unitsInStock(user.shopId, p.rowId) : [];
     },
 
-    async history(user, pid, before) {
+    /** Newest first, `limit` at a time (50, up to 1000, so a page showing older rows can read them all again). */
+    async history(user, pid, before, limitText) {
+      const size = Math.min(1000, Math.max(1, Number.parseInt(limitText, 10) || 50));
       const { catalog, audit } = await shopRepos(user.shopId);
       const p = await product(user, pid);
       const b = before ? Number(before) : null;
       if (before && !Number.isInteger(b)) throw badRequest('Reload the page and try again (list position not understood).');
-      const rows = await catalog.movements(user.shopId, p.rowId, { before: b, limit: 51 });
-      const movements = rows.slice(0, 50);
-      const next = rows.length > 50 ? movements[movements.length - 1].id : null;
+      const rows = await catalog.movements(user.shopId, p.rowId, { before: b, limit: size + 1 });
+      const movements = rows.slice(0, size);
+      const next = rows.length > size ? movements[movements.length - 1].id : null;
       // Purchase costs are the owner's business; staff see them only when the owner switches that on.
       const showCost = user.role === 'owner' || (await cache.get(user.shopId)).flags.staff_see_costs;
       return { product: publicProduct(p), next, movements: showCost ? movements : movements.map(({ costPaise, ...m }) => ({ ...m, costPaise: null })) };
@@ -225,13 +234,14 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         }
       }
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'stock_added', target: billNo || supplier, detail: { lines: lines.length }, now }));
-      const result = { added: lines.length, receiptId };
-      if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_receipt', result, now));
+      const summary = lines.map((l) => { const v = byId.get(String(l.designId)); return `${v.trackSerials ? l.serials.length : String(l.qty).trim()} ${v.name}${v.design ? ` (${v.design})` : ''}`; }).join(', ').slice(0, 300);
+      const result = { added: lines.length, receiptId, summary };
+      if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_receipt', result, now, bodyHash(body)));
       try {
         await catalog.run(statements);
       } catch (e) {
         if (requestKeys.isClash(e)) return (await firstAnswer(requestKeys, user, body, 'stock_receipt')) || result;
-        if (/UNIQUE/.test(e.message)) throw conflict('serial_taken', 'One of these serial numbers was added a moment ago on another device.');
+        if (/UNIQUE|unit_already_in_stock/.test(e.message)) throw conflict('serial_taken', 'One of these serial numbers was added a moment ago on another device.');
         throw e;
       }
       return result;
@@ -275,7 +285,8 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       statements.push(...catalog.stockChange({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId: v.rowId, deltaMilli: delta,
         kind, note: reason, userId: user.id, userName: user.name, now }));
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: `stock_${kind}`, target: v.name, detail: { delta, reason }, now }));
-      if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_adjustment', { changed: true }, now));
+      const summary = `${delta > 0 ? '+' : ''}${delta / 1000} ${v.name}${v.design ? ` (${v.design})` : ''}, ${reason}`;
+      if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_adjustment', { changed: true, summary }, now, bodyHash(body)));
       try {
         await catalog.run(statements);
       } catch (e) {
