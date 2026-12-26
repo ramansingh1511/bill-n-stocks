@@ -28,6 +28,10 @@ export default function NewBill({ ctx }) {
   const [busy, setBusy] = useState(false);
   const clientKey = useRef(newClientKey()); // the same key for every retry of this bill
   const running = useRef(false); // a second press before the page redraws sends nothing more
+  // The last Save got no answer (the connection dropped): it may have been saved. Until a real answer comes, the page
+  // doesn't judge the stock itself, because this bill's own sale may already be counted, and it sends the very same
+  // bill again, which the server answers with the saved bill or a real refusal.
+  const unanswered = useRef(false);
   const waReady = Boolean(ctx.me.whatsapp?.ready);
   const [wa, setWa] = useState({ send: Boolean(ctx.me.whatsapp?.sendByDefault), phone: '' });
 
@@ -102,7 +106,7 @@ export default function NewBill({ ctx }) {
   async function save() {
     setError(null);
     if (book === 'gst' && !customer) { setError({ message: 'Pick or add the customer with GSTIN for this bill.' }); return; }
-    const short = shortage();
+    const short = unanswered.current ? null : shortage();
     if (short) { setError({ message: short }); return; }
     for (const [k, label] of [['buyerOrderDate', "buyer's order date"], ['deliveryNoteDate', 'delivery note date']]) {
       const why = checkPastDate(meta[k], todayIso(), label);
@@ -128,12 +132,20 @@ export default function NewBill({ ctx }) {
     running.current = true; setBusy(true);
     try {
       const { invoice, whatsapp } = await post('/invoices', body);
+      unanswered.current = false;
       // The bill is saved either way; a WhatsApp problem is shown on the bill, where it can be sent again.
       if (whatsapp?.error) window.sessionStorage.setItem(`wa-note-${invoice.id}`, whatsapp.error);
       clientKey.current = newClientKey();
       clearLeaveGuard();
       go(`bill/${invoice.id}?saved=1`);
     } catch (e) {
+      if (!e.status || e.status >= 500) {
+        // No answer: nothing on screen changes, so pressing Save bill again sends the same bill.
+        unanswered.current = true;
+        setError({ message: `${e.message} The bill may already be saved. Press Save bill again: if it was saved, it opens; it is never saved twice.` });
+        return;
+      }
+      unanswered.current = false;
       // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
