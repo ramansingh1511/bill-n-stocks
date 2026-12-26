@@ -188,3 +188,7 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .danger-zone h3 { color: var(--bad); }
 .empty { text-align: center; padding: 24px 12px; display: grid; gap: 8px; justify-items: center; }
 .empty p { margin: 0; }
+.saved-box { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; background: #f0fdf4;
+  border: 2px solid #22c55e; border-radius: 12px; padding: 16px 18px; color: #14532d; }
+.saved-title { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
+@media print { .saved-box { display: none; } }

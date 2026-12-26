@@ -98,7 +98,7 @@ test('screens: an over-sell is stopped with the product named, and the bills lis
     await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW); await page.click('Sign in');
     await page.waitText('Today');
     await page.go('#new?book=ng');
-    await page.waitText('Non-GST bill');
+    await page.waitText('Customer without GSTIN');
     await page.select('Line 1 product', p.name);
     await page.fill('Line 1 quantity', '3');
     await page.waitText('Only 1 in stock');
@@ -107,10 +107,10 @@ test('screens: an over-sell is stopped with the product named, and the bills lis
     await page.fill('Line 1 quantity', '1');
     await page.click('Save and print');
     await page.waitText('NG/26-27/0001');
-    assert.ok(page.text().includes('BILL OF SUPPLY'));
+    assert.ok(page.text().includes('GST INVOICE'), 'a registered shop bills a customer without GSTIN with GST');
     await page.go('#bills');
     await page.waitText('No bills in these dates');
-    await page.click('Non-GST book');
+    await page.click('Customers without GSTIN');
     await page.waitText('NG/26-27/0001');
   } finally { page?.close(); await srv.close(); }
 });
@@ -225,12 +225,55 @@ test('screens: serial-numbered stock counts its pieces, a half-made bill asks be
     await page.go('#stock');
     await page.waitFor(() => page.dialogText().includes('This bill is not saved yet'), 'bill leave pop-up');
     await page.answer('Leave and discard');
-    await page.waitText('one stock for GST and non-GST bills');
+    await page.waitText('one stock for every bill');
 
     // Back from a product's history goes back to Stock.
     await page.click('History');
     await page.waitText('Stock after');
     await page.click('← Back');
-    await page.waitText('one stock for GST and non-GST bills');
+    await page.waitText('one stock for every bill');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('screens: after saving, a box shows the bill and stock taken; cancelling asks, puts stock back and says so; a half-made bill warns on closing the tab', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    const { owner } = await openShop(srv);
+    await addProduct(owner, { name: 'Plain Item', designs: [], stock: 4 });
+    page = await openPage(srv.base);
+    await page.waitText('Sign in');
+    await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW);
+    await page.click('Sign in');
+    await page.waitText('Dashboard');
+    await page.go('#new?book=ng');
+    await page.waitText('Customer without GSTIN');
+    await page.select('Line 1 product', 'Plain Item');
+    await page.fill('Line 1 quantity', '2');
+    // Closing the tab with a half-made bill gets the browser's warning.
+    const ev = new page.w.Event('beforeunload', { cancelable: true });
+    page.w.dispatchEvent(ev);
+    assert.equal(ev.defaultPrevented, true, 'closing the tab is warned');
+    await page.waitText('CGST'); // a registered shop charges GST to a customer without GSTIN
+    await page.click('Save and print');
+    await page.waitText('Bill NG/26-27/0001 saved');
+    await page.waitText('Stock updated: 2 Plain Item.');
+    // Leaving a saved bill asks nothing.
+    await page.click('+ New bill');
+    await page.waitFor(() => !page.dialogText(), 'no pop-up');
+    await page.waitText('Customer without GSTIN');
+    await page.go('#bills');
+    await page.click('Customers without GSTIN');
+    await page.click('Open');
+    await page.waitText('Cancel bill');
+    await page.click('Cancel bill');
+    await page.waitFor(() => page.dialogText().includes('Cancel bill NG/26-27/0001?'), 'cancel pop-up');
+    await page.answer('Cancel this bill');
+    await page.waitText('Write a short reason');
+    await page.fill('Why is it cancelled?', 'Goods returned');
+    await page.answer('Cancel this bill');
+    await page.waitText('Its stock is back: 2 Plain Item.');
+    await page.go('#stock');
+    await page.waitFor(() => /Plain Item.*4/.test(page.text()), 'stock back to 4');
   } finally { page?.close(); await srv.close(); }
 });

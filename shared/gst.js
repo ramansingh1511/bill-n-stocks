@@ -87,10 +87,25 @@ export function computeInvoice(lines, taxMode) {
 }
 
 /** 'intra', 'inter' or 'none' for an invoice. */
-export function taxModeFor({ book, nonGstMode, shopStateCode, placeOfSupplyCode }) {
-  if (book === 'ng' && nonGstMode !== 'tax_invoice') return 'none';
+/**
+ * How a bill is taxed. A GST-registered shop (one with a GSTIN) charges GST on every bill, to buyers with or
+ * without a GSTIN, unless the owner has chosen bills of supply for the book without GSTIN (for exempt goods or a
+ * composition dealer). A shop with no GSTIN is not registered, so it can't charge GST at all: its bills carry no tax.
+ */
+export function taxModeFor({ book, nonGstMode, shopHasGstin = true, shopStateCode, placeOfSupplyCode }) {
+  if (!shopHasGstin) return 'none';
+  if (book === 'ng' && nonGstMode === 'bill_of_supply') return 'none';
   return placeOfSupplyCode && shopStateCode && placeOfSupplyCode !== shopStateCode ? 'inter' : 'intra';
 }
+
+/** What the printed bill is called. */
+export function billTitle({ taxMode, sellerGstin }) {
+  if (taxMode !== 'none') return 'GST INVOICE'; // as on the sample invoice; a tax invoice
+  return sellerGstin ? 'BILL OF SUPPLY' : 'BILL';
+}
+
+/** B2C large: an inter-state bill to a buyer without a GSTIN above this value is reported bill by bill (GSTR-1 Table 5). */
+export const B2CL_LIMIT_PAISE = 100000 * 100;
 
 const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve',
   'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];

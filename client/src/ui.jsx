@@ -71,7 +71,7 @@ export function Segmented({ value, options, onChange, label }) {
   );
 }
 
-export const BookTag = ({ book }) => <span className={`tag ${book === 'gst' ? 'tag-gst' : 'tag-ng'}`}>{book === 'gst' ? 'GST' : 'Non-GST'}</span>;
+export const BookTag = ({ book }) => <span className={`tag ${book === 'gst' ? 'tag-gst' : 'tag-ng'}`}>{book === 'gst' ? 'With GSTIN' : 'Without GSTIN'}</span>;
 
 export function StatusTag({ status }) {
   return <span className={`tag ${status === 'cancelled' ? 'tag-bad' : 'tag-ok'}`}>{status === 'cancelled' ? 'Cancelled' : 'Saved'}</span>;

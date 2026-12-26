@@ -10,7 +10,7 @@ export default function Login({ onDone }) {
       <section className="login-side">
         <div className="brand-side">Shop Billing</div>
         <h1>Billing and stock, on every counter device</h1>
-        <p>GST and non-GST bills in separate books, with one stock that stays right when two devices bill at once.</p>
+        <p>GST bills to customers with or without a GSTIN, with one stock that stays right when two devices bill at once.</p>
       </section>
       <section className="login-form">
         <form className="card" onSubmit={submit} noValidate>

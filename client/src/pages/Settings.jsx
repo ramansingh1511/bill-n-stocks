@@ -9,7 +9,7 @@ import { STATE_CODES } from '../../../shared/gst.js';
 
 const FLAGS = [
   ['product_listing', 'Product listing', 'You can add and change products'],
-  ['non_gst_billing', 'Non-GST billing', 'Shows the Non-GST bill option'],
+  ['non_gst_billing', 'Bills to customers without GSTIN', 'Shows the "Customer without GSTIN" option on New bill'],
   ['allow_negative_stock', 'Allow negative stock', 'A sale saves even when stock shows zero'],
   ['line_discounts', 'Line discounts', 'A discount column on bill lines'],
   ['staff_can_cancel', 'Staff can cancel bills', 'Off means only owners can cancel'],
@@ -82,12 +82,14 @@ function ShopDetails({ ctx }) {
       </div>
       <Field label="Terms printed on bills" id="s-terms" error={f.errors.terms}><textarea id="s-terms" rows={2} value={f.values.terms} onChange={f.set('terms')} /></Field>
       <Field label="Declaration" id="s-decl" error={f.errors.declaration}><textarea id="s-decl" rows={2} value={f.values.declaration} onChange={f.set('declaration')} /></Field>
-      <Field label="Non-GST bills are" id="s-ng" hint="A GST-registered shop must charge GST on taxable goods, also to buyers without a GSTIN. A bill of supply without tax is only for exempt goods or composition dealers. Ask your CA.">
-        <select id="s-ng" value={f.values.nonGstMode} onChange={f.set('nonGstMode')}>
-          <option value="bill_of_supply">Bill of supply (no GST)</option>
-          <option value="tax_invoice">Tax invoice with GST (buyer without GSTIN)</option>
-        </select>
-      </Field>
+      {s.gstin ? (
+        <Field label="Bills to customers without GSTIN" id="s-ng" hint="A GST-registered shop charges GST to customers without a GSTIN too. Choose a bill of supply only if every item is GST-exempt or the shop is a composition dealer. Ask your CA if unsure.">
+          <select id="s-ng" value={f.values.nonGstMode} onChange={f.set('nonGstMode')}>
+            <option value="tax_invoice">Tax invoice with GST (usual)</option>
+            <option value="bill_of_supply">Bill of supply, no GST (exempt goods or composition dealer only)</option>
+          </select>
+        </Field>
+      ) : <p className="hint">This shop has no GSTIN, so its bills carry no GST. When the administrator adds a GSTIN, bills charge GST.</p>}
       <button className="btn primary" disabled={f.busy}>Save details</button>
     </form>
   );
@@ -152,7 +154,7 @@ const ACTION = {
   bill_cancelled: 'cancelled bill', product_added: 'added product', product_changed: 'changed product', stock_added: 'added stock',
   stock_correction: 'corrected stock', stock_damaged: 'marked damaged', flag_changed: 'changed switch', user_added: 'added person',
   user_changed: 'changed person', password_reset: 'reset password of', shop_updated: 'changed shop details', shop_created: 'opened the shop',
-  shop_database_changed: 'changed the database of',
+  shop_database_changed: 'changed the database of', non_gst_mode_changed: 'switched to GST on bills without GSTIN for',
 };
 function Activity() {
   const { data } = useLoad(() => get('/shop/activity'), [], { pollMs: 30000 });

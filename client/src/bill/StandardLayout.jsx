@@ -1,4 +1,4 @@
-import { STATE_CODES, formatPaise, formatQty, rupeesInWords } from '../../../shared/gst.js';
+import { STATE_CODES, billTitle, formatPaise, formatQty, rupeesInWords } from '../../../shared/gst.js';
 import { printDate } from '../../../shared/dates.js';
 import { INVOICE_META_FIELDS } from '../../../shared/validate.js';
 
@@ -26,7 +26,7 @@ export default function StandardLayout({ inv }) {
   return (
     <article className="bill">
       <div className="bill-top">
-        <div className="bill-title">{isTax ? 'GST INVOICE' : 'BILL OF SUPPLY'}</div>
+        <div className="bill-title">{billTitle({ taxMode: inv.taxMode, sellerGstin: inv.seller?.gstin })}</div>
         <div className="bill-copy">(ORIGINAL FOR RECIPIENT)</div>
       </div>
       {inv.meta.irn && <div className="bill-irn">IRN: {inv.meta.irn}</div>}

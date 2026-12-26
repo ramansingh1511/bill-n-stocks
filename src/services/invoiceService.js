@@ -63,7 +63,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         if (!customer || customer.book !== book) throw badRequest('Pick a customer from this book.');
         buyer = { name: customer.name, gstin: customer.gstin, stateCode: customer.stateCode, address: customer.address, city: customer.city, phone: customer.phone };
       } else if (book === 'gst') {
-        throw badRequest('A GST bill needs a customer with a GSTIN.', { fields: { customer: 'Pick or add a customer.' } });
+        throw badRequest('A bill to a customer with a GSTIN needs that customer picked or added.', { fields: { customer: 'Pick or add a customer.' } });
       } else {
         const name = cleanText(body.buyer?.name || 'Cash customer', { max: 80 });
         const stateCode = body.buyer?.stateCode || shop.stateCode;
@@ -71,7 +71,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         buyer = { name, gstin: null, stateCode, address: '', city: '', phone: '' };
       }
       const placeOfSupply = body.placeOfSupply && STATE_CODES[body.placeOfSupply] ? body.placeOfSupply : buyer.stateCode;
-      const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
+      const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopHasGstin: Boolean(shop.gstin), shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
 
       const lines = body.lines;
       if (!Array.isArray(lines) || !lines.length) throw badRequest('Add at least one product.');

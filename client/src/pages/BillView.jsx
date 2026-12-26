@@ -1,17 +1,25 @@
 import { useState } from 'react';
 import { get, post } from '../api.js';
 import { hashQuery } from '../App.jsx';
+import { formatQty } from '../../../shared/gst.js';
 import { BackButton, ErrorBox, StatusTag, useLoad } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
 import StandardLayout from '../bill/StandardLayout.jsx';
 
 const LAYOUTS = { standard: StandardLayout, compact: StandardLayout };
 
+/** "2 Atta Chakki (Blue Star), 1 Hamper": what the bill took off stock; a long bill is cut short. */
+function stockSummary(items) {
+  const parts = items.map((it) => `${formatQty(it.qtyMilli)} ${it.description}${it.design ? ` (${it.design})` : ''}`);
+  return parts.length > 3 ? `${parts.slice(0, 3).join(', ')} and ${parts.length - 3} more ${parts.length - 3 === 1 ? 'line' : 'lines'}` : parts.join(', ');
+}
+
 export default function BillView({ ctx, id }) {
   const { data: inv, error, reload } = useLoad(() => get(`/invoices/${id}`), [id]);
   const confirm = useConfirm();
   const [err, setErr] = useState(null);
-  const [done, setDone] = useState(() => (hashQuery().get('saved') ? 'Bill saved. Its stock is taken off.' : ''));
+  const [justSaved, setJustSaved] = useState(() => Boolean(hashQuery().get('saved')));
+  const [done, setDone] = useState('');
   const canCancel = ctx.isOwner || ctx.me.flags?.staff_can_cancel;
   const Layout = LAYOUTS[ctx.me.shop?.invoiceLayout] || StandardLayout;
 
@@ -23,8 +31,8 @@ export default function BillView({ ctx, id }) {
       confirmLabel: 'Cancel this bill', cancelLabel: 'Keep the bill', danger: true,
     });
     if (reason === null) return;
-    setErr(null); setDone('');
-    try { await post(`/invoices/${id}/cancel`, { reason: reason.trim() }); setDone('Bill cancelled. Its stock is back.'); reload(); } catch (e) { setErr(e); }
+    setErr(null); setDone(''); setJustSaved(false);
+    try { await post(`/invoices/${id}/cancel`, { reason: reason.trim() }); setDone(`Bill ${inv.number} is cancelled. Its stock is back: ${stockSummary(inv.items)}.`); reload(); } catch (e) { setErr(e); }
   }
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!inv) return <div className="page muted">Loading…</div>;
@@ -39,6 +47,18 @@ export default function BillView({ ctx, id }) {
         </div>
       </div>
       <div className="no-print"><ErrorBox error={err} />{done && <div className="ok" role="status">{done}</div>}</div>
+      {justSaved && inv.status === 'saved' && (
+        <section className="saved-box no-print" role="status" aria-live="polite">
+          <div>
+            <div className="saved-title">✓ Bill {inv.number} saved</div>
+            <div>Stock updated: {stockSummary(inv.items)}.</div>
+          </div>
+          <div className="actions">
+            <button type="button" className="btn primary" onClick={() => window.print()}>Print</button>
+            <a className="btn" href={`#new?book=${inv.book}`}>+ New bill</a>
+          </div>
+        </section>
+      )}
       <Layout inv={inv} />
     </div>
   );

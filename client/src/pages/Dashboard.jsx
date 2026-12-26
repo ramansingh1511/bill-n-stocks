@@ -11,14 +11,14 @@ export default function Dashboard({ ctx }) {
       <div className="head">
         <div><h1>Today</h1><div className="muted">{data ? new Date(`${data.today}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) : ''}</div></div>
         <div className="actions">
-          <a className="btn gst" href="#new?book=gst">+ GST bill</a>
-          {ctx.me.flags?.non_gst_billing && <a className="btn ng-outline" href="#new?book=ng">+ Non-GST bill</a>}
+          <a className="btn gst" href="#new?book=gst">+ Bill: customer with GSTIN</a>
+          {ctx.me.flags?.non_gst_billing && <a className="btn ng-outline" href="#new?book=ng">+ Bill: customer without GSTIN</a>}
         </div>
       </div>
       <ErrorBox error={error} />
       <div className="stats">
-        <div className="stat"><div className="label">GST sales</div><div className="value">{money(gst.totalPaise)}</div><div className="sub gst-text">{gst.invoices} bills</div></div>
-        <div className="stat"><div className="label">Non-GST sales</div><div className="value">{money(ng.totalPaise)}</div><div className="sub ng-text">{ng.invoices} bills</div></div>
+        <div className="stat"><div className="label">Sales, customers with GSTIN</div><div className="value">{money(gst.totalPaise)}</div><div className="sub gst-text">{gst.invoices} bills</div></div>
+        <div className="stat"><div className="label">Sales, customers without GSTIN</div><div className="value">{money(ng.totalPaise)}</div><div className="sub ng-text">{ng.invoices} bills</div></div>
         <div className="stat"><div className="label">GST collected</div><div className="value">{money(gst.taxPaise + ng.taxPaise)}</div><div className="sub muted">on today's bills</div></div>
         <div className="stat"><div className="label">Running low</div><div className={`value ${data?.lowStock?.length ? 'bad' : ''}`}>{data?.lowStock?.length ?? 0} products</div><a className="link-btn sub" href="#stock">See stock</a></div>
       </div>

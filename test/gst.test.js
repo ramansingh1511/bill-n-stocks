@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeInvoice, formatPaise, numberToWords, parseQty, parseRupees, rupeesInWords, taxModeFor } from '../shared/gst.js';
+import { computeInvoice, formatPaise, numberToWords, parseQty, parseRupees, rupeesInWords, taxModeFor, billTitle } from '../shared/gst.js';
 import { checkGstin, gstinCheckChar } from '../shared/validate.js';
 import { dayOf, financialYear } from '../shared/dates.js';
 
@@ -25,6 +25,12 @@ test('tax: a line\'s tax rounds per line; totals round to the rupee with the rou
   assert.equal(computeInvoice([{ qtyMilli: 1000, ratePaise: 100, gstRateBp: 1800 }], 'none').totalPaise, 100);
   assert.equal(taxModeFor({ book: 'gst', shopStateCode: '23', placeOfSupplyCode: '24' }), 'inter');
   assert.equal(taxModeFor({ book: 'ng', nonGstMode: 'bill_of_supply', shopStateCode: '23', placeOfSupplyCode: '23' }), 'none');
+  assert.equal(taxModeFor({ book: 'ng', nonGstMode: 'tax_invoice', shopStateCode: '23', placeOfSupplyCode: '23' }), 'intra');
+  assert.equal(taxModeFor({ book: 'ng', nonGstMode: 'tax_invoice', shopStateCode: '23', placeOfSupplyCode: '27' }), 'inter');
+  assert.equal(taxModeFor({ book: 'ng', nonGstMode: 'tax_invoice', shopHasGstin: false, shopStateCode: '23', placeOfSupplyCode: '23' }), 'none');
+  assert.equal(billTitle({ taxMode: 'intra', sellerGstin: 'x' }), 'GST INVOICE');
+  assert.equal(billTitle({ taxMode: 'none', sellerGstin: 'x' }), 'BILL OF SUPPLY');
+  assert.equal(billTitle({ taxMode: 'none', sellerGstin: null }), 'BILL');
 });
 
 test('GSTIN: format, state code and check character', () => {

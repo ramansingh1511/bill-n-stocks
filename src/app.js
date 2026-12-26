@@ -60,7 +60,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   const catalog = createCatalogService({ shopRepos, clock, cache });
   const customers = createCustomerService({ shopRepos, clock });
   const invoices = createInvoiceService({ shopRepos, cache, clock, log });
-  const exportsService = createExportService({ shopRepos });
+  const exportsService = createExportService({ shopRepos, shopState: async (user) => (await cache.get(user.shopId)).shop.stateCode });
 
   // The owner's activity page: people and settings (main database) and stock and bills (the shop's own), newest first.
   const shopsApi = Object.assign(Object.create(shopService), {

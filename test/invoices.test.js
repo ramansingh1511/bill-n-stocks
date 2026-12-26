@@ -141,26 +141,72 @@ test('cancelling: keeps the number, returns stock, fixes the day\'s totals, once
   } finally { await srv.close(); }
 });
 
-test('non-GST book: a bill of supply with no tax by default, or a tax invoice without a GSTIN when the owner picks that', async () => {
+test('customer without GSTIN: a registered shop charges GST by default; a bill of supply only when the owner picks it', async () => {
   const srv = await startServer();
   try {
     const { owner } = await openShop(srv);
     const p = await addProduct(owner, { price: '1000', stock: 10, designs: [] });
+    // Default for a shop with a GSTIN: a tax invoice with CGST and SGST inside the state.
+    const b2c = (await bill(owner, { book: 'ng', buyer: { name: 'Walk-in' }, lines: [{ designId: p.designs[0].id, qty: '2' }] })).body.invoice;
+    assert.equal(b2c.kind, 'tax_invoice');
+    assert.equal(b2c.number, 'NG/26-27/0001');
+    assert.equal(b2c.cgstPaise, 18000);
+    assert.equal(b2c.sgstPaise, 18000);
+    assert.equal(b2c.totalPaise, 236000);
+    // To another state: IGST.
+    const far = (await bill(owner, { book: 'ng', buyer: { name: 'Traveller', stateCode: '27' }, placeOfSupply: '27', lines: [{ designId: p.designs[0].id, qty: '1' }] })).body.invoice;
+    assert.equal(far.igstPaise, 18000);
+    assert.equal(far.cgstPaise + far.sgstPaise, 0);
+    // The owner can choose bills of supply (exempt goods or composition dealer): no tax, printed as a bill of supply.
+    const shop = (await owner.get('/api/me')).body.shop;
+    assert.equal(shop.nonGstMode, 'tax_invoice');
+    assert.equal((await owner.put('/api/shop', { version: shop.version, nonGstMode: 'bill_of_supply' })).status, 200);
     const bos = (await bill(owner, { book: 'ng', buyer: { name: 'Walk-in' }, lines: [{ designId: p.designs[0].id, qty: '2' }] })).body.invoice;
     assert.equal(bos.kind, 'bill_of_supply');
     assert.equal(bos.totalPaise, 200000);
-    assert.equal(bos.cgstPaise + bos.sgstPaise + bos.igstPaise, 0);
-    const shop = (await owner.get('/api/me')).body.shop;
-    assert.equal((await owner.put('/api/shop', { version: shop.version, nonGstMode: 'tax_invoice' })).status, 200);
-    const b2c = (await bill(owner, { book: 'ng', buyer: { name: 'Walk-in' }, lines: [{ designId: p.designs[0].id, qty: '2' }] })).body.invoice;
-    assert.equal(b2c.kind, 'tax_invoice');
-    assert.equal(b2c.cgstPaise, 18000);
-    assert.equal(b2c.totalPaise, 236000);
+    // Bills saved before the change keep their tax.
+    assert.equal((await owner.get(`/api/invoices/${b2c.id}`)).body.cgstPaise, 18000);
     const ngCust = await addCustomer(owner, { book: 'ng', name: 'Anil Kumar', gstin: '' });
     assert.equal(ngCust.gstin, null);
-    assert.equal((await bill(owner, { book: 'gst', customerId: ngCust.id, lines: [{ designId: p.designs[0].id, qty: '1' }] })).status, 400, 'GST book needs a GST customer');
+    assert.equal((await bill(owner, { book: 'gst', customerId: ngCust.id, lines: [{ designId: p.designs[0].id, qty: '1' }] })).status, 400, 'with-GSTIN bills need a customer with GSTIN');
     await owner.put('/api/shop/flags/non_gst_billing', { on: false });
     assert.equal((await bill(owner, { book: 'ng', buyer: { name: 'X' }, lines: [{ designId: p.designs[0].id, qty: '1' }] })).status, 403);
+  } finally { await srv.close(); }
+});
+
+test('a shop with no GSTIN charges no GST, whatever the setting, and cannot bill as a registered seller', async () => {
+  const srv = await startServer();
+  try {
+    const { owner } = await openShop(srv, { gstin: '' });
+    const p = await addProduct(owner, { price: '1000', stock: 10, designs: [] });
+    const r = await bill(owner, { book: 'ng', buyer: { name: 'Walk-in' }, lines: [{ designId: p.designs[0].id, qty: '2' }] });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.invoice.kind, 'bill_of_supply');
+    assert.equal(r.body.invoice.cgstPaise + r.body.invoice.sgstPaise + r.body.invoice.igstPaise, 0);
+    assert.equal(r.body.invoice.totalPaise, 200000);
+  } finally { await srv.close(); }
+});
+
+test('GSTR-1 exports: taxed bills without GSTIN go to B2CS, or to B2CL when inter-state above 1 lakh; B2B stays GSTIN only', async () => {
+  const srv = await startServer();
+  try {
+    const { owner } = await openShop(srv);
+    const p = await addProduct(owner, { price: '100000', stock: 10, designs: [] }); // 1,18,000 with GST
+    const line = [{ designId: p.designs[0].id, qty: '1' }];
+    const local = (await bill(owner, { book: 'ng', buyer: { name: 'Local' }, lines: line })).body.invoice;
+    const large = (await bill(owner, { book: 'ng', buyer: { name: 'Far', stateCode: '27' }, placeOfSupply: '27', lines: line })).body.invoice;
+    const cheap = await addProduct(owner, { name: 'Small', price: '100', stock: 10, designs: [] });
+    (await bill(owner, { book: 'ng', buyer: { name: 'Far small', stateCode: '27' }, placeOfSupply: '27', lines: [{ designId: cheap.designs[0].id, qty: '1' }] }));
+    const q = `from=${local.date}&to=${local.date}`;
+    const b2cs = (await owner.get(`/api/exports/b2cs.csv?${q}`)).text;
+    const b2cl = (await owner.get(`/api/exports/b2cl.csv?${q}`)).text;
+    const b2b = (await owner.get(`/api/exports/b2b.csv?${q}`)).text;
+    assert.match(b2cs, /OE,23-Madhya Pradesh,,18\.00,100000\.00/);
+    assert.match(b2cs, /OE,27-Maharashtra,,18\.00,100\.00/);
+    assert.ok(!b2cs.includes('100100'), 'the large inter-state bill is not summed into B2CS');
+    assert.ok(b2cl.includes(large.number) && b2cl.includes('118000.00'));
+    assert.ok(!b2cl.includes(local.number), 'a bill inside the state is never B2CL');
+    assert.equal(b2b.trim().split('\n').length, 1, 'no B2B rows without a GSTIN');
   } finally { await srv.close(); }
 });
 

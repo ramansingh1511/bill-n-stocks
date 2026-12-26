@@ -20,12 +20,14 @@ export default function Bills({ ctx }) {
       <div className="head">
         <h1>Bills</h1>
         <div className="actions">
-          {ctx.isOwner && <a className="btn" href={`api/exports/${book === 'gst' ? 'b2b' : 'b2cs'}.csv?from=${from}&to=${to}`}>Download GSTR-1 {book === 'gst' ? 'B2B' : 'B2C'} CSV</a>}
+          {ctx.isOwner && (book === 'gst'
+            ? <a className="btn" href={`api/exports/b2b.csv?from=${from}&to=${to}`}>GSTR-1 B2B CSV</a>
+            : <><a className="btn" href={`api/exports/b2cs.csv?from=${from}&to=${to}`}>GSTR-1 B2CS CSV</a><a className="btn" href={`api/exports/b2cl.csv?from=${from}&to=${to}`}>GSTR-1 B2CL CSV</a></>)}
           {ctx.isOwner && <a className="btn" href={`api/exports/hsn.csv?from=${from}&to=${to}`}>HSN summary CSV</a>}
           <a className="btn primary" href={`#new?book=${book}`}>+ New bill</a>
         </div>
       </div>
-      <Segmented label="Book" value={book} onChange={reset(setBook)} options={[['gst', 'GST book', 'gst-text'], ['ng', 'Non-GST book', 'ng-text']]} />
+      <Segmented label="Book" value={book} onChange={reset(setBook)} options={[['gst', 'Customers with GSTIN', 'gst-text'], ['ng', 'Customers without GSTIN', 'ng-text']]} />
       <div className="card grid4">
         <Field label="Search" id="q"><input id="q" placeholder="Bill no. or customer" value={q} onChange={reset(setQ)} /></Field>
         <Field label="From" id="from"><input id="from" type="date" value={from} onChange={reset(setFrom)} /></Field>

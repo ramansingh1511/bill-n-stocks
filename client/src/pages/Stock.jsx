@@ -18,7 +18,7 @@ export default function Stock({ ctx }) {
   return (
     <div className="page">
       <div className="head">
-        <div><h1>Stock</h1><div className="muted">{all.length} {all.length === 1 ? 'product' : 'products'} · one stock for GST and non-GST bills</div></div>
+        <div><h1>Stock</h1><div className="muted">{all.length} {all.length === 1 ? 'product' : 'products'} · one stock for every bill</div></div>
         <div className="actions">
           <button type="button" className="btn primary" onClick={() => open('add')} disabled={!all.length}>+ Add stock received</button>
           {ctx.isOwner && <button type="button" className="btn" onClick={() => open('fix')} disabled={!all.length}>Correct stock</button>}

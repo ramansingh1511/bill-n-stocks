@@ -10,7 +10,7 @@ const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: 
 
 export default function NewBill({ ctx }) {
   const { shop, flags } = ctx.me;
-  const [book, setBook] = useState(hashQuery().get('book') === 'ng' && flags.non_gst_billing ? 'ng' : 'gst');
+  const [book, setBook] = useState((hashQuery().get('book') === 'ng' || !shop.gstin) && flags.non_gst_billing ? 'ng' : 'gst');
   const products = useLoad(() => get('/products'), [], { pollMs: 20000 });
   const [customer, setCustomer] = useState(null);
   const [buyerName, setBuyerName] = useState('Cash customer');
@@ -27,7 +27,7 @@ export default function NewBill({ ctx }) {
 
   const list = products.data?.products || [];
   const byId = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
-  const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
+  const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopHasGstin: Boolean(shop.gstin), shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
 
   // The live preview uses the same maths as the server, which works the bill out again when it is saved.
   const preview = useMemo(() => {
@@ -50,7 +50,7 @@ export default function NewBill({ ctx }) {
 
   async function save() {
     setError(null);
-    if (book === 'gst' && !customer) { setError({ message: 'Pick the customer for this GST bill.' }); return; }
+    if (book === 'gst' && !customer) { setError({ message: 'Pick or add the customer with GSTIN for this bill.' }); return; }
     const body = {
       book, clientKey: clientKey.current, placeOfSupply, meta, note,
       ...(customer ? { customerId: customer.id } : { buyer: { name: buyerName, stateCode: placeOfSupply } }),
@@ -70,19 +70,19 @@ export default function NewBill({ ctx }) {
   }
 
   if (book === 'gst' && !shop.gstin) {
-    return <div className="page"><h1>New bill</h1><div className="error">This shop has no GSTIN yet, so it can't make GST bills. Ask the administrator to add it.</div></div>;
+    return <div className="page"><h1>New bill</h1><div className="error">This shop has no GSTIN, so it can't charge GST. Use "Customer without GSTIN" for every bill, or ask the administrator to add the shop's GSTIN.</div>{flags.non_gst_billing && <a className="btn primary" href="#new?book=ng">New bill: customer without GSTIN</a>}</div>;
   }
   return (
     <div className="page">
       <div className="head">
         <h1>New bill</h1>
         <Segmented label="Bill type" value={book} onChange={setBook}
-          options={[['gst', 'GST bill', 'gst-text'], ...(flags.non_gst_billing ? [['ng', 'Non-GST bill', 'ng-text']] : [])]} />
+          options={[['gst', 'Customer with GSTIN', 'gst-text'], ...(flags.non_gst_billing ? [['ng', 'Customer without GSTIN', 'ng-text']] : [])]} />
       </div>
       <ErrorBox error={error} />
       <div className="card grid3">
         <CustomerPicker shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName} />
-        <Field label="Place of supply" id="pos" hint={taxMode === 'inter' ? 'Another state: IGST' : taxMode === 'intra' ? 'Same state: CGST + SGST' : 'Bill of supply: no GST'}>
+        <Field label="Place of supply" id="pos" hint={taxMode === 'inter' ? 'Another state: IGST' : taxMode === 'intra' ? 'Same state: CGST + SGST' : (shop.gstin ? 'Bill of supply: no GST (set in Settings)' : 'No GST: the shop has no GSTIN')}>
           <select id="pos" value={placeOfSupply} onChange={(e) => setPlaceOfSupply(e.target.value)}>
             {Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}
           </select>
@@ -138,7 +138,7 @@ function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, set
   const found = useLoad(() => get(`/customers?book=${book}&q=${encodeURIComponent(q)}`), [book, q]);
   if (customer) {
     return (
-      <Field label={`Customer (${book === 'gst' ? 'GST' : 'non-GST'} book)`} id="cust">
+      <Field label={book === 'gst' ? 'Customer with GSTIN' : 'Customer without GSTIN'} id="cust">
         <div className="picked"><b>{customer.name}</b>{customer.gstin && <span className="muted"> · {customer.gstin}</span>}
           <button type="button" className="link-btn" onClick={() => setCustomer(null)}>Change</button></div>
       </Field>
@@ -146,7 +146,7 @@ function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, set
   }
   return (
     <div className="field">
-      <label htmlFor="cust">{book === 'gst' ? 'Customer (GST book)' : 'Customer (optional)'}</label>
+      <label htmlFor="cust">{book === 'gst' ? 'Customer with GSTIN' : 'Customer (optional)'}</label>
       {book === 'ng' && <input aria-label="Buyer name" value={buyerName} onChange={(e) => setBuyerName(e.target.value)} placeholder="Cash customer" />}
       <input id="cust" placeholder={book === 'gst' ? 'Search name or GSTIN' : 'Or search saved customers'} value={q} onChange={(e) => setQ(e.target.value)} />
       {q && found.data && (

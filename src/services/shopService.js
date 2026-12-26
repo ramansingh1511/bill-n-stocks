@@ -102,6 +102,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
       const now = clock.now();
       let code;
       for (let i = 0; i < 5 && !code; i++) { const c = shopCode(); if (!(await shops.findByCode(c))) code = c; }
+      fields.nonGstMode = 'tax_invoice'; // bills to buyers without a GSTIN carry GST (no effect while the shop has no GSTIN)
       const id = await shops.createWithOwner({ code, fields, dbUrl: database.url, dbTokenEnc: database.tokenEnc, owner: { ...owner, publicId: publicId() }, now });
       await audit.add({ shopId: id, userId: admin.id, userName: admin.name, action: 'shop_created', target: code, detail: { name: fields.name }, now });
       await pool.get(id).catch(() => {}); // sets the shop up in its database; a failure shows on the admin page
