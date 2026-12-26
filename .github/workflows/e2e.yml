@@ -1,0 +1,64 @@
+# The test cases in e2e/, with the screens driven in the runner's own Chrome. Runs only on the e2e-tests branch and by
+# hand. Uses temporary databases and made-up data; needs no secrets.
+name: Test cases
+
+on:
+  push:
+    branches: [e2e-tests]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: node e2e/run.js rules
+      - uses: actions/upload-artifact@v4
+        with: { name: results-rules, path: e2e/results, retention-days: 14 }
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { share: ['1/4', '2/4', '3/4', '4/4'] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: sudo apt-get install -y fonts-noto-core >/dev/null || true
+      - run: google-chrome --version
+      - run: node e2e/run.js browser ${{ matrix.share }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "results-browser-${{ strategy.job-index }}", path: e2e/results, retention-days: 14 }
+  # Puts the results and screenshots of the last run into the branch itself (made-up data only), under e2e/last-run.
+  keep:
+    needs: [rules, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: /tmp/results }
+      - run: |
+          rm -rf e2e/last-run && mkdir -p e2e/last-run/shots
+          cp /tmp/results/*/*.json e2e/last-run/ || true
+          cp /tmp/results/*/shots/* e2e/last-run/shots/ || true
+          echo "$GITHUB_SHA" > e2e/last-run/commit.txt
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git add -f e2e/last-run && git commit -qm "Results of the last run [skip ci]" && git push
