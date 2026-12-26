@@ -7,6 +7,7 @@ import { clearLeaveGuard, useConfirm, useLeaveGuard } from '../dialog.jsx';
 import { checkPassword } from '../../../shared/validate.js';
 import { STATE_CODES } from '../../../shared/gst.js';
 import WhatsAppSettings from './WhatsAppSettings.jsx';
+import { activityText } from '../activity.js';
 
 const FLAGS = [
   ['product_listing', 'Product listing', 'You can add and change products'],
@@ -156,19 +157,18 @@ function People({ ctx }) {
   );
 }
 
-const ACTION = {
-  bill_cancelled: 'cancelled bill', product_added: 'added product', product_changed: 'changed product', stock_added: 'added stock',
-  stock_correction: 'corrected stock', stock_damaged: 'marked damaged', flag_changed: 'changed switch', user_added: 'added person',
-  user_changed: 'changed person', password_reset: 'reset password of', shop_updated: 'changed shop details', shop_created: 'opened the shop',
-  shop_database_changed: 'changed the database of', non_gst_mode_changed: 'switched to GST on bills without GSTIN for',
-};
+function ActivityLine({ e }) {
+  const t = activityText(e);
+  return <div className="line-item small"><span>{t.who} {t.what} <b>{t.target}</b>{t.note ? `: ${t.note}` : ''}</span><span className="muted">{when(e.at)}</span></div>;
+}
+
 function Activity() {
   const { data } = useLoad(() => get('/shop/activity'), [], { pollMs: 30000 });
   return (
     <section className="card grow1">
       <h2>Activity</h2>
       {(data?.entries || []).map((e) => (
-        <div key={`${e.at}-${e.id}-${e.action}`} className="line-item small"><span>{e.userName} {ACTION[e.action] || e.action} <b>{e.target}</b>{e.detail?.reason ? `: ${e.detail.reason}` : ''}</span><span className="muted">{when(e.at)}</span></div>
+        <ActivityLine key={`${e.at}-${e.id}-${e.action}`} e={e} />
       ))}
       {data && !data.entries.length && <p className="muted">Nothing yet.</p>}
     </section>
