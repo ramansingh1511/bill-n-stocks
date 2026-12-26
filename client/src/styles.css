@@ -203,3 +203,69 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .group { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .group legend { font-weight: 700; font-size: 14px; margin-bottom: 6px; padding: 0; }
 .more summary { color: var(--blue); }
+
+/* ---- Phones ------------------------------------------------------------------------------------------------- */
+.only-phone { display: none; }
+.phone-bar { display: none; }
+@media (max-width: 640px) {
+  .only-phone { display: initial; }
+  p.only-phone { display: block; }
+  html, body { overflow-x: hidden; }
+  .main { padding: 12px 10px 40px; }
+  .card { padding: 14px 12px; }
+  h1 { font-size: 22px; }
+  .head { align-items: stretch; }
+  .head .actions, .actions { width: 100%; }
+  .head .actions > .btn, .head .actions > a.btn { flex: 1 1 auto; }
+  .btn, .link-btn, .icon-btn { min-height: 44px; }
+  .scroll-x { overflow-x: visible; }
+
+  /* Any list table: each row a small card with "Heading  value" lines. */
+  table.stack thead { display: none; }
+  table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100%; }
+  table.stack tr { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; margin-bottom: 10px; background: #fff; }
+  table.stack td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 7px 0; text-align: right; overflow-wrap: anywhere; }
+  table.stack td + td { border-top: 1px solid #f0f2f5; }
+  table.stack td::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; flex: none; max-width: 45%; }
+  table.stack td[data-label=""]::before, table.stack td:not([data-label])::before { content: none; }
+  table.stack td:first-child { font-size: 16px; text-align: left; }
+  table.stack .row-actions { width: 100%; justify-content: stretch; }
+  table.stack .row-actions > * { flex: 1 1 auto; justify-content: center; }
+  table.stack td:empty { display: none; }
+
+  /* Product lines on New bill: one card per line. */
+  table.lines thead { display: none; }
+  table.lines, table.lines tbody { display: block; width: 100%; }
+  table.lines tr.line-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  table.lines td { display: flex; flex-direction: column; gap: 4px; padding: 0; border: 0; }
+  table.lines td::before { content: attr(data-label); font-size: 13px; font-weight: 600; color: var(--muted); }
+  table.lines td.c-product, table.lines td.c-remove { grid-column: 1 / -1; }
+  table.lines td.c-product select + select { margin-top: 8px; }
+  table.lines td.c-amt { text-align: left; font-size: 17px; font-weight: 700; }
+  table.lines td.c-gst, table.lines td.c-amt { justify-content: flex-start; }
+  table.lines td.c-remove::before { content: none; }
+  table.lines .icon-btn { width: 100%; border: 1px solid #f5b7b1; border-radius: 8px; color: var(--bad); font-size: 15px; font-weight: 600; }
+  .add-line { width: 100%; align-self: stretch; }
+  .serials { flex-direction: column; gap: 0; padding: 4px 10px; }
+  .serials label { min-height: 44px; border-bottom: 1px solid #f0f2f5; width: 100%; }
+  .serials label:last-child { border-bottom: 0; }
+
+  /* Total and Save bill stay in reach at the bottom, above the phone browser's own bar. */
+  .phone-bar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; align-items: center; justify-content: space-between; gap: 12px;
+    background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -4px 14px rgba(0,0,0,.08);
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .phone-bar b { font-size: 19px; }
+  .phone-bar .btn { flex: 0 1 60%; }
+  .page:has(.phone-bar) { padding-bottom: 84px; }
+
+  /* The printed bill keeps its A4 layout; on a phone it scrolls sideways inside its own box. */
+  .bill-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 8px; }
+  .bill-scroll .bill { min-width: 720px; border: 0; }
+  .saved-box .actions { width: 100%; } .saved-box .btn { flex: 1 1 auto; }
+  .modal { padding: 18px 16px; }
+  .panel-head { flex-wrap: wrap; }
+  .disclosure { flex-direction: column; align-items: stretch; }
+  .disclosure-sign { text-align: center; }
+  .segmented { width: 100%; } .segmented button { flex: 1 1 0; }
+}
+@media print { .bill-scroll { overflow: visible; border: 0; } .bill-scroll .bill { min-width: 0; } .phone-bar, .only-phone { display: none !important; } }

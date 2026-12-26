@@ -150,3 +150,28 @@ export function BackButton({ fallback = '', label = 'Back' }) {
     </button>
   );
 }
+
+/**
+ * Labels every table cell with its column heading (data-label), so that on a phone each row can be shown as a small
+ * card with "Heading: value" lines instead of a table wider than the screen. Printed bills are left alone.
+ */
+export function useStackedTables(root) {
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return undefined;
+    const label = () => {
+      for (const table of el.querySelectorAll('table:not(.lines)')) {
+        if (table.closest('.bill')) continue;
+        table.classList.add('stack');
+        const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+        for (const tr of table.querySelectorAll('tbody tr')) {
+          [...tr.children].forEach((td, i) => { if (heads[i] !== undefined && td.getAttribute('data-label') !== heads[i]) td.setAttribute('data-label', heads[i]); });
+        }
+      }
+    };
+    label();
+    const obs = new MutationObserver(label);
+    obs.observe(el, { childList: true, subtree: true });
+    return () => obs.disconnect();
+  }, [root]);
+}

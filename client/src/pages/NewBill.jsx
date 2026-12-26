@@ -93,7 +93,7 @@ export default function NewBill({ ctx }) {
         </Field>
       </div>
 
-      <section className="card scroll-x">
+      <section className="card scroll-x lines-card">
         <table className="lines">
           <thead><tr><th style={{ width: '34%' }}>Product and design</th><th>Qty</th><th>Rate (₹)</th>{flags.line_discounts && <th>Disc %</th>}{taxMode !== 'none' && <th>GST</th>}<th className="num">Amount (₹)</th><th /></tr></thead>
           <tbody>
@@ -103,7 +103,7 @@ export default function NewBill({ ctx }) {
             ))}
           </tbody>
         </table>
-        <button type="button" className="btn soft" onClick={() => setLines((ls) => [...ls, emptyLine()])}>+ Add product line</button>
+        <button type="button" className="btn soft add-line" onClick={() => setLines((ls) => [...ls, emptyLine()])}>+ Add product line</button>
         {products.data && !list.length && <div className="empty"><p className="muted">No products yet, so there is nothing to bill. {ctx.isOwner ? 'Add a product and its stock first.' : 'Ask the owner to add products first.'}</p>{ctx.isOwner && <a className="btn primary" href="#products?do=add">+ Add product</a>}</div>}
       </section>
 
@@ -121,6 +121,10 @@ export default function NewBill({ ctx }) {
           <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save bill'}</button>
           <p className="hint">Saving takes these items off stock. You can print the bill on the next screen.</p>
         </div>
+      </div>
+      <div className="phone-bar no-print" aria-hidden="false">
+        <div><div className="small muted">Total</div><b>{money(preview.sums.totalPaise)}</b></div>
+        <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save bill'}</button>
       </div>
     </div>
   );
@@ -183,8 +187,8 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   const free = (units.data?.units || []).filter((u) => u.variantId === line.designId);
   const asked = parseQty(line.qty) || 0;
   return (
-    <tr>
-      <td>
+    <tr className="line-row">
+      <td className="c-product" data-label={`Product ${i + 1}`}>
         <select aria-label={`Line ${i + 1} product`} value={line.productId} onChange={(e) => pickProduct(e.target.value)}>
           <option value="">Pick a product…</option>
           {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {qty(p.stockMilli)} in stock</option>)}
@@ -206,13 +210,13 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
         )}
         {design && !product.trackSerials && asked > design.stockMilli && <div className="bad small">Only {qty(design.stockMilli)} in stock. Saving will stop unless the owner allows negative stock.</div>}
       </td>
-      <td>{product?.trackSerials ? <span className="qty-fixed">{line.unitIds.length}</span>
+      <td className="c-qty" data-label="Qty">{product?.trackSerials ? <span className="qty-fixed">{line.unitIds.length}</span>
         : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={line.qty} onChange={(e) => update(i, { qty: e.target.value })} />}</td>
-      <td><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" value={line.rate} onChange={(e) => update(i, { rate: e.target.value })} /></td>
-      {flags.line_discounts && <td><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} /></td>}
-      {taxMode !== 'none' && <td className="pad">{product ? `${product.gstRateBp / 100}%` : ''}</td>}
-      <td className="num pad">{amount == null ? '' : formatPaise(amount)}</td>
-      <td><button type="button" className="icon-btn" aria-label={`Remove line ${i + 1}`} onClick={remove}>×</button></td>
+      <td className="c-rate" data-label="Rate (₹)"><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" value={line.rate} onChange={(e) => update(i, { rate: e.target.value })} /></td>
+      {flags.line_discounts && <td className="c-disc" data-label="Discount %"><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} /></td>}
+      {taxMode !== 'none' && <td className="pad c-gst" data-label="GST">{product ? `${product.gstRateBp / 100}%` : '—'}</td>}
+      <td className="num pad c-amt" data-label="Amount (₹)">{amount == null ? '—' : formatPaise(amount)}</td>
+      <td className="c-remove"><button type="button" className="icon-btn" aria-label={`Remove line ${i + 1}`} onClick={remove}><span aria-hidden="true">×</span><span className="only-phone"> Remove this line</span></button></td>
     </tr>
   );
 }

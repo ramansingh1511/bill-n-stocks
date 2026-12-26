@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { countMove } from './ui.jsx';
+import { useEffect, useRef, useState } from 'react';
+import { countMove, useStackedTables } from './ui.jsx';
 import { DialogProvider, clearLeaveGuard, guardActive, okToLeave, useConfirm } from './dialog.jsx';
 import { get, post, setSignedOutHandler } from './api.js';
 import Login, { ChangePassword } from './pages/Login.jsx';
@@ -57,6 +57,8 @@ function Shell() {
   const route = useRoute();
   const [menuOpen, setMenuOpen] = useState(false);
   const [flash, setFlash] = useState('');
+  const mainRef = useRef(null);
+  useStackedTables(mainRef);
   useEffect(() => { if (!flash) return undefined; const t = setTimeout(() => setFlash(''), 8000); return () => clearTimeout(t); }, [flash]);
 
   async function loadMe() {
@@ -118,7 +120,7 @@ function Shell() {
         <a href="#password">Change password</a>
         <button type="button" className="link-btn" onClick={signOut}>Sign out</button>
       </nav>
-      <main className="main">
+      <main className="main" ref={mainRef}>
         {flash && <div className="ok flash" role="status">{flash} <button type="button" className="link-btn" onClick={() => setFlash('')}>Dismiss</button></div>}
         {body}
       </main>
