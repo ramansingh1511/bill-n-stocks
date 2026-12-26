@@ -14,7 +14,7 @@ export default function Products({ ctx }) {
   const [round, setRound] = useState(0); // a new, empty form after each save
   const [saved, setSaved] = useState(null); // the product just saved, to offer adding its stock
   const [conflict, setConflict] = useState(null); // someone else saved first: their version is now in the form
-  const pick = async (x) => { if (editing && !(await okToLeave())) return; setSaved(null); setEditing(x); };
+  const pick = async (x) => { if (editing && !(await okToLeave())) return; setSaved(null); setConflict(null); setEditing(x); };
   const off = !ctx.me.flags?.product_listing;
   const products = data?.products || [];
   return (

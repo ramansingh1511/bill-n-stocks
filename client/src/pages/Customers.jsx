@@ -13,7 +13,7 @@ export default function Customers({ ctx }) {
   const [round, setRound] = useState(0); // a new, empty form after each save
   const [notice, setNotice] = useState('');
   const [conflict, setConflict] = useState(null);
-  const pick = async (x) => { if (editing && !(await okToLeave())) return; setNotice(''); setEditing(x); }; // null: adding; a customer: editing
+  const pick = async (x) => { if (editing && !(await okToLeave())) return; setNotice(''); setConflict(null); setEditing(x); }; // null: adding; a customer: editing
   const { data, error, reload } = useLoad(() => get(`/customers?book=${book}&q=${encodeURIComponent(q)}`), [book, q]);
   return (
     <div className="page">
@@ -22,7 +22,7 @@ export default function Customers({ ctx }) {
         <div className="actions"><button type="button" className="btn primary" onClick={() => pick('new')}>+ Add {book === 'gst' ? 'customer with GSTIN' : 'customer without GSTIN'}</button></div>
       </div>
       {notice && <div className="ok" role="status">{notice}</div>}
-      <Segmented label="Book" value={book} onChange={async (b) => { if (await okToLeave()) { setBook(b); setEditing(null); setNotice(''); } }}
+      <Segmented label="Book" value={book} onChange={async (b) => { if (await okToLeave()) { setBook(b); setEditing(null); setNotice(''); setConflict(null); } }}
         options={[['gst', `With GSTIN · ${data?.counts?.gst ?? 0}`, 'gst-text'], ['ng', `Without GSTIN · ${data?.counts?.ng ?? 0}`, 'ng-text']]} />
       <div className="row">
         <section className="grow2">
@@ -41,7 +41,7 @@ export default function Customers({ ctx }) {
         </section>
         {editing && <CustomerForm key={`${book}-${editing === 'new' ? `new${round}` : `${editing.id}-${editing.version}`}`} conflict={conflict}
           onConflict={(cur, e) => { clearLeaveGuard(); setConflict(e); setEditing(cur); reload(); }} book={book} customer={editing === 'new' ? null : editing} shopState={ctx.me.shop.stateCode}
-          onSaved={(n) => { clearLeaveGuard(); setConflict(null); setNotice(`${n} saved.`); setEditing(null); setRound((r) => r + 1); reload(); }} onHide={async () => { if (await okToLeave()) setEditing(null); }} />}
+          onSaved={(n) => { clearLeaveGuard(); setConflict(null); setNotice(`${n} saved.`); setEditing(null); setRound((r) => r + 1); reload(); }} onHide={async () => { if (await okToLeave()) { setConflict(null); setEditing(null); } }} />}
       </div>
     </div>
   );

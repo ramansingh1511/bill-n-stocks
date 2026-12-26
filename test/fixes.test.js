@@ -66,5 +66,42 @@ test('screens: a stock line without its design is not saved silently, and a prod
     await page.click('Save product');
     await page.waitText('Someone else changed this product a moment ago');
     await page.waitFor(() => page.value('Product name') === 'Two Colours Deluxe', 'the newest name is in the form');
+    // Opening another product clears the message: it was about the first one.
+    await addProduct(owner, { name: 'Another Item', designs: [], stock: 0 });
+    await page.go('#dashboard'); await page.answer('Leave and discard').catch(() => {});
+    await page.go('#products');
+    await page.waitText('Another Item');
+    const edits = [...page.doc.querySelectorAll('table tbody tr')].find((tr) => tr.textContent.includes('Another Item')).querySelector('button');
+    edits.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true })); await page.sleep(50);
+    await page.waitText('Edit Another Item');
+    assert.ok(!page.text().includes('Someone else changed'), 'old message gone');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('screens: after a conflict on a customer, opening another customer clears the message', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    const { owner } = await openShop(srv);
+    const { addCustomer, withCheck } = await import('./helpers.js');
+    const a = await addCustomer(owner, { name: 'First Buyer' });
+    await addCustomer(owner, { name: 'Second Buyer', gstin: withCheck('23AAPFS5678B1Z') });
+    page = await openPage(srv.base);
+    await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW); await page.click('Sign in');
+    await page.waitText('Dashboard');
+    await page.go('#customers');
+    await page.waitText('First Buyer');
+    const editRow = (name) => [...page.doc.querySelectorAll('table tbody tr')].find((tr) => tr.textContent.includes(name)).querySelector('button');
+    editRow('First Buyer').dispatchEvent(new page.w.MouseEvent('click', { bubbles: true })); await page.sleep(50);
+    await page.waitText('Edit First Buyer');
+    const cur = (await owner.get('/api/customers?book=gst&q=First')).body.customers[0];
+    assert.equal((await owner.patch(`/api/customers/${a.id}`, { ...cur, city: 'Indore', version: cur.version })).status, 200);
+    await page.fill('City', 'Bhopal');
+    await page.click('Save customer');
+    await page.waitText('Someone else changed this customer');
+    editRow('Second Buyer').dispatchEvent(new page.w.MouseEvent('click', { bubbles: true })); await page.sleep(50);
+    await page.answer('Leave and discard').catch(() => {});
+    await page.waitText('Edit Second Buyer');
+    assert.ok(!page.text().includes('Someone else changed'), 'old message gone');
   } finally { page?.close(); await srv.close(); }
 });
