@@ -35,6 +35,8 @@ const SHORT = { vehicleNo: 'Vehicle', dispatchedThrough: 'Transporter', destinat
 
 export default function BillDetails({ meta, setMeta }) {
   const [open, setOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreFilled = MORE.some(([k]) => meta[k]);
   const filled = ALL.filter(([k]) => meta[k]);
   const summary = filled.map(([k]) => `${SHORT[k]}: ${meta[k]}`).join(' · ');
   const input = ([k, label, hint, type]) => (
@@ -44,12 +46,12 @@ export default function BillDetails({ meta, setMeta }) {
   );
   if (!open) {
     return (
-      <button type="button" className="disclosure" aria-expanded="false" onClick={() => setOpen(true)}>
+      <button type="button" className="disclosure" aria-expanded="false" onClick={() => { setMoreOpen(moreFilled); setOpen(true); }}>
         <span className="disclosure-text">
           <b>Transport and order details</b> <span className="muted">(optional)</span>
           <span className="small muted">{filled.length ? summary : 'Only if you are sending goods by transport, or the buyer gave an order number.'}</span>
         </span>
-        <span className="disclosure-sign" aria-hidden="true">{filled.length ? 'Edit' : '+ Add'}</span>
+        <span className="disclosure-sign" aria-hidden="true">{filled.length ? 'Edit' : 'Add'}</span>
       </button>
     );
   }
@@ -63,10 +65,14 @@ export default function BillDetails({ meta, setMeta }) {
       {GROUPS.map((g) => (
         <fieldset key={g.title} className="group"><legend>{g.title}</legend><div className="grid2">{g.fields.map(input)}</div></fieldset>
       ))}
-      <details className="more">
-        <summary>More fields</summary>
-        <div className="grid2">{MORE.map(input)}</div>
-      </details>
+      <div className="more">
+        <button type="button" className="btn small" aria-expanded={moreOpen} aria-controls="bill-more-fields" onClick={() => setMoreOpen((o) => !o)}>
+          {moreOpen ? 'Hide reference and e-invoice fields' : 'Show reference and e-invoice fields'}
+        </button>
+        {moreOpen && (
+          <fieldset id="bill-more-fields" className="group"><legend>Reference and e-invoice</legend><div className="grid2">{MORE.map(input)}</div></fieldset>
+        )}
+      </div>
     </section>
   );
 }

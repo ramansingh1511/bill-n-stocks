@@ -19,7 +19,7 @@ export default function Customers({ ctx }) {
     <div className="page">
       <div className="head">
         <div><h1>Customers</h1><div className="muted">Kept in two lists: customers with a GSTIN and customers without GSTIN.</div></div>
-        <div className="actions"><button type="button" className="btn primary" onClick={() => pick('new')}>+ Add {book === 'gst' ? 'customer with GSTIN' : 'customer without GSTIN'}</button></div>
+        <div className="actions"><button type="button" className="btn primary" onClick={() => pick('new')}>Add {book === 'gst' ? 'customer with GSTIN' : 'customer without GSTIN'}</button></div>
       </div>
       {notice && <div className="ok" role="status">{notice}</div>}
       <Segmented label="Book" value={book} onChange={async (b) => { if (await okToLeave()) { setBook(b); setEditing(null); setNotice(''); setConflict(null); } }}
@@ -36,7 +36,7 @@ export default function Customers({ ctx }) {
                   <td><button type="button" className="link-btn" onClick={() => pick(c)}>Edit</button></td></tr>))}</tbody>
             </table>
             {data && !data.customers.length && (q ? <p className="muted">No customer matches "{q}".</p>
-              : <div className="empty"><p className="muted">No customers in this list yet. You can also add one while making a bill.</p><button type="button" className="btn primary" onClick={() => pick('new')}>+ Add a customer</button></div>)}
+              : <div className="empty"><p className="muted">No customers in this list yet. You can also add one while making a bill.</p><button type="button" className="btn primary" onClick={() => pick('new')}>Add a customer</button></div>)}
           </div>
         </section>
         {editing && <CustomerForm key={`${book}-${editing === 'new' ? `new${round}` : `${editing.id}-${editing.version}`}`} conflict={conflict}

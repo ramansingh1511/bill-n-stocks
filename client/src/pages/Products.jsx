@@ -22,7 +22,7 @@ export default function Products({ ctx }) {
       <div className="head">
         <div><h1>Products</h1><div className="muted">What you sell. Active products show in the New bill list.</div></div>
         <div className="actions">
-          <button type="button" className="btn primary" onClick={() => pick('new')} disabled={off}>+ Add product</button>
+          <button type="button" className="btn primary" onClick={() => pick('new')} disabled={off}>Add product</button>
           <a className="btn" href="#stock?do=add">Update stock</a>
         </div>
       </div>
@@ -31,7 +31,7 @@ export default function Products({ ctx }) {
       {saved && (
         <div className="ok" role="status">
           <span>{saved.name} is saved{saved.isNew ? ' and shows in New bill' : ''}.</span>
-          {saved.isNew && <a className="btn small primary" href={`#stock?do=add&product=${saved.id}`}>+ Add its stock now</a>}
+          {saved.isNew && <a className="btn small primary" href={`#stock?do=add&product=${saved.id}`}>Add its stock now</a>}
           <button type="button" className="link-btn" onClick={() => setSaved(null)}>Dismiss</button>
         </div>
       )}
@@ -39,7 +39,7 @@ export default function Products({ ctx }) {
         <section className="card empty">
           <p><b>No products yet.</b></p>
           <p className="muted">Add each item you sell with its price and GST rate. Designs or colours (like Blue Star) can be added to the same product.</p>
-          <button type="button" className="btn primary" onClick={() => pick('new')} disabled={off}>+ Add your first product</button>
+          <button type="button" className="btn primary" onClick={() => pick('new')} disabled={off}>Add your first product</button>
         </section>
       ) : (
         <div className="row">
@@ -54,7 +54,7 @@ export default function Products({ ctx }) {
                     <td><span className={`tag ${p.active ? 'tag-ok' : 'tag-off'}`}>{p.active ? 'Active' : 'Inactive'}</span></td>
                     <td><div className="row-actions">
                       <button type="button" className="link-btn" onClick={() => pick(p)} disabled={off}>Edit</button>
-                      <a className="link-btn" href={`#stock?do=add&product=${p.id}`}>+ Stock</a>
+                      <a className="link-btn" href={`#stock?do=add&product=${p.id}`}>Add stock</a>
                     </div></td></tr>))}</tbody>
               </table>
             </section>

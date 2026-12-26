@@ -1,5 +1,5 @@
 import { get } from '../api.js';
-import { BookTag, ErrorBox, money, qty, useLoad } from '../ui.jsx';
+import { BookTag, ErrorBox, money, plural, qty, useLoad } from '../ui.jsx';
 
 export default function Dashboard({ ctx }) {
   const { data, error } = useLoad(() => get('/dashboard'), [], { pollMs: 15000 });
@@ -11,21 +11,21 @@ export default function Dashboard({ ctx }) {
       <div className="head">
         <div><h1>Today</h1><div className="muted">{data ? new Date(`${data.today}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) : ''}</div></div>
         <div className="actions">
-          <a className="btn gst" href="#new?book=gst">+ Bill: customer with GSTIN</a>
-          {ctx.me.flags?.non_gst_billing && <a className="btn ng-outline" href="#new?book=ng">+ Bill: customer without GSTIN</a>}
+          <a className="btn gst" href="#new?book=gst">New bill: with GSTIN</a>
+          {ctx.me.flags?.non_gst_billing && <a className="btn ng-outline" href="#new?book=ng">New bill: without GSTIN</a>}
         </div>
       </div>
       <ErrorBox error={error} />
       <div className="stats">
-        <div className="stat"><div className="label">Sales, customers with GSTIN</div><div className="value">{money(gst.totalPaise)}</div><div className="sub gst-text">{gst.invoices} bills</div></div>
-        <div className="stat"><div className="label">Sales, customers without GSTIN</div><div className="value">{money(ng.totalPaise)}</div><div className="sub ng-text">{ng.invoices} bills</div></div>
+        <div className="stat"><div className="label">Sales, customers with GSTIN</div><div className="value">{money(gst.totalPaise)}</div><div className="sub gst-text">{plural(gst.invoices, 'bill')}</div></div>
+        <div className="stat"><div className="label">Sales, customers without GSTIN</div><div className="value">{money(ng.totalPaise)}</div><div className="sub ng-text">{plural(ng.invoices, 'bill')}</div></div>
         <div className="stat"><div className="label">GST collected</div><div className="value">{money(gst.taxPaise + ng.taxPaise)}</div><div className="sub muted">on today's bills</div></div>
-        <div className="stat"><div className="label">Running low</div><div className={`value ${data?.lowStock?.length ? 'bad' : ''}`}>{data?.lowStock?.length ?? 0} products</div><a className="link-btn sub" href="#stock">See stock</a></div>
+        <div className="stat"><div className="label">Running low</div><div className={`value ${data?.lowStock?.length ? 'bad' : ''}`}>{plural(data?.lowStock?.length ?? 0, 'product')}</div><a className="link-btn sub" href="#stock">See stock</a></div>
       </div>
       <div className="row">
         <section className="card grow2 scroll-x">
           <div className="card-head"><h2>Recent bills</h2><a className="link-btn" href="#bills">View all bills</a></div>
-          {data && !data.recent.length && <div className="empty"><p className="muted">No bills yet today.</p><a className="btn primary" href="#new">+ New bill</a></div>}
+          {data && !data.recent.length && <div className="empty"><p className="muted">No bills yet today.</p><a className="btn primary" href="#new">New bill</a></div>}
           {!!data?.recent.length && (
             <table>
               <thead><tr><th>Bill no.</th><th>Book</th><th>Customer</th><th className="num">Amount</th><th>Billed by</th><th /></tr></thead>
@@ -42,7 +42,7 @@ export default function Dashboard({ ctx }) {
             <h2>Running low</h2>
             {data && !data.lowStock.length && <p className="muted">Nothing is below its low-stock level.</p>}
             {data?.lowStock.map((p) => (
-              <div key={p.id} className="line-item"><span><b>{p.name}</b> <span className={p.stockMilli <= 0 ? 'bad' : 'warn'}>{qty(p.stockMilli)} {p.unit} left</span></span><a className="link-btn" href={`#stock?do=add&product=${p.id}`}>+ Add stock</a></div>
+              <div key={p.id} className="line-item"><span><b>{p.name}</b> <span className={p.stockMilli <= 0 ? 'bad' : 'warn'}>{qty(p.stockMilli)} {p.unit} left</span></span><a className="link-btn" href={`#stock?do=add&product=${p.id}`}>Add stock</a></div>
             ))}
             <a className="btn" href="#stock">Go to Stock</a>
             <p className="hint">Refreshes every few seconds on every signed-in device.</p>

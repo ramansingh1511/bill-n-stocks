@@ -55,7 +55,7 @@ export default function BillView({ ctx, id }) {
           </div>
           <div className="actions">
             <button type="button" className="btn primary" onClick={() => window.print()}>Print</button>
-            <a className="btn" href={`#new?book=${inv.book}`}>+ New bill</a>
+            <a className="btn" href={`#new?book=${inv.book}`}>New bill</a>
           </div>
         </section>
       )}

@@ -202,12 +202,14 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .details-panel h3 { margin: 0; }
 .group { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .group legend { font-weight: 700; font-size: 14px; margin-bottom: 6px; padding: 0; }
-.more summary { color: var(--blue); }
+.more { margin-top: 12px; }
+.more > .btn { margin-bottom: 8px; }
 
 /* ---- Phones ------------------------------------------------------------------------------------------------- */
 .only-phone { display: none; }
 .phone-bar { display: none; }
 @media (max-width: 640px) {
+  .btn { white-space: normal; text-align: center; }
   .only-phone { display: initial; }
   p.only-phone { display: block; }
   html, body { overflow-x: hidden; }

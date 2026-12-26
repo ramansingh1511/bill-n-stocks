@@ -185,3 +185,6 @@ export function useStackedTables(root) {
     return () => obs.disconnect();
   }, [root]);
 }
+
+/** "1 bill", "2 bills". */
+export const plural = (n, one, many = `${one}s`) => `${n} ${Number(n) === 1 ? one : many}`;

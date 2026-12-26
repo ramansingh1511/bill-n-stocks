@@ -103,8 +103,8 @@ export default function NewBill({ ctx }) {
             ))}
           </tbody>
         </table>
-        <button type="button" className="btn soft add-line" onClick={() => setLines((ls) => [...ls, emptyLine()])}>+ Add product line</button>
-        {products.data && !list.length && <div className="empty"><p className="muted">No products yet, so there is nothing to bill. {ctx.isOwner ? 'Add a product and its stock first.' : 'Ask the owner to add products first.'}</p>{ctx.isOwner && <a className="btn primary" href="#products?do=add">+ Add product</a>}</div>}
+        <button type="button" className="btn soft add-line" onClick={() => setLines((ls) => [...ls, emptyLine()])}>Add product line</button>
+        {products.data && !list.length && <div className="empty"><p className="muted">No products yet, so there is nothing to bill. {ctx.isOwner ? 'Add a product and its stock first.' : 'Ask the owner to add products first.'}</p>{ctx.isOwner && <a className="btn primary" href="#products?do=add">Add product</a>}</div>}
       </section>
 
       <div className="row">
@@ -153,7 +153,7 @@ function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, set
           {!found.data.customers.length && <li className="muted">No match.</li>}
         </ul>
       )}
-      {!adding ? <button type="button" className="link-btn" onClick={() => setAdding(true)}>+ Add new customer</button>
+      {!adding ? <button type="button" className="link-btn" onClick={() => setAdding(true)}>Add new customer</button>
         : <QuickCustomer shopState={shopState} book={book} onSaved={(c) => { setCustomer(c); setAdding(false); }} onCancel={() => setAdding(false)} />}
     </div>
   );

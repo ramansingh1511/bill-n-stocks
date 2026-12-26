@@ -20,9 +20,9 @@ export default function Stock({ ctx }) {
       <div className="head">
         <div><h1>Stock</h1><div className="muted">{all.length} {all.length === 1 ? 'product' : 'products'} · one stock for every bill</div></div>
         <div className="actions">
-          <button type="button" className="btn primary" onClick={() => open('add')} disabled={!all.length}>+ Add stock received</button>
+          <button type="button" className="btn primary" onClick={() => open('add')} disabled={!all.length}>Add stock received</button>
           {ctx.isOwner && <button type="button" className="btn" onClick={() => open('fix')} disabled={!all.length}>Correct stock</button>}
-          {ctx.isOwner && <a className="btn" href="#products?do=add">+ Add product</a>}
+          {ctx.isOwner && <a className="btn" href="#products?do=add">Add product</a>}
         </div>
       </div>
       <ErrorBox error={error} />
@@ -30,7 +30,7 @@ export default function Stock({ ctx }) {
         <section className="card empty">
           <p><b>No products yet.</b></p>
           {ctx.isOwner
-            ? <><p className="muted">First add the products you sell. Then add the stock you have of each.</p><a className="btn primary" href="#products?do=add">+ Add your first product</a></>
+            ? <><p className="muted">First add the products you sell. Then add the stock you have of each.</p><a className="btn primary" href="#products?do=add">Add your first product</a></>
             : <p className="muted">The shop owner adds products first. Then stock can be added here.</p>}
         </section>
       ) : (
@@ -46,7 +46,7 @@ export default function Stock({ ctx }) {
                   <td className={`num ${p.isLow ? 'bad' : ''}`}><b>{qty(p.stockMilli)}</b> {p.unit}</td>
                   <td className="num">{p.lowStockMilli ? qty(p.lowStockMilli) : ''}</td>
                   <td><div className="row-actions">
-                    <button type="button" className="link-btn" onClick={() => open('add', p.id)}>+ Add stock</button>
+                    <button type="button" className="link-btn" onClick={() => open('add', p.id)}>Add stock</button>
                     <a className="link-btn" href={`#product/${p.id}`}>History</a>
                   </div></td>
                 </tr>))}</tbody>
@@ -150,7 +150,7 @@ function AddStock({ products, productId, onDone, onHide }) {
         );
       })}
       <div className="actions">
-        <button type="button" className="btn" onClick={() => setLines([...lines, { productId: '', designId: '', qty: '', cost: '', serials: '' }])}>+ Another product</button>
+        <button type="button" className="btn" onClick={() => setLines([...lines, { productId: '', designId: '', qty: '', cost: '', serials: '' }])}>Another product</button>
         <button type="button" className="btn primary" onClick={save}>Save stock</button>
       </div>
       <p className="hint">Sales and cancelled bills change stock by themselves. Every change is kept in the product's history.</p>

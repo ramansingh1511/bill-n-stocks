@@ -13,7 +13,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.fill('Username', 'admin'); await page.fill('Password', GOOD_PW);
     await page.click('Sign in');
     await page.waitText('No shops yet');
-    await page.click('+ Add shop');
+    await page.click('Add shop');
     await page.fill('Shop name', 'Gwalior Appliances');
     await page.select('State', 'Madhya Pradesh');
     await page.fill("Owner's name", 'Ramesh');
@@ -22,7 +22,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.fill('Database URL', srv.shopDbUrl());
     await page.fill('Database token', 'local');
     await page.fill('GSTIN', '23AAACG1234A1Z' + (await import('../shared/validate.js')).gstinCheckChar('23AAACG1234A1Z'));
-    await page.click('Add shop');
+    await page.click('Save shop');
     await page.waitText('Working');
     assert.ok(page.text().includes('Gwalior Appliances'));
     await page.click('Sign out');
@@ -39,7 +39,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     // Products: add one with two designs.
     await page.go('#products');
     await page.waitText('No products yet');
-    await page.click('+ Add your first product');
+    await page.click('Add your first product');
     await page.fill('Product name', 'Atta Chakki Classic 200');
     await page.fill('HSN code', '8437');
     await page.fill('Sale price (₹)', '10338.98');
@@ -51,7 +51,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.waitText('is saved and shows in New bill');
 
     // Stock: straight from the saved product, with the product already picked.
-    await page.click('+ Add its stock now');
+    await page.click('Add its stock now');
     await page.waitText('Add stock received');
     assert.equal(page.value('Line 1 product'), page.doc.querySelector('select[aria-label="Line 1 product"] option:checked').value);
     await page.fill('Supplier (optional)', 'Maker Ltd');
@@ -64,7 +64,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     // A GST bill to a customer added from the bill screen.
     await page.go('#new?book=gst');
     await page.waitText('New bill');
-    await page.click('+ Add new customer');
+    await page.click('Add new customer');
     await page.fill('Name', 'Sharma Traders');
     await page.fill('GSTIN', '24AACCM9902E1Z' + (await import('../shared/validate.js')).gstinCheckChar('24AACCM9902E1Z'));
     await page.click('Save customer');
@@ -124,7 +124,7 @@ test('screens: form messages say what is wrong, update as the field is fixed, an
     await page.fill('Username', 'admin'); await page.fill('Password', GOOD_PW);
     await page.click('Sign in');
     await page.waitText('No shops yet');
-    await page.click('+ Add shop');
+    await page.click('Add shop');
     await page.waitText('Add a shop');
     // A hint with a valid example shows before anything is typed.
     assert.ok(page.text().includes('like 23ABCDE1234F1Z8'));
@@ -158,7 +158,7 @@ test('screens: form messages say what is wrong, update as the field is fixed, an
     await page.answer('Leave and discard');
     await page.waitFor(() => !page.text().includes('Add a shop'), 'panel hidden');
     // An empty panel hides with Escape and no question.
-    await page.click('+ Add shop');
+    await page.click('Add shop');
     await page.waitText('Add a shop');
     await page.key('Escape');
     await page.waitFor(() => !page.text().includes('Add a shop'), 'panel hidden by Escape');
@@ -259,7 +259,7 @@ test('screens: after saving, a box shows the bill and stock taken; cancelling as
     await page.waitText('Bill NG/26-27/0001 saved');
     await page.waitText('Stock updated: 2 Plain Item.');
     // Leaving a saved bill asks nothing.
-    await page.click('+ New bill');
+    await page.click('New bill');
     await page.waitFor(() => !page.dialogText(), 'no pop-up');
     await page.waitText('Customer without GSTIN');
     await page.go('#bills');
@@ -291,17 +291,30 @@ test('screens: transport and order details open from a clear row, show a summary
     await page.waitText('Dashboard');
     await page.go('#new?book=ng');
     await page.waitText('Only if you are sending goods by transport');
-    await page.click('Transport and order details (optional)Only if you are sending goods by transport, or the buyer gave an order number.+ Add');
+    await page.click('Transport and order details (optional)Only if you are sending goods by transport, or the buyer gave an order number.Add');
     await page.waitText('Payment and delivery');
     await page.fill('Vehicle number', 'MP07 AB 1234');
     await page.fill('Order date', '2026-12-20');
+    assert.ok(!page.text().includes('e-invoice IRN'), 'the extra fields start hidden');
+    await page.click('Show reference and e-invoice fields');
+    await page.fill('Reference number and date', 'REF-9');
+    await page.click('Hide reference and e-invoice fields');
+    assert.ok(!page.text().includes('e-invoice IRN'));
     await page.click('✓ Done');
-    await page.waitText('Vehicle: MP07 AB 1234 · Order date: 2026-12-20');
+    await page.waitText('Vehicle: MP07 AB 1234 · Order date: 2026-12-20 · Reference: REF-9');
+    // Opened again, the extra fields show by themselves because one is filled.
+    await page.click('Transport and order details (optional)Vehicle: MP07 AB 1234 · Order date: 2026-12-20 · Reference: REF-9Edit');
+    await page.waitText('Hide reference and e-invoice fields');
+    assert.equal(page.value('Reference number and date'), 'REF-9');
+    await page.click('✓ Done');
     await page.select('Line 1 product', 'Plain Item');
     await page.fill('Line 1 quantity', '1');
     await page.click('Save bill');
     await page.waitText('saved');
     assert.ok(page.text().includes('Vessel/Vehicle No.MP07 AB 1234'), 'printed with the standard label');
     assert.ok(page.text().includes('20-Dec-26'), 'date printed like the bill date');
+    await page.go('#dashboard');
+    await page.waitText('Recent bills');
+    await page.waitFor(() => page.text().includes('1 bill') && !page.text().includes('1 bills'), 'one bill is counted as "1 bill"');
   } finally { page?.close(); await srv.close(); }
 });

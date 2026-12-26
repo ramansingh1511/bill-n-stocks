@@ -17,7 +17,7 @@ export default function AdminShops({ arg }) {
   const [conflictRound, setConflictRound] = useState(0);
   return (
     <div className="page">
-      <div className="head"><h1>Shops</h1><a className="btn primary" href="#shops/new">+ Add shop</a></div>
+      <div className="head"><h1>Shops</h1><a className="btn primary" href="#shops/new">Add shop</a></div>
       <ErrorBox error={error} />
       {notice && <div className="ok" role="status">{notice} <button type="button" className="link-btn" onClick={() => setNotice('')}>Dismiss</button></div>}
       <div className="row">
@@ -32,7 +32,7 @@ export default function AdminShops({ arg }) {
                 <td><a className="link-btn" href={arg === s.code ? '#shops' : `#shops/${s.code}`} aria-expanded={arg === s.code}>{arg === s.code ? 'Hide' : 'Manage'}</a></td>
               </tr>))}</tbody>
           </table>
-          {data && !shops.length && <div className="empty"><p><b>No shops yet.</b></p><p className="muted">Add the first shop with its owner's login and its own database. Steps are in the hosting guide.</p><a className="btn primary" href="#shops/new">+ Add shop</a></div>}
+          {data && !shops.length && <div className="empty"><p><b>No shops yet.</b></p><p className="muted">Add the first shop with its owner's login and its own database. Steps are in the hosting guide.</p><a className="btn primary" href="#shops/new">Add shop</a></div>}
         </section>
         {arg === 'new' && <NewShop onDone={(s, owner) => { setNotice(`${s.name} is added as ${s.code}. Give the owner the username ${owner} and the temporary password; they choose their own at first sign-in.`); reload(); go(`shops/${s.code}`); }} onHide={hide} />}
         {open && <ManageShop key={`${open.code}-${conflictRound}`} shop={open} onChange={reload} onHide={hide} conflict={conflict}
@@ -88,7 +88,7 @@ function NewShop({ onDone, onHide }) {
       <Field label="Database URL" id="n-url" error={e.dbUrl}><input id="n-url" autoCapitalize="none" placeholder="libsql://shop-name-owner.turso.io" value={v.dbUrl} onChange={f.set('dbUrl')} /></Field>
       <Field label="Database token" id="n-tok" error={e.dbToken}><input id="n-tok" type="password" autoComplete="off" value={v.dbToken} onChange={f.set('dbToken')} /></Field>
       </div>
-      <div className="actions"><button className="btn primary" disabled={f.busy}>{f.busy ? 'Checking the database…' : 'Add shop'}</button></div>
+      <div className="actions"><button className="btn primary" disabled={f.busy}>{f.busy ? 'Checking the database…' : 'Save shop'}</button></div>
     </form>
   );
 }
