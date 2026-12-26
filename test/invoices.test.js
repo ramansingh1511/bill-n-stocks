@@ -70,7 +70,7 @@ test('a bill can\'t take stock below zero; nothing is saved then, not even its n
     const r = await bill(owner, { book: 'gst', customerId: c.id, lines: [{ designId: q.designs[0].id, qty: '1' }, { designId: p.designs[0].id, qty: '3' }] });
     assert.equal(r.status, 409);
     assert.equal(r.body.error.code, 'insufficient_stock');
-    assert.match(r.body.error.message, /Atta Chakki Classic 200 \(Blue\) has 2/);
+    assert.match(r.body.error.message, /Atta Chakki Classic 200 \(Blue\) has only 2 left);
     assert.equal((await owner.get(`/api/products/${q.id}`)).body.stockMilli, 10000, 'the other line was not taken either');
     const ok = await bill(owner, { book: 'gst', customerId: c.id, lines: [{ designId: p.designs[0].id, qty: '2' }] });
     assert.equal(ok.body.invoice.number, 'GST/26-27/0001', 'the failed bill used no number');

@@ -103,7 +103,7 @@ test('screens: an over-sell is stopped with the product named, and the bills lis
     await page.fill('Line 1 quantity', '3');
     await page.waitText('Only 1 in stock');
     await page.click('Save bill');
-    await page.waitText('Not enough stock');
+    await page.waitText('Atta Chakki Classic 200: line 1 asks for 3, but only 1 is in stock.');
     await page.fill('Line 1 quantity', '1');
     await page.click('Save bill');
     await page.waitText('NG/26-27/0001');

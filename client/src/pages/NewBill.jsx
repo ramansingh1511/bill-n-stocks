@@ -48,10 +48,52 @@ export default function NewBill({ ctx }) {
   useLeaveGuard(started, 'This bill is not saved yet. If you leave, its lines are lost and no stock is taken.');
 
   const update = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const [stockRound, setStockRound] = useState(0); // reloads the serial lists after a refused save
+
+  // What each line takes, so every other line shows only what is left and offers no piece twice.
+  const taken = useMemo(() => lines.map((l) => {
+    const p = byId.get(l.productId);
+    if (!p) return null;
+    const milli = p.trackSerials ? l.unitIds.length * 1000 : (parseQty(l.qty) || 0);
+    return { productId: p.id, designId: l.designId, milli, unitIds: p.trackSerials ? l.unitIds : [] };
+  }), [lines, byId]);
+  const elsewhere = (i) => {
+    const product = new Map(); const design = new Map(); const units = new Map(); const linesOf = new Map();
+    taken.forEach((t, j) => {
+      if (!t || j === i) return;
+      product.set(t.productId, (product.get(t.productId) || 0) + t.milli);
+      if (t.designId) design.set(t.designId, (design.get(t.designId) || 0) + t.milli);
+      for (const u of t.unitIds) units.set(u, j + 1);
+      linesOf.set(t.productId, [...(linesOf.get(t.productId) || []), j + 1]);
+    });
+    return { product, design, units, linesOf };
+  };
+
+  // Rows together may not take more than the stock (unless the owner allows negative stock).
+  function shortage() {
+    if (flags.allow_negative_stock) return null;
+    const need = new Map();
+    taken.forEach((t, j) => {
+      if (!t || !t.designId) return;
+      const n = need.get(t.designId) || { milli: 0, lines: [], productId: t.productId };
+      n.milli += t.milli; n.lines.push(j + 1); need.set(t.designId, n);
+    });
+    for (const [designId, n] of need) {
+      const p = byId.get(n.productId); const d = p?.designs.find((x) => x.id === designId);
+      if (d && n.milli > d.stockMilli) {
+        const name = `${p.name}${p.designs.length > 1 ? ` (${d.design || 'Default'})` : ''}`;
+        const where = n.lines.length > 1 ? `lines ${n.lines.join(' and ')} together ask for ${qty(n.milli)}` : `line ${n.lines[0]} asks for ${qty(n.milli)}`;
+        return `${name}: ${where}, but only ${qty(d.stockMilli)} is in stock. Lower the quantity, or add the stock you received first.`;
+      }
+    }
+    return null;
+  }
 
   async function save() {
     setError(null);
     if (book === 'gst' && !customer) { setError({ message: 'Pick or add the customer with GSTIN for this bill.' }); return; }
+    const short = shortage();
+    if (short) { setError({ message: short }); return; }
     const body = {
       book, clientKey: clientKey.current, placeOfSupply, meta, note,
       ...(customer ? { customerId: customer.id } : { buyer: { name: buyerName, stateCode: placeOfSupply } }),
@@ -67,7 +109,12 @@ export default function NewBill({ ctx }) {
       clientKey.current = newClientKey();
       clearLeaveGuard();
       go(`bill/${invoice.id}?saved=1`);
-    } catch (e) { setError(e); products.reload(); } finally { setBusy(false); }
+    } catch (e) {
+      // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
+      const sold = e.extra?.soldUnitIds || [];
+      if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
+      setError(e); products.reload(); setStockRound((r) => r + 1);
+    } finally { setBusy(false); }
   }
 
   if (book === 'gst' && !shop.gstin) {
@@ -99,6 +146,7 @@ export default function NewBill({ ctx }) {
           <tbody>
             {lines.map((l, i) => (
               <BillLine key={l.key} line={l} i={i} products={list} product={byId.get(l.productId)} update={update} flags={flags} taxMode={taxMode}
+                others={elsewhere(i)} stockRound={stockRound}
                 amount={preview.perLine[i]} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))} />
             ))}
           </tbody>
@@ -176,8 +224,20 @@ function QuickCustomer({ shopState, book, onSaved, onCancel }) {
   );
 }
 
-function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove }) {
-  const units = useLoad(() => (product?.trackSerials ? get(`/products/${product.id}/units`) : Promise.resolve({ units: [] })), [product?.id]);
+function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound }) {
+  const units = useLoad(() => (product?.trackSerials ? get(`/products/${product.id}/units`) : Promise.resolve({ units: [] })), [product?.id, stockRound]);
+  const inStockIds = units.data && product?.trackSerials ? units.data.units.map((u) => u.id) : null;
+  useEffect(() => { // a ticked piece that is no longer in stock comes off this line
+    if (inStockIds && line.unitIds.some((u) => !inStockIds.includes(u))) update(i, { unitIds: line.unitIds.filter((u) => inStockIds.includes(u)) });
+  }, [inStockIds?.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const negativeOk = Boolean(flags.allow_negative_stock);
+  const productLeft = (p) => p.stockMilli - (others.product.get(p.id) || 0);
+  const designLeft = (d) => d.stockMilli - (others.design.get(d.id) || 0);
+  const stockNote = (left, onBill, whole) => {
+    if (!onBill) return whole <= 0 ? 'out of stock' : `${qty(whole)} in stock`;
+    if (left <= 0) return 'none left, the rest is on this bill';
+    return `${qty(left)} left after this bill's other lines`;
+  };
   const designs = product?.designs || [];
   const design = designs.find((d) => d.id === line.designId);
   const pickProduct = (id) => {
@@ -191,24 +251,39 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
       <td className="c-product" data-label={`Product ${i + 1}`}>
         <select aria-label={`Line ${i + 1} product`} value={line.productId} onChange={(e) => pickProduct(e.target.value)}>
           <option value="">Pick a product…</option>
-          {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {qty(p.stockMilli)} in stock</option>)}
+          {products.map((p) => {
+            const left = productLeft(p);
+            return <option key={p.id} value={p.id} disabled={!negativeOk && left <= 0 && p.id !== line.productId}>{p.name} · {stockNote(left, others.product.has(p.id), p.stockMilli)}</option>;
+          })}
         </select>
         {designs.length > 1 && (
           <select aria-label={`Line ${i + 1} design`} value={line.designId} onChange={(e) => update(i, { designId: e.target.value, unitIds: [] })}>
             <option value="">Pick the design…</option>
-            {designs.map((d) => <option key={d.id} value={d.id}>{d.design || 'Default'} · {qty(d.stockMilli)} in stock</option>)}
+            {designs.map((d) => {
+              const left = designLeft(d);
+              return <option key={d.id} value={d.id} disabled={!negativeOk && left <= 0 && d.id !== line.designId}>{d.design || 'Default'} · {stockNote(left, others.design.has(d.id), d.stockMilli)}</option>;
+            })}
           </select>
         )}
         {product?.trackSerials && line.designId && (
           <fieldset className="serials"><legend>Serial numbers sold</legend>
-            {free.map((u) => (
-              <label key={u.id}><input type="checkbox" checked={line.unitIds.includes(u.id)}
-                onChange={(e) => update(i, { unitIds: e.target.checked ? [...line.unitIds, u.id] : line.unitIds.filter((x) => x !== u.id) })} /> {u.serial}</label>
-            ))}
+            {free.map((u) => {
+              const onLine = others.units.get(u.id);
+              return (
+                <label key={u.id} className={onLine ? 'muted' : ''}><input type="checkbox" checked={line.unitIds.includes(u.id)} disabled={Boolean(onLine)}
+                  onChange={(e) => update(i, { unitIds: e.target.checked ? [...line.unitIds, u.id] : line.unitIds.filter((x) => x !== u.id) })} /> {u.serial}{onLine ? ` (already on line ${onLine})` : ''}</label>
+              );
+            })}
             {!free.length && <span className="bad">None in stock.</span>}
+            {free.length > 0 && free.every((u) => others.units.has(u.id)) && <span className="bad small">Every piece of this design is already on this bill.</span>}
           </fieldset>
         )}
-        {design && !product.trackSerials && asked > design.stockMilli && <div className="bad small">Only {qty(design.stockMilli)} in stock. Saving will stop unless the owner allows negative stock.</div>}
+        {design && !product.trackSerials && asked > designLeft(design) && (
+          <div className="bad small">{others.design.has(design.id)
+            ? `Only ${qty(Math.max(0, designLeft(design)))} left after line ${(others.linesOf.get(product.id) || []).join(' and ')}.`
+            : `Only ${qty(design.stockMilli)} in stock.`} {negativeOk ? 'Stock will go below zero.' : 'Lower the quantity, or add the stock you received first.'}</div>
+        )}
+        {product && !product.trackSerials && others.linesOf.has(product.id) && <div className="small muted">Also on line {others.linesOf.get(product.id).join(' and ')} of this bill.</div>}
       </td>
       <td className="c-qty" data-label="Qty">{product?.trackSerials ? <span className="qty-fixed">{line.unitIds.length}</span>
         : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={line.qty} onChange={(e) => update(i, { qty: e.target.value })} />}</td>

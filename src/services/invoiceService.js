@@ -78,8 +78,14 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       if (lines.length > MAX_LINES) throw badRequest(`A bill can have at most ${MAX_LINES} lines.`);
       const variants = new Map((await catalog.variantsByIds(user.shopId, [...new Set(lines.map((l) => String(l.designId)))])).map((v) => [v.variantId, v]));
       const allUnitIds = lines.flatMap((l) => (Array.isArray(l.unitIds) ? l.unitIds.map(String) : []));
-      if (new Set(allUnitIds).size !== allUnitIds.length) throw badRequest('The same piece is picked twice.');
-      const units = new Map((await catalog.unitsByIds(user.shopId, allUnitIds)).map((u) => [u.id, u]));
+      const units = new Map((await catalog.unitsByIds(user.shopId, [...new Set(allUnitIds)])).map((u) => [u.id, u]));
+      const twice = allUnitIds.find((id, k) => allUnitIds.indexOf(id) !== k);
+      if (twice !== undefined) {
+        const onLines = lines.map((l, k) => (Array.isArray(l.unitIds) && l.unitIds.map(String).includes(twice) ? k + 1 : null)).filter(Boolean);
+        const u = units.get(twice);
+        const v = u && variants.get(u.variantId);
+        throw badRequest(`Serial ${u?.serial ?? 'number'}${v ? ` of ${v.name}` : ''} is ticked on ${onLines.length > 1 ? `lines ${onLines.join(' and ')}` : 'one line twice'}. One piece can be sold only once: untick it on one line and save again.`);
+      }
 
       const prepared = lines.map((l, i) => {
         const v = variants.get(String(l.designId));
@@ -92,7 +98,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           serials = ids.map((id) => {
             const u = units.get(id);
             if (!u || u.variantRowId !== v.variantRowId) throw badRequest(`${at}: a picked piece is not this product and design.`);
-            if (u.status !== 'in_stock') throw conflict('unit_not_available', `${at}: serial ${u.serial} is no longer in stock.`);
+            if (u.status !== 'in_stock') throw conflict('unit_not_available', `${at}: serial ${u.serial} of ${v.name} was sold or removed a moment ago, so it is taken off this bill. Pick another piece, or remove the line, and save again.`, { soldUnitIds: [u.id] });
             return { rowId: u.rowId, id: u.id, serial: u.serial, design: u.design };
           });
           qtyMilli = serials.length * 1000;
@@ -144,9 +150,13 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           for (const l of prepared) need.set(l.variantRowId, (need.get(l.variantRowId) || 0) + l.qtyMilli);
           const short = [...need].filter(([id, q]) => (now2.get(id)?.variantStockMilli ?? 0) < q)
             .map(([id]) => { const v = now2.get(id); return { designId: v.variantId, name: v.name, design: v.design, stockMilli: v.variantStockMilli }; });
-          throw conflict('insufficient_stock', `Not enough stock: ${short.map((s) => `${s.name}${s.design ? ` (${s.design})` : ''} has ${s.stockMilli / 1000}`).join(', ') || 'a product sold out a moment ago'}.`, { short });
+          throw conflict('insufficient_stock', `Not enough stock: ${short.map((s) => `${s.name}${s.design ? ` (${s.design})` : ''} has only ${s.stockMilli / 1000} left`).join(', ') || 'a product sold out a moment ago'}. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.`, { short });
         }
-        if (/unit_not_available/.test(m)) throw conflict('unit_not_available', 'One of the picked serial numbers was sold a moment ago on another device. Pick again.');
+        if (/unit_not_available/.test(m)) {
+          const gone = (await catalog.unitsByIds(user.shopId, [...new Set(allUnitIds)])).filter((u) => u.status !== 'in_stock');
+          const named = gone.map((u) => { const v = variants.get(u.variantId); return `serial ${u.serial}${v ? ` of ${v.name}` : ''}`; });
+          throw conflict('unit_not_available', `${named.length ? named.join(', ') : 'A picked serial number'} was sold a moment ago on another device, so it is taken off this bill. Pick another piece, or remove that line, and save again.`, { soldUnitIds: gone.map((u) => u.id) });
+        }
         if (/UNIQUE/.test(m) && /client_key/.test(m)) {
           const first = await invoices.findByClientKey(user.shopId, clientKey);
           if (first) return { invoice: publicInvoice(await invoices.get(user.shopId, first.id)), replayed: true };
