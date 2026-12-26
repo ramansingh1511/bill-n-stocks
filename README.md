@@ -1,16 +1,12 @@
 # Bill n Stocks
 
-A multi-shop GST billing and inventory web app for Indian retailers and distributors. Each shop gets GST tax
-invoices and non-GST bills of supply, products with designs and serial numbers, live stock, customers in two books,
-and GST-ready CSV exports. Several counter devices can bill at once without ever repeating a bill number or selling
-the same unit twice.
+A multi-shop GST billing and inventory web app for Indian retailers and distributors. Each shop gets GST tax invoices, and bills of supply for exempt goods or composition dealers, along with products with designs and serial numbers, live stock, customer records, and CSV exports for the accountant. Several counter devices can bill at once without ever repeating a bill number or selling the same unit twice.
 
 **Stack:** Node 22, Express 5, React 19 with Vite, Turso (libSQL/SQLite), node:test. Hosted on Render.
 
 ## Features
 
-- **Two books per shop:** GST tax invoices (CGST + SGST within the state, IGST across states, chosen from the place of
-  supply) and non-GST bills, each numbered in its own series per financial year (`GST/26-27/0001`, `NG/26-27/0001`).
+- **Two document types:** GST tax invoices (CGST + SGST within the state, IGST across states, chosen from the place of supply) and bills of supply, each numbered in its own series per financial year (`GST/26-27/0001`, `NG/26-27/0001`).
 - **Inventory tied to billing:** every bill takes stock off the exact design sold; serial-numbered items are picked
   one by one; purchases, adjustments and cancellations all land in the product's stock history.
 - **Printable invoice** in the standard Indian layout: HSN summary, tax and total in words, round-off, bank details,
@@ -18,6 +14,8 @@ the same unit twice.
 - **Multi-shop admin portal:** a platform admin adds shops under a unique shop code; owners run their own products,
   stock, staff and feature switches.
 - **Exports** for the accountant: B2B, B2C and HSN summaries as CSV.
+
+**Tax note:** A bill of supply is meant only for exempt goods or composition dealers. GST-registered shops must charge GST on taxable goods, including sales to buyers without a GSTIN. This app does not generate e-invoices (IRN). Shops should confirm their setup with a tax professional.
 
 ## Architecture
 
