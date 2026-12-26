@@ -48,7 +48,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const { catalog, customers, invoices } = await shopRepos(user.shopId);
       const book = body.book;
       if (!['gst', 'ng'].includes(book)) throw badRequest('Pick GST or non-GST.');
-      if (book === 'ng' && !flags.non_gst_billing) throw forbidden('Non-GST bills are switched off for this shop.');
+      if (book === 'ng' && !flags.non_gst_billing) throw forbidden('Bills to customers without GSTIN are switched off for this shop. The owner can switch them on in Settings.');
       if (book === 'gst' && !shop.gstin) throw badRequest('Add the shop\'s GSTIN (ask the administrator) before making GST bills.');
       const clientKey = String(body.clientKey || '');
       if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientKey)) throw badRequest('Reload the page and try again (bill key missing).');

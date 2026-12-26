@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { countMove, useStackedTables } from './ui.jsx';
 import { DialogProvider, clearLeaveGuard, guardActive, okToLeave, useConfirm } from './dialog.jsx';
 import { get, post, setSignedOutHandler } from './api.js';
@@ -89,6 +89,9 @@ function Shell() {
   const ctx = { me, reloadMe: loadMe, isOwner };
 
   let body;
+  // A shop page starts fresh whenever its address changes, even when only the part after ? does (like #new?book=ng),
+  // so links and the side menu always open what they name. Unsaved work is asked about before the address changes.
+  const pageKey = window.location.hash || '#';
   if (page === 'password') body = <ChangePassword user={me.user} onDone={(m) => { setFlash(m || ''); go(''); }} />;
   else if (isAdmin) body = <AdminShops arg={page === 'shops' ? arg : undefined} />;
   else if (page === 'new') body = <NewBill ctx={ctx} />;
@@ -100,6 +103,7 @@ function Shell() {
   else if (page === 'products' && isOwner) body = <Products ctx={ctx} />;
   else if (page === 'settings' && isOwner) body = <Settings ctx={ctx} />;
   else body = <Dashboard ctx={ctx} />;
+  if (!isAdmin) body = <Fragment key={pageKey}>{body}</Fragment>;
 
   const nav = isAdmin ? [['shops', 'Shops']] : [...SHOP_NAV, ...(isOwner ? OWNER_NAV : [])];
   const current = page || (isAdmin ? 'shops' : 'dashboard');

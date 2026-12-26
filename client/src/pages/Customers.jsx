@@ -7,7 +7,8 @@ import { clearLeaveGuard, okToLeave, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES } from '../../../shared/gst.js';
 
 export default function Customers({ ctx }) {
-  const [book, setBook] = useState('gst');
+  const hasGstin = Boolean(ctx.me.shop?.gstin);
+  const [book, setBook] = useState(hasGstin ? 'gst' : 'ng');
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState(null);
   const [round, setRound] = useState(0); // a new, empty form after each save
@@ -18,12 +19,12 @@ export default function Customers({ ctx }) {
   return (
     <div className="page">
       <div className="head">
-        <div><h1>Customers</h1><div className="muted">Kept in two lists: customers with a GSTIN and customers without GSTIN.</div></div>
+        <div><h1>Customers</h1><div className="muted">{hasGstin ? 'Kept in two lists: customers with a GSTIN and customers without GSTIN.' : 'The shop has no GSTIN, so every bill is to a customer without GSTIN.'}</div></div>
         <div className="actions"><button type="button" className="btn primary" onClick={() => pick('new')}>Add {book === 'gst' ? 'customer with GSTIN' : 'customer without GSTIN'}</button></div>
       </div>
       {notice && <div className="ok" role="status">{notice}</div>}
-      <Segmented label="Book" value={book} onChange={async (b) => { if (await okToLeave()) { setBook(b); setEditing(null); setNotice(''); setConflict(null); } }}
-        options={[['gst', `With GSTIN · ${data?.counts?.gst ?? 0}`, 'gst-text'], ['ng', `Without GSTIN · ${data?.counts?.ng ?? 0}`, 'ng-text']]} />
+      {(hasGstin || (data?.counts?.gst ?? 0) > 0) && <Segmented label="Book" value={book} onChange={async (b) => { if (await okToLeave()) { setBook(b); setEditing(null); setNotice(''); setConflict(null); } }}
+        options={[['gst', `With GSTIN · ${data?.counts?.gst ?? 0}`, 'gst-text'], ['ng', `Without GSTIN · ${data?.counts?.ng ?? 0}`, 'ng-text']]} />}
       <div className="row">
         <section className="grow2">
           <div className="card"><Field label="Search" id="cq"><input id="cq" placeholder={book === 'gst' ? 'Name or GSTIN' : 'Name'} value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>

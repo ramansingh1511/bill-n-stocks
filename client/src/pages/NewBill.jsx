@@ -11,7 +11,10 @@ const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: 
 
 export default function NewBill({ ctx }) {
   const { shop, flags } = ctx.me;
-  const [book, setBook] = useState((hashQuery().get('book') === 'ng' || !shop.gstin) && flags.non_gst_billing ? 'ng' : 'gst');
+  // A shop without a GSTIN can't charge GST, so all its bills are to customers without GSTIN.
+  const canGst = Boolean(shop.gstin);
+  const canNg = Boolean(flags.non_gst_billing);
+  const [book, setBook] = useState(!canGst || (hashQuery().get('book') === 'ng' && canNg) ? 'ng' : 'gst');
   const products = useLoad(() => get('/products'), [], { pollMs: 20000 });
   const [customer, setCustomer] = useState(null);
   const [buyerName, setBuyerName] = useState('Cash customer');
@@ -117,15 +120,29 @@ export default function NewBill({ ctx }) {
     } finally { setBusy(false); }
   }
 
-  if (book === 'gst' && !shop.gstin) {
-    return <div className="page"><h1>New bill</h1><div className="error">This shop has no GSTIN, so it can't charge GST. Use "Customer without GSTIN" for every bill, or ask the administrator to add the shop's GSTIN.</div>{flags.non_gst_billing && <a className="btn primary" href="#new?book=ng">New bill: customer without GSTIN</a>}</div>;
+  if (!canGst && !canNg) {
+    return (
+      <div className="page">
+        <h1>New bill</h1>
+        <div className="card">
+          <p><b>No bill can be made in this shop yet.</b></p>
+          <p className="muted">The shop has no GSTIN, so it can't charge GST, and bills to customers without GSTIN are switched off.
+            {ctx.isOwner ? ' Switch on "Bills to customers without GSTIN" in Settings, or ask the administrator to add the shop\'s GSTIN.'
+              : ' Ask the shop owner to switch on "Bills to customers without GSTIN" in Settings.'}</p>
+          {ctx.isOwner && <div className="actions"><a className="btn primary" href="#settings">Open Settings</a></div>}
+        </div>
+      </div>
+    );
   }
   return (
     <div className="page">
       <div className="head">
         <h1>New bill</h1>
-        <Segmented label="Bill type" value={book} onChange={setBook}
-          options={[['gst', 'Customer with GSTIN', 'gst-text'], ...(flags.non_gst_billing ? [['ng', 'Customer without GSTIN', 'ng-text']] : [])]} />
+        {canGst && canNg && (
+          <Segmented label="Bill type" value={book} onChange={setBook}
+            options={[['gst', 'Customer with GSTIN', 'gst-text'], ['ng', 'Customer without GSTIN', 'ng-text']]} />
+        )}
+        {!canGst && <span className="muted">No GST: the shop has no GSTIN</span>}
       </div>
       <ErrorBox error={error} />
       <div className="card grid3">

@@ -6,20 +6,21 @@ export default function Dashboard({ ctx }) {
   const t = data?.totals || {};
   const gst = t.gst || { invoices: 0, totalPaise: 0, taxPaise: 0 };
   const ng = t.ng || { invoices: 0, totalPaise: 0, taxPaise: 0 };
+  const hasGstin = Boolean(ctx.me.shop?.gstin);
   return (
     <div className="page">
       <div className="head">
         <div><h1>Today</h1><div className="muted">{data ? new Date(`${data.today}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) : ''}</div></div>
         <div className="actions">
-          <a className="btn gst" href="#new?book=gst">New bill: with GSTIN</a>
-          {ctx.me.flags?.non_gst_billing && <a className="btn ng-outline" href="#new?book=ng">New bill: without GSTIN</a>}
+          {hasGstin && <a className="btn gst" href="#new?book=gst">New bill: with GSTIN</a>}
+          {ctx.me.flags?.non_gst_billing && <a className={`btn ${hasGstin ? 'ng-outline' : 'ng'}`} href="#new?book=ng">New bill: without GSTIN</a>}
         </div>
       </div>
       <ErrorBox error={error} />
       <div className="stats">
-        <div className="stat"><div className="label">Sales, customers with GSTIN</div><div className="value">{money(gst.totalPaise)}</div><div className="sub gst-text">{plural(gst.invoices, 'bill')}</div></div>
+        {(hasGstin || gst.invoices > 0) && <div className="stat"><div className="label">Sales, customers with GSTIN</div><div className="value">{money(gst.totalPaise)}</div><div className="sub gst-text">{plural(gst.invoices, 'bill')}</div></div>}
         <div className="stat"><div className="label">Sales, customers without GSTIN</div><div className="value">{money(ng.totalPaise)}</div><div className="sub ng-text">{plural(ng.invoices, 'bill')}</div></div>
-        <div className="stat"><div className="label">GST collected</div><div className="value">{money(gst.taxPaise + ng.taxPaise)}</div><div className="sub muted">on today's bills</div></div>
+        {(hasGstin || gst.taxPaise + ng.taxPaise > 0) && <div className="stat"><div className="label">GST collected</div><div className="value">{money(gst.taxPaise + ng.taxPaise)}</div><div className="sub muted">on today's bills</div></div>}
         <div className="stat"><div className="label">Running low</div><div className={`value ${data?.lowStock?.length ? 'bad' : ''}`}>{plural(data?.lowStock?.length ?? 0, 'product')}</div><a className="link-btn sub" href="#stock">See stock</a></div>
       </div>
       <div className="row">
