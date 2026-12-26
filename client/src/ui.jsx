@@ -137,3 +137,16 @@ export function PanelHead({ title, onHide, children }) {
     </div>
   );
 }
+
+// In-app page moves, so Back can step back inside the app and never off it.
+let moves = 0;
+export const countMove = () => { moves += 1; };
+
+/** Back to the page the person came from (or `fallback` when the page was opened directly). Unsaved work is asked about by the page guard. */
+export function BackButton({ fallback = '', label = 'Back' }) {
+  return (
+    <button type="button" className="btn small back no-print" onClick={() => { if (moves > 0) window.history.back(); else window.location.hash = fallback; }}>
+      ← {label}
+    </button>
+  );
+}

@@ -48,7 +48,8 @@ td { padding: 9px 8px; border-bottom: 1px solid #f0f2f5; vertical-align: top; }
 .hint { font-size: 12.5px; color: var(--muted); margin: 0; }
 .field-error { font-size: 12.5px; color: var(--bad); }
 .error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 10px 12px; border-radius: 8px; }
-.ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; padding: 10px 12px; border-radius: 8px; }
+.ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; padding: 10px 12px; border-radius: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.flash { margin-bottom: 12px; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 10px 16px; border-radius: 8px; border: 1px solid #cbd2d9;
   background: #fff; color: var(--ink); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
@@ -59,7 +60,15 @@ td { padding: 9px 8px; border-bottom: 1px solid #f0f2f5; vertical-align: top; }
 .btn.soft { background: #eff6ff; border-color: #eff6ff; color: var(--blue); align-self: flex-start; }
 .btn.danger { color: var(--bad); border-color: #f5b7b1; }
 .btn:disabled { opacity: .6; cursor: default; }
-.link-btn { background: none; border: 0; color: var(--blue); font: inherit; padding: 6px 0; cursor: pointer; text-align: left; }
+.link-btn { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd2d9; background: #fff;
+  color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.link-btn:hover, .btn:hover { border-color: var(--blue); }
+.link-btn.danger { color: var(--bad); border-color: #f5b7b1; }
+.side .link-btn { border: 0; background: none; font-weight: 400; min-height: 0; }
+.btn.small { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.head .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.back { align-self: flex-start; }
 .icon-btn { background: none; border: 0; font-size: 22px; color: var(--muted); cursor: pointer; min-width: 36px; min-height: 40px; }
 
 .segmented { display: inline-flex; background: var(--line); border-radius: 10px; padding: 4px; gap: 4px; align-self: flex-start; }
@@ -77,7 +86,7 @@ td { padding: 9px 8px; border-bottom: 1px solid #f0f2f5; vertical-align: top; }
 .stat { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .stat .label { font-size: 13px; color: var(--muted); } .stat .value { font-size: 24px; font-weight: 700; margin-top: 4px; } .stat .sub { font-size: 13px; margin-top: 2px; }
 .small-stats { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); } .small-stats .value { font-size: 20px; }
-.line-item { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f0f2f5; }
+.line-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #f0f2f5; }
 
 .lines td { padding: 6px; } .lines select { margin-bottom: 6px; } .pad { padding-top: 16px !important; }
 .qty-fixed { display: inline-block; padding: 10px; font-weight: 700; }
@@ -95,7 +104,10 @@ td { padding: 9px 8px; border-bottom: 1px solid #f0f2f5; vertical-align: top; }
 .pick-list li.muted { padding: 10px; }
 .picked { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 42px; }
 .quick { display: flex; flex-direction: column; gap: 6px; border: 1px dashed #cbd2d9; border-radius: 8px; padding: 10px; }
-.stock-line { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid #f0f2f5; }
+.stock-line { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
+.stock-line-head { display: flex; justify-content: space-between; align-items: center; }
+.panel { display: flex; flex-direction: column; gap: 14px; }
+input[readonly] { background: var(--soft); color: var(--muted); }
 .flag { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f0f2f5; }
 .switch { flex: none; width: 52px; height: 30px; border-radius: 99px; border: 0; padding: 3px; background: #9aa5b1; display: flex; cursor: pointer; }
 .switch span { width: 24px; height: 24px; border-radius: 99px; background: #fff; display: block; }

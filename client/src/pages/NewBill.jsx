@@ -103,7 +103,7 @@ export default function NewBill({ ctx }) {
           </tbody>
         </table>
         <button type="button" className="btn soft" onClick={() => setLines((ls) => [...ls, emptyLine()])}>+ Add product line</button>
-        {products.data && !list.length && <p className="muted">No products yet. {ctx.isOwner ? <a href="#products">Add products</a> : 'Ask the owner to add products'} first.</p>}
+        {products.data && !list.length && <div className="empty"><p className="muted">No products yet, so there is nothing to bill. {ctx.isOwner ? 'Add a product and its stock first.' : 'Ask the owner to add products first.'}</p>{ctx.isOwner && <a className="btn primary" href="#products?do=add">+ Add product</a>}</div>}
       </section>
 
       <div className="row">

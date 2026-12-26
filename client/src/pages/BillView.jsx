@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { get, post } from '../api.js';
 import { hashQuery } from '../App.jsx';
-import { ErrorBox, StatusTag, useLoad } from '../ui.jsx';
+import { BackButton, ErrorBox, StatusTag, useLoad } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
 import StandardLayout from '../bill/StandardLayout.jsx';
 
@@ -31,7 +31,7 @@ export default function BillView({ ctx, id }) {
   return (
     <div className="page bill-page">
       <div className="head no-print">
-        <div><a href="#bills">Back to bills</a><h1>{inv.number} <StatusTag status={inv.status} /></h1></div>
+        <div><BackButton fallback="bills" /><h1>{inv.number} <StatusTag status={inv.status} /></h1></div>
         <div className="actions">
           <button type="button" className="btn primary" onClick={() => window.print()}>Print or save as PDF</button>
           <a className="btn" href={`#new?book=${inv.book}`}>New bill</a>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { countMove } from './ui.jsx';
 import { DialogProvider, clearLeaveGuard, guardActive, okToLeave, useConfirm } from './dialog.jsx';
 import { get, post, setSignedOutHandler } from './api.js';
 import Login, { ChangePassword } from './pages/Login.jsx';
@@ -30,7 +31,7 @@ function useRoute() {
         if (!(await okToLeave())) return;
         restoring = true; window.location.hash = target;
       }
-      shown = target; setRoute(read()); window.scrollTo(0, 0);
+      shown = target; countMove(); setRoute(read()); window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
@@ -55,6 +56,8 @@ function Shell() {
   const [me, setMe] = useState(undefined); // undefined: loading; null: signed out
   const route = useRoute();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [flash, setFlash] = useState('');
+  useEffect(() => { if (!flash) return undefined; const t = setTimeout(() => setFlash(''), 8000); return () => clearTimeout(t); }, [flash]);
 
   async function loadMe() {
     try { setMe(await get('/me')); } catch { setMe(null); }
@@ -84,7 +87,7 @@ function Shell() {
   const ctx = { me, reloadMe: loadMe, isOwner };
 
   let body;
-  if (page === 'password') body = <ChangePassword user={me.user} onDone={() => go('')} />;
+  if (page === 'password') body = <ChangePassword user={me.user} onDone={(m) => { setFlash(m || ''); go(''); }} />;
   else if (isAdmin) body = <AdminShops arg={page === 'shops' ? arg : undefined} />;
   else if (page === 'new') body = <NewBill ctx={ctx} />;
   else if (page === 'bill' && arg) body = <BillView ctx={ctx} id={arg} />;
@@ -115,7 +118,10 @@ function Shell() {
         <a href="#password">Change password</a>
         <button type="button" className="link-btn" onClick={signOut}>Sign out</button>
       </nav>
-      <main className="main">{body}</main>
+      <main className="main">
+        {flash && <div className="ok flash" role="status">{flash} <button type="button" className="link-btn" onClick={() => setFlash('')}>Dismiss</button></div>}
+        {body}
+      </main>
     </div>
   );
 }

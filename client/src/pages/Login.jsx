@@ -1,5 +1,5 @@
 import { post } from '../api.js';
-import { ErrorBox, Field, useForm } from '../ui.jsx';
+import { ErrorBox, Field, useForm , BackButton } from '../ui.jsx';
 import { checkPassword } from '../../../shared/validate.js';
 
 export default function Login({ onDone }) {
@@ -27,28 +27,29 @@ export default function Login({ onDone }) {
 }
 
 export function ChangePassword({ user, forced, onDone }) {
-  const f = useForm({ currentPassword: '', newPassword: '', repeat: '' });
-  const local = f.values.newPassword ? checkPassword(f.values.newPassword, { username: user.username, name: user.name }) : null;
+  const f = useForm({ currentPassword: '', newPassword: '', repeat: '' }, { newPassword: (v) => checkPassword(v, { username: user.username, name: user.name }) });
   const submit = (e) => {
     e.preventDefault();
     if (f.values.newPassword !== f.values.repeat) { f.setError({ message: 'The two new passwords are not the same.' }); return; }
-    f.submit(async ({ currentPassword, newPassword }) => { await post('/me/password', { currentPassword, newPassword }); onDone(); });
+    f.submit(async ({ currentPassword, newPassword }) => { await post('/me/password', { currentPassword, newPassword }); onDone(forced ? undefined : 'Password changed.'); });
   };
   return (
     <div className={forced ? 'login-form center-page' : 'page narrow'}>
+      {!forced && <BackButton fallback="" />}
       <form className="card" onSubmit={submit} noValidate>
-        <h2>{forced ? 'Choose your own password' : 'Change password'}</h2>
+        <h2>{forced ? 'Choose your own password' : 'Change your password'}</h2>
         {forced && <p className="muted">Your account was set up with a temporary password. Pick one only you know.</p>}
         <ErrorBox error={f.error} />
         <Field label={forced ? 'Temporary password' : 'Current password'} id="cur" error={f.errors.currentPassword}>
           <input id="cur" type="password" autoComplete="current-password" value={f.values.currentPassword} onChange={f.set('currentPassword')} />
         </Field>
-        <Field label="New password" id="new" error={f.errors.newPassword || local} hint="At least 8 characters. A few random words work well.">
-          <input id="new" type="password" autoComplete="new-password" value={f.values.newPassword} onChange={f.set('newPassword')} />
+        <Field label="New password" id="new" error={f.errors.newPassword} hint="At least 8 characters. A few random words work well.">
+          <input id="new" type="password" autoComplete="new-password" value={f.values.newPassword} onChange={f.set('newPassword')} onBlur={f.blur('newPassword')} />
         </Field>
         <Field label="New password again" id="rep"><input id="rep" type="password" autoComplete="new-password" value={f.values.repeat} onChange={f.set('repeat')} /></Field>
         <button className="btn primary" disabled={f.busy}>Save password</button>
         {!forced && <p className="hint">Your other devices will be signed out.</p>}
+        {forced && <p className="hint">Not you? Close this page; nothing is changed until you save.</p>}
       </form>
     </div>
   );

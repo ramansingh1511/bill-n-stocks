@@ -20,19 +20,20 @@ export default function Dashboard({ ctx }) {
         <div className="stat"><div className="label">GST sales</div><div className="value">{money(gst.totalPaise)}</div><div className="sub gst-text">{gst.invoices} bills</div></div>
         <div className="stat"><div className="label">Non-GST sales</div><div className="value">{money(ng.totalPaise)}</div><div className="sub ng-text">{ng.invoices} bills</div></div>
         <div className="stat"><div className="label">GST collected</div><div className="value">{money(gst.taxPaise + ng.taxPaise)}</div><div className="sub muted">on today's bills</div></div>
-        <div className="stat"><div className="label">Running low</div><div className={`value ${data?.lowStock?.length ? 'bad' : ''}`}>{data?.lowStock?.length ?? 0} products</div><a className="sub" href="#stock">See stock</a></div>
+        <div className="stat"><div className="label">Running low</div><div className={`value ${data?.lowStock?.length ? 'bad' : ''}`}>{data?.lowStock?.length ?? 0} products</div><a className="link-btn sub" href="#stock">See stock</a></div>
       </div>
       <div className="row">
         <section className="card grow2 scroll-x">
-          <div className="card-head"><h2>Recent bills</h2><a href="#bills">View all</a></div>
-          {data && !data.recent.length && <p className="muted">No bills yet. Make the first one with + GST bill.</p>}
+          <div className="card-head"><h2>Recent bills</h2><a className="link-btn" href="#bills">View all bills</a></div>
+          {data && !data.recent.length && <div className="empty"><p className="muted">No bills yet today.</p><a className="btn primary" href="#new">+ New bill</a></div>}
           {!!data?.recent.length && (
             <table>
-              <thead><tr><th>Bill no.</th><th>Book</th><th>Customer</th><th className="num">Amount</th><th>Billed by</th></tr></thead>
+              <thead><tr><th>Bill no.</th><th>Book</th><th>Customer</th><th className="num">Amount</th><th>Billed by</th><th /></tr></thead>
               <tbody>{data.recent.map((i) => (
                 <tr key={i.id} className={i.status === 'cancelled' ? 'struck' : ''}>
                   <td><a href={`#bill/${i.id}`}>{i.number}</a></td><td><BookTag book={i.book} /></td><td>{i.buyer.name}</td>
                   <td className="num">{money(i.totalPaise)}</td><td>{i.createdByName}</td>
+                  <td><a className="link-btn" href={`#bill/${i.id}`}>Open</a></td>
                 </tr>))}</tbody>
             </table>)}
         </section>
@@ -41,9 +42,9 @@ export default function Dashboard({ ctx }) {
             <h2>Running low</h2>
             {data && !data.lowStock.length && <p className="muted">Nothing is below its low-stock level.</p>}
             {data?.lowStock.map((p) => (
-              <div key={p.id} className="line-item"><a href={`#product/${p.id}`}>{p.name}</a><span className={p.stockMilli <= 0 ? 'bad' : 'warn'}>{qty(p.stockMilli)} {p.unit} left</span></div>
+              <div key={p.id} className="line-item"><span><b>{p.name}</b> <span className={p.stockMilli <= 0 ? 'bad' : 'warn'}>{qty(p.stockMilli)} {p.unit} left</span></span><a className="link-btn" href={`#stock?do=add&product=${p.id}`}>+ Add stock</a></div>
             ))}
-            <a className="btn soft" href="#stock">Add stock</a>
+            <a className="btn" href="#stock">Go to Stock</a>
             <p className="hint">Refreshes every few seconds on every signed-in device.</p>
           </section>
         )}

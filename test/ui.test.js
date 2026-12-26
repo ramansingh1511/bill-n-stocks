@@ -38,25 +38,27 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
 
     // Products: add one with two designs.
     await page.go('#products');
-    await page.waitText('Add product');
+    await page.waitText('No products yet');
+    await page.click('+ Add your first product');
     await page.fill('Product name', 'Atta Chakki Classic 200');
     await page.fill('HSN code', '8437');
     await page.fill('Sale price (₹)', '10338.98');
-    await page.fill('Low-stock level', '2');
+    await page.fill('Warn me below (optional)', '2');
     await page.fill('Designs or colours (optional)', 'Blue Star\nGold Leaf');
     await page.click('Save product');
     await page.waitFor(() => page.doc.querySelector('table tbody tr'), 'product row');
     assert.ok(page.text().includes('Blue Star, Gold Leaf'));
+    await page.waitText('is saved and shows in New bill');
 
-    // Stock: one delivery.
-    await page.go('#stock');
-    await page.waitText('Add stock');
-    await page.fill('Supplier', 'Maker Ltd');
-    await page.select('Line 1 product', 'Atta Chakki Classic 200');
+    // Stock: straight from the saved product, with the product already picked.
+    await page.click('+ Add its stock now');
+    await page.waitText('Add stock received');
+    assert.equal(page.value('Line 1 product'), page.doc.querySelector('select[aria-label="Line 1 product"] option:checked').value);
+    await page.fill('Supplier (optional)', 'Maker Ltd');
     await page.select('Line 1 design', 'Blue Star');
     await page.fill('Line 1 quantity', '5');
     await page.click('Save stock');
-    await page.waitText('Stock added.');
+    await page.waitText('Stock saved.');
     await page.waitFor(() => page.text().includes('Blue Star 5'), 'stock shown');
 
     // A GST bill to a customer added from the bill screen.
@@ -186,5 +188,49 @@ test('screens: closing a shop asks first, and Manage toggles the panel', async (
     await page.waitText('Reopen shop');
     await page.click('Hide');
     await page.waitFor(() => !page.text().includes('Reopen shop'), 'Manage link hides the panel');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('screens: serial-numbered stock counts its pieces, a half-made bill asks before leaving, and Back returns', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    const { owner } = await openShop(srv);
+    const p = await addProduct(owner, { name: 'Serial Mill', trackSerials: true, stock: 0, designs: [] });
+    await addProduct(owner, { name: 'Plain Item', designs: [], stock: 4 });
+    page = await openPage(srv.base);
+    await page.waitText('Sign in');
+    await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW);
+    await page.click('Sign in');
+    await page.waitText('Dashboard');
+
+    await page.go(`#stock?do=add&product=${p.id}`);
+    await page.waitText('Add stock received');
+    await page.waitText('each piece needs its own serial number');
+    await page.fill('Line 1 serial numbers', 'SN1\nSN2\nSN3');
+    await page.waitFor(() => page.value('Quantity') === '3 pieces, from 3 serial numbers', 'quantity counted from serials');
+
+    // Leaving with unsaved stock asks; staying keeps it.
+    await page.go('#dashboard');
+    await page.waitFor(() => page.dialogText().includes('Leave without saving?'), 'leave pop-up');
+    await page.answer('Stay on this page');
+    assert.equal(page.value('Line 1 serial numbers'), 'SN1\nSN2\nSN3');
+    await page.click('Save stock');
+    await page.waitText('Stock saved.');
+
+    // A half-made bill asks before leaving.
+    await page.go('#new?book=ng');
+    await page.waitText('New bill');
+    await page.select('Line 1 product', 'Plain Item');
+    await page.go('#stock');
+    await page.waitFor(() => page.dialogText().includes('This bill is not saved yet'), 'bill leave pop-up');
+    await page.answer('Leave and discard');
+    await page.waitText('one stock for GST and non-GST bills');
+
+    // Back from a product's history goes back to Stock.
+    await page.click('History');
+    await page.waitText('Stock after');
+    await page.click('← Back');
+    await page.waitText('one stock for GST and non-GST bills');
   } finally { page?.close(); await srv.close(); }
 });

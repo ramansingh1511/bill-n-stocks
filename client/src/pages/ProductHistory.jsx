@@ -1,18 +1,24 @@
 import { get } from '../api.js';
-import { ErrorBox, money, qty, useLoad, when } from '../ui.jsx';
+import { BackButton, ErrorBox, money, qty, useLoad, when } from '../ui.jsx';
 
 const KIND = { purchase: 'Stock added', sale: 'Sold', sale_cancelled: 'Bill cancelled', correction: 'Correction', damaged: 'Damaged' };
 
-export default function ProductHistory({ id }) {
+export default function ProductHistory({ ctx, id }) {
   const { data, error } = useLoad(() => get(`/products/${id}/history`), [id], { pollMs: 20000 });
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!data) return <div className="page muted">Loading…</div>;
   const p = data.product;
   return (
     <div className="page">
-      <a href="#stock">Back to stock</a>
+      <BackButton fallback="stock" />
       <div className="head">
         <div><h1>{p.name}</h1><div className="muted">{[p.sku && `SKU ${p.sku}`, p.hsn && `HSN ${p.hsn}`, `GST ${p.gstRateBp / 100}%`, `${money(p.pricePaise)} per ${p.unit}`].filter(Boolean).join(' · ')}</div></div>
+        <div className="actions">
+          <a className="btn primary" href={`#stock?do=add&product=${p.id}`}>+ Add stock</a>
+          {ctx?.isOwner && <a className="btn" href={`#stock?do=fix&product=${p.id}`}>Correct stock</a>}
+        </div>
+      </div>
+      <div className="head">
         <div className="stats small-stats">
           <div className="stat"><div className="label">In stock</div><div className={`value ${p.isLow ? 'bad' : ''}`}>{qty(p.stockMilli)}</div></div>
           {p.designs.filter((d) => d.design).map((d) => <div key={d.id} className="stat"><div className="label">{d.design}</div><div className="value">{qty(d.stockMilli)}</div></div>)}

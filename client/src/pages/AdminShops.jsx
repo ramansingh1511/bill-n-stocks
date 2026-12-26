@@ -27,7 +27,7 @@ export default function AdminShops({ arg }) {
                 <td><b>{s.name}</b><div className="small muted">{s.city}</div></td><td>{s.code}</td><td>{s.gstin}</td><td>{s.userCount}</td>
                 <td><span className={`tag ${s.database.status === 'ready' ? 'tag-ok' : s.database.status === 'error' ? 'tag-bad' : 'tag-off'}`}>{s.database.status === 'ready' ? 'Working' : s.database.status === 'error' ? 'Problem' : 'Not opened yet'}</span>
                   {s.database.error && <div className="small bad">{s.database.error}</div>}</td>
-                <td><a href={arg === s.code ? '#shops' : `#shops/${s.code}`} aria-expanded={arg === s.code}>{arg === s.code ? 'Hide' : 'Manage'}</a></td>
+                <td><a className="link-btn" href={arg === s.code ? '#shops' : `#shops/${s.code}`} aria-expanded={arg === s.code}>{arg === s.code ? 'Hide' : 'Manage'}</a></td>
               </tr>))}</tbody>
           </table>
           {data && !shops.length && <div className="empty"><p><b>No shops yet.</b></p><p className="muted">Add the first shop with its owner's login and its own database. Steps are in the hosting guide.</p><a className="btn primary" href="#shops/new">+ Add shop</a></div>}

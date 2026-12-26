@@ -35,17 +35,18 @@ export default function Bills({ ctx }) {
       <ErrorBox error={first.error} />
       <section className="card scroll-x">
         <table>
-          <thead><tr><th>Bill no.</th><th>Date</th><th>Customer</th>{book === 'gst' && <th>GSTIN</th>}<th className="num">Taxable</th><th className="num">GST</th><th className="num">Total</th><th>Status</th></tr></thead>
+          <thead><tr><th>Bill no.</th><th>Date</th><th>Customer</th>{book === 'gst' && <th>GSTIN</th>}<th className="num">Taxable</th><th className="num">GST</th><th className="num">Total</th><th>Status</th><th /></tr></thead>
           <tbody>{all.map((i) => (
             <tr key={i.id}>
               <td><a href={`#bill/${i.id}`}>{i.number}</a></td><td>{i.date.split('-').reverse().join('/')}</td><td>{i.buyer.name}</td>
               {book === 'gst' && <td>{i.buyer.gstin}</td>}
               <td className="num">{money(i.taxablePaise)}</td><td className="num">{money(i.cgstPaise + i.sgstPaise + i.igstPaise)}{i.igstPaise ? ' IGST' : ''}</td>
               <td className="num">{money(i.totalPaise)}</td><td><StatusTag status={i.status} /></td>
+              <td><a className="link-btn" href={`#bill/${i.id}`}>Open</a></td>
             </tr>))}</tbody>
         </table>
         {first.data && !all.length && <p className="muted">No bills in these dates.</p>}
-        {next && <button type="button" className="btn soft" onClick={more}>Show more</button>}
+        {next && <button type="button" className="btn" onClick={more}>Show more bills</button>}
         <p className="hint">A cancelled bill keeps its number and its stock went back.</p>
       </section>
     </div>

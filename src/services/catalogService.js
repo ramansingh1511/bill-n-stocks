@@ -93,7 +93,7 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       if (!Number.isInteger(body.version)) throw badRequest('Reload the page and try again (version missing).');
       const f = { ...cleanProduct(body), active: body.active === undefined ? p.active : body.active === true };
       if (f.trackSerials !== p.trackSerials && p.stockMilli !== 0) {
-        throw badRequest('Serial numbers can be switched on or off only while the product has no stock.', { fields: { trackSerials: 'Bring the stock to zero first.' } });
+        throw badRequest('Serial numbers can be switched on or off only while the product has no stock.', { fields: { trackSerials: 'This product has stock, so this can\'t change now. Sell it, or take it off with Stock > Correct stock, until it shows 0; then change this.' } });
       }
       if (await catalog.nameTaken(user.shopId, f.nameKey, p.rowId)) throw conflict('name_taken', 'A product with this name already exists.', { fields: { name: 'Already exists.' } });
       const addDesigns = cleanDesigns(body.addDesigns);
