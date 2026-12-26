@@ -26,6 +26,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.waitText('Working');
     assert.ok(page.text().includes('Gwalior Appliances'));
     await page.click('Sign out');
+    await page.answer('Sign out');
     await page.waitText('Billing and stock, on every counter device');
 
     // Owner: first login forces a new password.
@@ -146,9 +147,15 @@ test('screens: form messages say what is wrong, update as the field is fixed, an
     await page.blur('PAN');
     await page.waitText('A PAN has 10 characters; this has 9');
 
-    // The panel hides with its button and with Escape.
+    // Hiding the panel with unsaved work asks first; "Stay" keeps it.
     await page.click('✕ Hide panel');
+    await page.waitFor(() => page.dialogText().includes('Leave without saving?'), 'leave pop-up');
+    await page.answer('Stay on this page');
+    assert.equal(page.value('GSTIN'), '23ABCDE1234F1Z8', 'typed values kept');
+    await page.click('✕ Hide panel');
+    await page.answer('Leave and discard');
     await page.waitFor(() => !page.text().includes('Add a shop'), 'panel hidden');
+    // An empty panel hides with Escape and no question.
     await page.click('+ Add shop');
     await page.waitText('Add a shop');
     await page.key('Escape');
@@ -156,7 +163,7 @@ test('screens: form messages say what is wrong, update as the field is fixed, an
   } finally { page?.close(); await srv.close(); }
 });
 
-test('screens: stopping a shop\'s logins asks first, and Manage toggles the panel', async () => {
+test('screens: closing a shop asks first, and Manage toggles the panel', async () => {
   const srv = await startServer();
   let page;
   try {
@@ -167,13 +174,17 @@ test('screens: stopping a shop\'s logins asks first, and Manage toggles the pane
     await page.click('Sign in');
     await page.waitText(shop.code);
     await page.click('Manage');
-    await page.waitText('Stop shop logins');
-    let asked = '';
-    page.w.confirm = (m) => { asked = m; return false; };
-    await page.click('Stop shop logins');
-    assert.match(asked, /Stop all logins for/);
-    assert.ok(page.text().includes('Stop shop logins'), 'still open after saying no');
+    await page.waitText('Close shop…');
+    await page.click('Close shop…');
+    await page.waitFor(() => page.dialogText().includes('can\'t sign in while it is closed'), 'close pop-up');
+    assert.ok(page.doc.activeElement?.textContent.includes('Keep it open'), 'the safe answer has the focus');
+    await page.answer('Keep it open');
+    assert.ok(!page.text().includes('is closed'), 'still open after saying no');
+    await page.click('Close shop…');
+    await page.answer('Close shop');
+    await page.waitText('is closed');
+    await page.waitText('Reopen shop');
     await page.click('Hide');
-    await page.waitFor(() => !page.text().includes('Stop shop logins'), 'Manage link hides the panel');
+    await page.waitFor(() => !page.text().includes('Reopen shop'), 'Manage link hides the panel');
   } finally { page?.close(); await srv.close(); }
 });

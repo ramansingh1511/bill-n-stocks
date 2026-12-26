@@ -3,11 +3,15 @@ import { get, patch, post } from '../api.js';
 import { ErrorBox, Field, money, qty, useForm, useLoad } from '../ui.jsx';
 import { HINTS } from '../../../shared/validate.js';
 import { PRODUCT_CHECKS } from '../idFields.js';
+import { clearLeaveGuard, okToLeave, useLeaveGuard } from '../dialog.jsx';
 import { GST_RATES_BP, formatPaise, formatQty } from '../../../shared/gst.js';
 
 export default function Products({ ctx }) {
   const { data, error, reload } = useLoad(() => get('/products?all=1'), []);
   const [editing, setEditing] = useState(null);
+  const [round, setRound] = useState(0); // a new, empty form after each save
+  const [notice, setNotice] = useState('');
+  const pick = async (x) => { if (await okToLeave()) { setNotice(''); setEditing(x); } };
   const off = !ctx.me.flags?.product_listing;
   return (
     <div className="page">
@@ -17,6 +21,7 @@ export default function Products({ ctx }) {
       </div>
       {off && <div className="error">Product changes are switched off. Turn on "Product listing" in Settings to add or change products.</div>}
       <ErrorBox error={error} />
+      {notice && <div className="ok" role="status">{notice} It shows in the New bill list{' '}while it is active.</div>}
       <div className="row">
         <section className="card grow2 scroll-x">
           <table>
@@ -26,12 +31,12 @@ export default function Products({ ctx }) {
                 <td className="num">{money(p.pricePaise)}{p.priceIncludesTax ? ' incl.' : ''}</td>
                 <td className="small">{p.designs.filter((d) => d.active && d.design).map((d) => d.design).join(', ')}</td>
                 <td><span className={`tag ${p.active ? 'tag-ok' : 'tag-off'}`}>{p.active ? 'Active' : 'Inactive'}</span></td>
-                <td><button type="button" className="link-btn" onClick={() => setEditing(p)}>Edit</button></td></tr>))}</tbody>
+                <td><button type="button" className="link-btn" onClick={() => pick(p)}>Edit</button></td></tr>))}</tbody>
           </table>
           {data && !data.products.length && <p className="muted">No products yet. Add the first one with the form.</p>}
         </section>
-        <ProductForm key={editing?.id || 'new'} product={editing} units={data?.units || ['No.']} disabled={off}
-          onSaved={() => { setEditing(null); reload(); }} onCancel={() => setEditing(null)} />
+        <ProductForm key={editing?.id || `new${round}`} product={editing} units={data?.units || ['No.']} disabled={off}
+          onSaved={(n) => { clearLeaveGuard(); setNotice(`${n} saved.`); setEditing(null); setRound((r) => r + 1); reload(); }} onCancel={() => pick(null)} />
       </div>
     </div>
   );
@@ -42,6 +47,7 @@ function ProductForm({ product, units, disabled, onSaved, onCancel }) {
     ? { name: product.name, sku: product.sku || '', hsn: product.hsn, unit: product.unit, gstRateBp: product.gstRateBp, price: formatPaise(product.pricePaise).replace(/,/g, ''),
       priceIncludesTax: product.priceIncludesTax, trackSerials: product.trackSerials, lowStock: product.lowStockMilli ? formatQty(product.lowStockMilli) : '', active: product.active, newDesigns: '' }
     : { name: '', sku: '', hsn: '', unit: 'No.', gstRateBp: 1800, price: '', priceIncludesTax: false, trackSerials: false, lowStock: '', active: true, newDesigns: '' }, PRODUCT_CHECKS);
+  useLeaveGuard(f.dirty, product ? `Changes to ${product.name} are not saved yet.` : 'The new product is not saved yet.');
   const [designsActive, setDesignsActive] = useState({});
   const save = (e) => {
     e.preventDefault();
@@ -51,7 +57,7 @@ function ProductForm({ product, units, disabled, onSaved, onCancel }) {
         trackSerials: v.trackSerials, lowStock: v.lowStock, active: v.active };
       if (product) await patch(`/products/${product.id}`, { ...body, version: product.version, addDesigns: designs, designsActive });
       else await post('/products', { ...body, designs });
-      onSaved();
+      onSaved(v.name);
     });
   };
   return (

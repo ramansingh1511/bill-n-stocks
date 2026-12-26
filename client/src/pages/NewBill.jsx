@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, newClientKey, post } from '../api.js';
 import { go, hashQuery } from '../App.jsx';
 import { ErrorBox, Field, Segmented, money, qty, useLoad } from '../ui.jsx';
+import { clearLeaveGuard, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES, computeInvoice, formatPaise, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
 import { EXAMPLES, INVOICE_META_FIELDS } from '../../../shared/validate.js';
 
@@ -42,6 +43,9 @@ export default function NewBill({ ctx }) {
     return { sums: computeInvoice(ok, taxMode), perLine: ready.map((x) => (x ? computeInvoice([x], taxMode).totalPaise - computeInvoice([x], taxMode).roundOffPaise : null)) };
   }, [lines, byId, taxMode]);
 
+  const started = lines.some((l) => l.productId) || Boolean(customer) || Object.values(meta).some(Boolean) || Boolean(note);
+  useLeaveGuard(started, 'This bill is not saved yet. If you leave, its lines are lost and no stock is taken.');
+
   const update = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
   async function save() {
@@ -60,7 +64,8 @@ export default function NewBill({ ctx }) {
     try {
       const { invoice } = await post('/invoices', body);
       clientKey.current = newClientKey();
-      go(`bill/${invoice.id}`);
+      clearLeaveGuard();
+      go(`bill/${invoice.id}?saved=1`);
     } catch (e) { setError(e); products.reload(); } finally { setBusy(false); }
   }
 

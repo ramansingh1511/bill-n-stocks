@@ -40,7 +40,7 @@ td { padding: 9px 8px; border-bottom: 1px solid #f0f2f5; vertical-align: top; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 .scroll-x { overflow-x: auto; }
-.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px 14px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .field { display: flex; flex-direction: column; gap: 5px; }
@@ -159,3 +159,20 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .panel-head .btn { flex: none; }
 .field-error + .hint { margin-top: 2px; }
 @media print { .panel-head .btn { display: none; } }
+/* Pop-up */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 100; }
+.modal { background: #fff; border-radius: 12px; max-width: 460px; width: 100%; padding: 20px 22px; box-shadow: 0 20px 50px rgba(0,0,0,.25); display: grid; gap: 12px; }
+.modal h2 { margin: 0; font-size: 18px; }
+.modal-body { color: var(--ink); line-height: 1.5; }
+.modal form { display: grid; gap: 6px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+@media (max-width: 520px) { .modal-actions { flex-direction: column-reverse; } .modal-actions .btn { width: 100%; } }
+/* Parts of a panel, kept apart */
+.part { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--line, #e5e7eb); display: grid; gap: 10px; }
+.part:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.part h3 { margin: 0; }
+.part form { display: grid; gap: 10px; }
+.part .actions { margin-top: 4px; }
+.danger-zone h3 { color: var(--bad); }
+.empty { text-align: center; padding: 24px 12px; display: grid; gap: 8px; justify-items: center; }
+.empty p { margin: 0; }

@@ -91,6 +91,11 @@ export async function openPage(base) {
       el.click(); await sleep(10);
     },
     async blur(label) { const el = await waitFor(() => byLabel(label), `field ${label}`); el.dispatchEvent(new w.FocusEvent('focusout', { bubbles: true })); await sleep(10); },
+    async answer(name) {
+      const el = await waitFor(() => [...doc.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent.trim() === name), `pop-up button ${name}`);
+      el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await sleep(30);
+    },
+    dialogText: () => doc.querySelector('[role="alertdialog"]')?.textContent || '',
     value: (label) => byLabel(label)?.value,
     async key(k) { w.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true })); await sleep(30); },
     go: async (hash) => { w.location.hash = hash; await sleep(30); },

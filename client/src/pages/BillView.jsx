@@ -1,21 +1,30 @@
 import { useState } from 'react';
 import { get, post } from '../api.js';
+import { hashQuery } from '../App.jsx';
 import { ErrorBox, StatusTag, useLoad } from '../ui.jsx';
+import { useConfirm } from '../dialog.jsx';
 import StandardLayout from '../bill/StandardLayout.jsx';
 
 const LAYOUTS = { standard: StandardLayout, compact: StandardLayout };
 
 export default function BillView({ ctx, id }) {
   const { data: inv, error, reload } = useLoad(() => get(`/invoices/${id}`), [id]);
-  const [cancelling, setCancelling] = useState(false);
-  const [reason, setReason] = useState('');
+  const confirm = useConfirm();
   const [err, setErr] = useState(null);
+  const [done, setDone] = useState(() => (hashQuery().get('saved') ? 'Bill saved. Its stock is taken off.' : ''));
   const canCancel = ctx.isOwner || ctx.me.flags?.staff_can_cancel;
   const Layout = LAYOUTS[ctx.me.shop?.invoiceLayout] || StandardLayout;
 
   async function cancel() {
-    setErr(null);
-    try { await post(`/invoices/${id}/cancel`, { reason }); setCancelling(false); reload(); } catch (e) { setErr(e); }
+    const reason = await confirm({
+      title: `Cancel bill ${inv.number}?`,
+      body: 'The bill keeps its number and is marked cancelled, and its stock goes back. This can\'t be undone: to bill again, make a new bill.',
+      input: { label: 'Why is it cancelled?', hint: 'For example: wrong customer, goods returned.', check: (v) => (v.trim() ? null : 'Write a short reason. It is kept with the bill.') },
+      confirmLabel: 'Cancel this bill', cancelLabel: 'Keep the bill', danger: true,
+    });
+    if (reason === null) return;
+    setErr(null); setDone('');
+    try { await post(`/invoices/${id}/cancel`, { reason: reason.trim() }); setDone('Bill cancelled. Its stock is back.'); reload(); } catch (e) { setErr(e); }
   }
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!inv) return <div className="page muted">Loading…</div>;
@@ -26,18 +35,10 @@ export default function BillView({ ctx, id }) {
         <div className="actions">
           <button type="button" className="btn primary" onClick={() => window.print()}>Print or save as PDF</button>
           <a className="btn" href={`#new?book=${inv.book}`}>New bill</a>
-          {inv.status === 'saved' && canCancel && <button type="button" className="btn danger" onClick={() => setCancelling(true)}>Cancel bill</button>}
+          {inv.status === 'saved' && canCancel && <button type="button" className="btn danger" onClick={cancel}>Cancel bill</button>}
         </div>
       </div>
-      {cancelling && (
-        <div className="card no-print">
-          <ErrorBox error={err} />
-          <label htmlFor="reason">Why is this bill cancelled?</label>
-          <input id="reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Wrong customer, returned goods…" />
-          <p className="hint">The bill keeps its number, is marked cancelled, and its stock goes back.</p>
-          <div className="actions"><button type="button" className="btn danger" onClick={cancel}>Cancel this bill</button><button type="button" className="btn" onClick={() => setCancelling(false)}>Keep it</button></div>
-        </div>
-      )}
+      <div className="no-print"><ErrorBox error={err} />{done && <div className="ok" role="status">{done}</div>}</div>
       <Layout inv={inv} />
     </div>
   );

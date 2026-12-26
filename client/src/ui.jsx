@@ -84,7 +84,10 @@ export function StatusTag({ status }) {
  * for Save. The server still checks everything again.
  */
 export function useForm(initial, checks = {}) {
-  const [values, setValues] = useState(initial);
+  const [values, setValuesRaw] = useState(initial);
+  const [baseline, setBaseline] = useState(initial);
+  // setValues starts afresh (after a save, or to clear the form): nothing is unsaved then.
+  const setValues = (v) => { setValuesRaw(v); setBaseline(v); };
   const [errors, setErrors] = useState({});
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -95,11 +98,11 @@ export function useForm(initial, checks = {}) {
     if (msg) next[k] = msg; else delete next[k];
     return next;
   });
-  const setValue = (k, value) => { setValues((v) => ({ ...v, [k]: value })); recheck(k, value); };
+  const setValue = (k, value) => { setValuesRaw((v) => ({ ...v, [k]: value })); recheck(k, value); };
   const set = (k) => (e) => setValue(k, e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e);
   const blur = (k) => () => {
     if (!checks[k]) return;
-    setValues((v) => {
+    setValuesRaw((v) => {
       const msg = String(v[k] ?? '') === '' ? null : checks[k](v[k]);
       setErrors((old) => { const next = { ...old }; if (msg) next[k] = msg; else delete next[k]; return next; });
       return v;
@@ -107,9 +110,10 @@ export function useForm(initial, checks = {}) {
   };
   async function submit(fn) {
     setBusy(true); setError(null); setErrors({});
-    try { return await fn(values); } catch (e) { setError(e); setErrors(e.fields || {}); return undefined; } finally { setBusy(false); }
+    try { const r = await fn(values); setBaseline((b) => (b === baseline ? values : b)); return r; } catch (e) { setError(e); setErrors(e.fields || {}); return undefined; } finally { setBusy(false); }
   }
-  return { values, setValues, set, setValue, blur, errors, error, busy, submit, setError };
+  const dirty = Object.keys(values).some((k) => String(values[k] ?? '') !== String(baseline[k] ?? ''));
+  return { values, setValues, set, setValue, blur, errors, error, busy, submit, setError, dirty };
 }
 
 export const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());

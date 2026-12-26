@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DialogProvider, clearLeaveGuard, guardActive, okToLeave, useConfirm } from './dialog.jsx';
 import { get, post, setSignedOutHandler } from './api.js';
 import Login, { ChangePassword } from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -17,7 +18,20 @@ function useRoute() {
   const read = () => (window.location.hash.slice(1).split('?')[0] || '').split('/').filter(Boolean);
   const [route, setRoute] = useState(read);
   useEffect(() => {
-    const on = () => { setRoute(read()); window.scrollTo(0, 0); };
+    let shown = window.location.hash;
+    let restoring = false; // the next hashchange is our own putting-back, not a move
+    const on = async () => {
+      if (restoring) { restoring = false; return; }
+      const target = window.location.hash;
+      if (target === shown) return;
+      if (guardActive()) {
+        // Unsaved work: put the address back while asking, and only then move.
+        restoring = true; window.location.hash = shown;
+        if (!(await okToLeave())) return;
+        restoring = true; window.location.hash = target;
+      }
+      shown = target; setRoute(read()); window.scrollTo(0, 0);
+    };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -33,6 +47,11 @@ const SHOP_NAV = [
 const OWNER_NAV = [['products', 'Products'], ['settings', 'Settings']];
 
 export default function App() {
+  return <DialogProvider><Shell /></DialogProvider>;
+}
+
+function Shell() {
+  const confirm = useConfirm();
   const [me, setMe] = useState(undefined); // undefined: loading; null: signed out
   const route = useRoute();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -47,7 +66,18 @@ export default function App() {
   if (!me) return <Login onDone={loadMe} />;
   if (me.user.mustChangePassword) return <ChangePassword forced user={me.user} onDone={loadMe} />;
 
-  const signOut = async () => { await post('/auth/logout').catch(() => {}); setMe(null); go(''); };
+  const signOut = async () => {
+    const unsaved = guardActive();
+    const ok = await confirm({
+      title: 'Sign out?',
+      body: unsaved ? 'What you typed on this page is not saved and will be lost. You will need your username and password to sign in again.'
+        : 'You will need your username and password to sign in again on this device.',
+      confirmLabel: 'Sign out', danger: unsaved,
+    });
+    if (!ok) return;
+    clearLeaveGuard();
+    await post('/auth/logout').catch(() => {}); setMe(null); go('');
+  };
   const isAdmin = me.user.role === 'platform_admin';
   const isOwner = me.user.role === 'owner';
   const [page, arg] = route;

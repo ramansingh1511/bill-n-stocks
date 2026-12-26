@@ -3,17 +3,22 @@ import { get, patch, post } from '../api.js';
 import { ErrorBox, Field, Segmented, useForm, useLoad } from '../ui.jsx';
 import { HINTS } from '../../../shared/validate.js';
 import { CUSTOMER_CHECKS, onGstin } from '../idFields.js';
+import { clearLeaveGuard, okToLeave, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES } from '../../../shared/gst.js';
 
 export default function Customers({ ctx }) {
   const [book, setBook] = useState('gst');
   const [q, setQ] = useState('');
-  const [editing, setEditing] = useState(null); // null: adding; a customer: editing
+  const [editing, setEditing] = useState(null);
+  const [round, setRound] = useState(0); // a new, empty form after each save
+  const [notice, setNotice] = useState('');
+  const pick = async (x) => { if (await okToLeave()) { setNotice(''); setEditing(x); } }; // null: adding; a customer: editing
   const { data, error, reload } = useLoad(() => get(`/customers?book=${book}&q=${encodeURIComponent(q)}`), [book, q]);
   return (
     <div className="page">
       <div className="head"><h1>Customers</h1></div>
-      <Segmented label="Book" value={book} onChange={(b) => { setBook(b); setEditing(null); }}
+      {notice && <div className="ok" role="status">{notice}</div>}
+      <Segmented label="Book" value={book} onChange={async (b) => { if (await okToLeave()) { setBook(b); setEditing(null); setNotice(''); } }}
         options={[['gst', `GST filers · ${data?.counts?.gst ?? 0}`, 'gst-text'], ['ng', `Non-GST · ${data?.counts?.ng ?? 0}`, 'ng-text']]} />
       <div className="row">
         <section className="grow2">
@@ -24,13 +29,13 @@ export default function Customers({ ctx }) {
               <thead><tr><th>Name</th><th>{book === 'gst' ? 'GSTIN' : 'Phone'}</th><th>City</th><th>State</th><th /></tr></thead>
               <tbody>{(data?.customers || []).map((c) => (
                 <tr key={c.id}><td><b>{c.name}</b></td><td>{book === 'gst' ? c.gstin : c.phone}</td><td>{c.city}</td><td>{STATE_CODES[c.stateCode]}</td>
-                  <td><button type="button" className="link-btn" onClick={() => setEditing(c)}>Edit</button></td></tr>))}</tbody>
+                  <td><button type="button" className="link-btn" onClick={() => pick(c)}>Edit</button></td></tr>))}</tbody>
             </table>
             {data && !data.customers.length && <p className="muted">No customers{q ? ' match' : ' yet'}.</p>}
           </div>
         </section>
-        <CustomerForm key={`${book}-${editing?.id || 'new'}`} book={book} customer={editing} shopState={ctx.me.shop.stateCode}
-          onSaved={() => { setEditing(null); reload(); }} onCancel={() => setEditing(null)} />
+        <CustomerForm key={`${book}-${editing?.id || `new${round}`}`} book={book} customer={editing} shopState={ctx.me.shop.stateCode}
+          onSaved={(n) => { clearLeaveGuard(); setNotice(`${n} saved.`); setEditing(null); setRound((r) => r + 1); reload(); }} onCancel={() => pick(null)} />
       </div>
     </div>
   );
@@ -38,12 +43,13 @@ export default function Customers({ ctx }) {
 
 function CustomerForm({ book, customer, shopState, onSaved, onCancel }) {
   const f = useForm(customer ? { ...customer, gstin: customer.gstin || '' } : { name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' }, CUSTOMER_CHECKS);
+  useLeaveGuard(f.dirty, customer ? `Changes to ${customer.name} are not saved yet.` : 'The new customer is not saved yet.');
   const save = (e) => {
     e.preventDefault();
     f.submit(async (v) => {
       if (customer) await patch(`/customers/${customer.id}`, { ...v, version: customer.version });
       else await post('/customers', { ...v, book });
-      onSaved();
+      onSaved(v.name);
     });
   };
   return (

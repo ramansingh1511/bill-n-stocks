@@ -3,6 +3,8 @@ import { get, patch, post, put } from '../api.js';
 import { ErrorBox, Field, Toggle, useForm, useLoad, when } from '../ui.jsx';
 import { HINTS } from '../../../shared/validate.js';
 import { SHOP_CHECKS, STAFF_CHECKS } from '../idFields.js';
+import { useConfirm, useLeaveGuard } from '../dialog.jsx';
+import { checkPassword } from '../../../shared/validate.js';
 import { STATE_CODES } from '../../../shared/gst.js';
 
 const FLAGS = [
@@ -52,6 +54,7 @@ function Flags({ ctx }) {
 function ShopDetails({ ctx }) {
   const s = ctx.me.shop;
   const f = useForm({ ...s }, SHOP_CHECKS);
+  useLeaveGuard(f.dirty, 'Changes to the details on every bill are not saved yet.');
   const [ok, setOk] = useState('');
   const save = (e) => {
     e.preventDefault(); setOk('');
@@ -91,8 +94,10 @@ function ShopDetails({ ctx }) {
 }
 
 function People({ ctx }) {
+  const confirm = useConfirm();
   const { data, reload } = useLoad(() => get('/shop/users'), []);
   const f = useForm({ username: '', name: '', password: '', role: 'staff' }, STAFF_CHECKS);
+  useLeaveGuard(f.dirty, 'The new person is not added yet.');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState(null);
   const add = (e) => { e.preventDefault(); f.submit(async (v) => { await post('/shop/users', v); f.setValues({ username: '', name: '', password: '', role: 'staff' }); setMsg(`Added. Give ${v.name} the username and temporary password; they choose their own at first login.`); reload(); }); };
@@ -106,9 +111,24 @@ function People({ ctx }) {
           <div><b>{u.name}</b> <span className="muted">{u.username} · {u.role === 'owner' ? 'Owner' : 'Staff'}{u.active ? '' : ' · switched off'}</span></div>
           {u.id !== ctx.me.user.id && (
             <div className="actions">
-              <button type="button" className="link-btn" onClick={() => { const pw = window.prompt(`New temporary password for ${u.name} (8+ characters):`); if (pw) act(() => post(`/shop/users/${u.id}/password`, { password: pw }), 'Password reset. They will choose a new one at login.'); }}>Reset password</button>
-              <button type="button" className="link-btn" onClick={() => act(() => post(`/shop/users/${u.id}/sign-out`), 'Signed out of every device.')}>Sign out devices</button>
-              <button type="button" className="link-btn" onClick={() => act(() => patch(`/shop/users/${u.id}`, { active: !u.active }), u.active ? 'Switched off.' : 'Switched on.')}>{u.active ? 'Switch off' : 'Switch on'}</button>
+              <button type="button" className="link-btn" onClick={async () => {
+                const pw = await confirm({
+                  title: `Reset ${u.name}'s password?`,
+                  body: `${u.name} is signed out of every device and signs in next with the temporary password you set here, then chooses their own.`,
+                  input: { label: 'Temporary password', type: 'password', hint: 'At least 8 characters. Tell it to them in person.', check: (v) => checkPassword(v, { username: u.username, name: u.name }) },
+                  confirmLabel: 'Reset password', danger: true,
+                });
+                if (pw !== null) act(() => post(`/shop/users/${u.id}/password`, { password: pw }), `Password reset. ${u.name} chooses a new one at their next sign-in.`);
+              }}>Reset password</button>
+              <button type="button" className="link-btn" onClick={async () => {
+                if (await confirm({ title: `Sign ${u.name} out of every device?`, body: 'They stay able to sign in again with their password. Use this when a phone or laptop is lost or shared.', confirmLabel: 'Sign out everywhere' })) {
+                  act(() => post(`/shop/users/${u.id}/sign-out`), `${u.name} is signed out of every device.`);
+                }
+              }}>Sign out devices</button>
+              <button type="button" className="link-btn" onClick={async () => {
+                if (u.active && !(await confirm({ title: `Switch off ${u.name}'s login?`, body: `${u.name} is signed out at once and can't sign in until you switch the login on again. Their bills and history stay.`, confirmLabel: 'Switch off login', danger: true }))) return;
+                act(() => patch(`/shop/users/${u.id}`, { active: !u.active }), u.active ? `${u.name}'s login is switched off.` : `${u.name} can sign in again.`);
+              }}>{u.active ? 'Switch off login' : 'Switch login on'}</button>
             </div>
           )}
         </div>
