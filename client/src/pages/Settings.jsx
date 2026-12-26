@@ -6,6 +6,7 @@ import { SHOP_CHECKS, STAFF_CHECKS } from '../idFields.js';
 import { clearLeaveGuard, useConfirm, useLeaveGuard } from '../dialog.jsx';
 import { checkPassword } from '../../../shared/validate.js';
 import { STATE_CODES } from '../../../shared/gst.js';
+import WhatsAppSettings from './WhatsAppSettings.jsx';
 
 const FLAGS = [
   ['product_listing', 'Product listing', 'You can add and change products'],
@@ -28,6 +29,7 @@ export default function Settings({ ctx }) {
         <ShopDetails key={detailsRound} ctx={ctx} conflict={detailsConflict}
           onConflict={async (cur, e) => { clearLeaveGuard(); setDetailsConflict(e); await ctx.reloadMe(); setDetailsRound((r) => r + 1); }} />
       </div>
+      <WhatsAppSettings ctx={ctx} />
       <div className="row">
         <People ctx={ctx} />
         <Activity />

@@ -285,3 +285,15 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .picker-note { font-size: 13px; color: var(--muted, #64748b); }
 .picker-empty, .picker-more { padding: 10px 12px; }
 .picker-empty .btn { margin-left: 8px; }
+
+/* WhatsApp */
+.wa-box, .wa-settings { margin-top: 12px; }
+.wa-status { margin: 6px 0 10px; }
+.wa-send, .wa-test { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
+.wa-send .field, .wa-test .field { flex: 1 1 220px; margin: 0; }
+.wa-choice { margin-bottom: 12px; }
+.wa-choice .check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-weight: 600; }
+.wa-template { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.wa-steps ol { padding-left: 20px; } .wa-steps li { margin: 6px 0; }
+.wa-hook { margin: 12px 0; }
+.ok-text { color: #15803d; } .warn { color: #b45309; }

@@ -13,6 +13,10 @@ import { auditRepo, shopsRepo } from './repositories/shops.js';
 import { catalogRepo } from './repositories/catalog.js';
 import { customersRepo } from './repositories/customers.js';
 import { invoicesRepo } from './repositories/invoices.js';
+import { whatsappMessagesRepo, whatsappSettingsRepo } from './repositories/whatsapp.js';
+import { createWhatsappService } from './services/whatsappService.js';
+import { createMetaClient } from './services/whatsapp/meta.js';
+import { renderBillPdf } from './lib/billPdf.js';
 import { createRateLimiter } from './services/rateLimiter.js';
 import { createAuthService } from './services/authService.js';
 import { createShopService } from './services/shopService.js';
@@ -43,7 +47,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   async function shopRepos(shopId) {
     const sdb = await pool.get(shopId);
     return {
-      catalog: catalogRepo(sdb), customers: customersRepo(sdb), invoices: invoicesRepo(sdb), audit: auditRepo(sdb),
+      catalog: catalogRepo(sdb), customers: customersRepo(sdb), invoices: invoicesRepo(sdb), audit: auditRepo(sdb), whatsapp: whatsappMessagesRepo(sdb),
       setNegativeStock: (on) => sdb.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', on ? 1 : 0, shopId),
     };
   }
@@ -61,6 +65,10 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   const catalog = createCatalogService({ shopRepos, clock, cache });
   const customers = createCustomerService({ shopRepos, clock });
   const invoices = createInvoiceService({ shopRepos, cache, clock, log });
+  const whatsapp = createWhatsappService({
+    settings: whatsappSettingsRepo(db), shopRepos, cache, box, clock, log, audit: mainAudit, renderPdf: renderBillPdf,
+    meta: createMetaClient({ base: config.whatsappApiBase, timeoutMs: config.whatsappTimeoutMs }), appOrigin: () => config.appOrigin,
+  });
   const exportsService = createExportService({ shopRepos, shopState: async (user) => (await cache.get(user.shopId)).shop.stateCode });
 
   // The owner's activity page: people and settings (main database) and stock and bills (the shop's own), newest first.
@@ -76,6 +84,20 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', config.trustProxy);
   app.use(securityHeaders(config));
+  // Meta's status reports for one shop's WhatsApp number. Outside the session and same-site checks (Meta is another
+  // site); each report is instead checked against that shop's app secret. The raw body is needed for that check.
+  app.get('/api/whatsapp/hook/:hookId', async (req, res, next) => {
+    try {
+      const challenge = await whatsapp.verifyHook(req.params.hookId, req.query);
+      if (challenge === null) return res.sendStatus(403);
+      res.type('text/plain').send(challenge);
+    } catch (err) { next(err); }
+  });
+  app.post('/api/whatsapp/hook/:hookId', express.raw({ type: () => true, limit: '1mb' }), async (req, res, next) => {
+    try {
+      res.sendStatus(await whatsapp.receiveHook(req.params.hookId, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), req.get('x-hub-signature-256')));
+    } catch (err) { next(err); }
+  });
   app.use('/api',
     requestTiming({ log, slowMs: config.logSlowMs, summaryEveryMs: (config.logSummaryMinutes ?? 15) * 60_000 }),
     clientIp(config),
@@ -83,7 +105,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
     express.json({ limit: '64kb' }),
     loadSession(config, auth),
     (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); },
-    apiRoutes({ config, auth, shops: shopsApi, cache, catalog, customers, invoices, exportsService }));
+    apiRoutes({ config, auth, shops: shopsApi, cache, catalog, customers, invoices, exportsService, whatsapp }));
 
   const index = path.join(DIST, 'index.html');
   if (fs.existsSync(index)) {
@@ -96,5 +118,5 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   }
   app.use(errorHandler(log, pool));
 
-  return { app, auth, pool, users, shops };
+  return { app, auth, pool, users, shops, whatsapp };
 }

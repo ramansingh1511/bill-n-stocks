@@ -4,7 +4,7 @@ import { go, hashQuery } from '../App.jsx';
 import { ErrorBox, Field, Segmented, money, qty, useLoad } from '../ui.jsx';
 import { clearLeaveGuard, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES, computeInvoice, formatPaise, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
-import { EXAMPLES } from '../../../shared/validate.js';
+import { EXAMPLES, whatsappNumber } from '../../../shared/validate.js';
 import BillDetails from './BillDetails.jsx';
 import ProductPicker from '../ProductPicker.jsx';
 
@@ -26,9 +26,12 @@ export default function NewBill({ ctx }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const clientKey = useRef(newClientKey()); // the same key for every retry of this bill
+  const waReady = Boolean(ctx.me.whatsapp?.ready);
+  const [wa, setWa] = useState({ send: Boolean(ctx.me.whatsapp?.sendByDefault), phone: '' });
 
   useEffect(() => { setCustomer(null); }, [book]);
   useEffect(() => { setPlaceOfSupply(customer?.stateCode || shop.stateCode); }, [customer, shop.stateCode]);
+  useEffect(() => { if (customer?.phone) setWa((w) => ({ ...w, phone: customer.phone })); }, [customer]);
 
   const list = products.data?.products || [];
   const byId = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
@@ -98,9 +101,14 @@ export default function NewBill({ ctx }) {
     if (book === 'gst' && !customer) { setError({ message: 'Pick or add the customer with GSTIN for this bill.' }); return; }
     const short = shortage();
     if (short) { setError({ message: short }); return; }
+    if (waReady && wa.send) {
+      const n = whatsappNumber(wa.phone);
+      if (n.error) { setError({ message: `WhatsApp number: ${n.error} Or untick "Send on WhatsApp" to save the bill without sending it.` }); return; }
+    }
     const body = {
       book, clientKey: clientKey.current, placeOfSupply, meta, note,
       ...(customer ? { customerId: customer.id } : { buyer: { name: buyerName, stateCode: placeOfSupply } }),
+      ...(waReady && wa.send ? { whatsapp: { send: true, phone: wa.phone } } : {}),
       lines: lines.filter((l) => l.productId).map((l) => {
         const p = byId.get(l.productId);
         return p?.trackSerials ? { designId: l.designId, unitIds: l.unitIds, rate: l.rate, discountPct: l.discountPct }
@@ -109,7 +117,9 @@ export default function NewBill({ ctx }) {
     };
     setBusy(true);
     try {
-      const { invoice } = await post('/invoices', body);
+      const { invoice, whatsapp } = await post('/invoices', body);
+      // The bill is saved either way; a WhatsApp problem is shown on the bill, where it can be sent again.
+      if (whatsapp?.error) window.sessionStorage.setItem(`wa-note-${invoice.id}`, whatsapp.error);
       clientKey.current = newClientKey();
       clearLeaveGuard();
       go(`bill/${invoice.id}?saved=1`);
@@ -176,6 +186,16 @@ export default function NewBill({ ctx }) {
       <div className="row">
         <div className="card grow1">
           <BillDetails meta={meta} setMeta={setMeta} />
+          {waReady && (
+            <div className="wa-choice">
+              <label className="check"><input type="checkbox" checked={wa.send} onChange={(e) => setWa({ ...wa, send: e.target.checked })} /> Send on WhatsApp</label>
+              {wa.send && (
+                <Field label="Customer's WhatsApp number" id="wa-phone" hint="Send only to customers who agreed to get their bill on WhatsApp. The bill is saved first; sending follows.">
+                  <input id="wa-phone" inputMode="tel" autoComplete="off" placeholder={EXAMPLES.mobile} value={wa.phone} onChange={(e) => setWa({ ...wa, phone: e.target.value })} />
+                </Field>
+              )}
+            </div>
+          )}
           <Field label="Note on the bill (optional)" id="note" hint="Printed at the bottom of the bill, like a guarantee period or a thank-you."><input id="note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         </div>
         <div className="card grow1 totals">

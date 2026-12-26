@@ -5,6 +5,7 @@ import { formatQty } from '../../../shared/gst.js';
 import { BackButton, ErrorBox, StatusTag, useLoad } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
 import StandardLayout from '../bill/StandardLayout.jsx';
+import BillWhatsApp from './BillWhatsApp.jsx';
 
 const LAYOUTS = { standard: StandardLayout, compact: StandardLayout };
 
@@ -59,6 +60,7 @@ export default function BillView({ ctx, id }) {
           </div>
         </section>
       )}
+      <BillWhatsApp ctx={ctx} inv={inv} />
       <p className="hint only-phone no-print">The bill is A4 size. Swipe sideways inside it to see all of it, or use Print to save it as a PDF.</p>
       <div className="bill-scroll"><Layout inv={inv} /></div>
     </div>

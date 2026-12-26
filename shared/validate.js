@@ -183,3 +183,32 @@ export const INVOICE_META_FIELDS = Object.freeze([
   ['dispatchedThrough', 'Dispatched through'], ['destination', 'Destination'], ['vehicleNo', 'Vessel/Vehicle No.'],
   ['termsOfDelivery', 'Terms of Delivery'], ['irn', 'e-Invoice IRN'],
 ]);
+
+/**
+ * The customer's WhatsApp number as Meta wants it (91 and 10 digits), or why it can't be used. Takes +91, 0091, 91 or
+ * 0 in front, and spaces, dashes, dots and brackets. Only Indian mobile numbers: WhatsApp can't reach a landline.
+ */
+export function whatsappNumber(p) {
+  const raw = String(p ?? '').trim();
+  if (!raw) return { error: "Enter the customer's mobile number for WhatsApp." };
+  if (!/^\+?[0-9 ().-]+$/.test(raw)) return { error: `Use digits only, like ${EXAMPLES.mobile}.` };
+  let d = raw.replace(/\D/g, '');
+  // Written as an STD code and a local number, like 0751 2345678 or 011-23456789: a landline, even when the digits
+  // happen to look like a mobile number.
+  const groups = raw.split(/[\s().-]+/).filter(Boolean);
+  if (groups.length === 2 && /^0\d{2,4}$/.test(groups[0]) && /^\d{6,8}$/.test(groups[1]) && d.length === 11) {
+    return { error: `This looks like a landline number. WhatsApp needs the customer's mobile number: 10 digits starting with 6, 7, 8 or 9, like ${EXAMPLES.mobile}.` };
+  }
+  if (raw.startsWith('+') || d.startsWith('00')) {
+    d = d.replace(/^00/, '');
+    if (!d.startsWith('91')) return { error: 'Only Indian mobile numbers (+91) can get bills on WhatsApp here.' };
+    d = d.slice(2);
+  } else if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  if (/^1800/.test(d)) return { error: "That is a toll-free number. WhatsApp needs the customer's mobile number." };
+  if (d.length === 10 && /^[6-9]/.test(d)) return { to: `91${d}`, shown: `+91 ${d.slice(0, 5)} ${d.slice(5)}` };
+  if (d.length === 10 || (d.length === 11 && d.startsWith('0'))) {
+    return { error: `This looks like a landline number. WhatsApp needs the customer's mobile number: 10 digits starting with 6, 7, 8 or 9, like ${EXAMPLES.mobile}.` };
+  }
+  return { error: `A mobile number has 10 digits; this has ${d.length}. Like ${EXAMPLES.mobile}.` };
+}

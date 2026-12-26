@@ -13,7 +13,9 @@ A multi-shop GST billing and inventory web app for Indian retailers and distribu
   declaration, optional e-way bill and dispatch fields. Print or save as PDF.
 - **Multi-shop admin portal:** a platform admin adds shops under a unique shop code; owners run their own products,
   stock, staff and feature switches.
-- **Exports** for the accountant: GSTR-1 B2B, B2CL, B2CS and HSN summaries as CSV.
+- **Exports** for the accountant: GSTR-1 B2B, B2CL, B2CS and HSN summaries (B2B and B2C) as CSV.
+- **Bills on WhatsApp (optional):** each shop connects its own WhatsApp Business number (Meta's Cloud API); a bill goes to the customer as a PDF when the person billing chooses it, with Sent, Delivered, Read or Failed shown on the bill. Keys are stored encrypted, delivery reports are signature-checked, and a bill is never sent twice by accident. See [docs/WHATSAPP.md](docs/WHATSAPP.md).
+- **Find a product by typing** a few letters, a design or a serial number, on New bill and Add stock.
 
 **Tax note:** A shop with a GSTIN charges GST to customers without a GSTIN too, by default. A bill of supply is meant only for exempt goods or composition dealers. A shop with no GSTIN is not registered and its bills carry no GST. This app does not generate e-invoices (IRN). Shops should confirm their setup with a tax professional.
 
