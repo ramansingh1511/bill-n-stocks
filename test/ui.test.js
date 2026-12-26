@@ -73,7 +73,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.select('Line 1 design', 'Blue Star');
     await page.fill('Line 1 quantity', '2');
     await page.waitText('IGST');
-    await page.click('Save and print');
+    await page.click('Save bill');
     await page.waitText('GST/26-27/0001');
     await page.waitText('IGST Collected on Sales');
     assert.ok(page.text().includes('Indian Rupees Twenty Four Thousand Four Hundred Only'), page.text().slice(0, 2000));
@@ -102,10 +102,10 @@ test('screens: an over-sell is stopped with the product named, and the bills lis
     await page.select('Line 1 product', p.name);
     await page.fill('Line 1 quantity', '3');
     await page.waitText('Only 1 in stock');
-    await page.click('Save and print');
+    await page.click('Save bill');
     await page.waitText('Not enough stock');
     await page.fill('Line 1 quantity', '1');
-    await page.click('Save and print');
+    await page.click('Save bill');
     await page.waitText('NG/26-27/0001');
     assert.ok(page.text().includes('GST INVOICE'), 'a registered shop bills a customer without GSTIN with GST');
     await page.go('#bills');
@@ -255,7 +255,7 @@ test('screens: after saving, a box shows the bill and stock taken; cancelling as
     page.w.dispatchEvent(ev);
     assert.equal(ev.defaultPrevented, true, 'closing the tab is warned');
     await page.waitText('CGST'); // a registered shop charges GST to a customer without GSTIN
-    await page.click('Save and print');
+    await page.click('Save bill');
     await page.waitText('Bill NG/26-27/0001 saved');
     await page.waitText('Stock updated: 2 Plain Item.');
     // Leaving a saved bill asks nothing.
@@ -275,5 +275,33 @@ test('screens: after saving, a box shows the bill and stock taken; cancelling as
     await page.waitText('Its stock is back: 2 Plain Item.');
     await page.go('#stock');
     await page.waitFor(() => /Plain Item.*4/.test(page.text()), 'stock back to 4');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('screens: transport and order details open from a clear row, show a summary, and print with the standard labels', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    const { owner } = await openShop(srv);
+    await addProduct(owner, { name: 'Plain Item', designs: [], stock: 4 });
+    page = await openPage(srv.base);
+    await page.waitText('Sign in');
+    await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW);
+    await page.click('Sign in');
+    await page.waitText('Dashboard');
+    await page.go('#new?book=ng');
+    await page.waitText('Only if you are sending goods by transport');
+    await page.click('Transport and order details (optional)Only if you are sending goods by transport, or the buyer gave an order number.+ Add');
+    await page.waitText('Payment and delivery');
+    await page.fill('Vehicle number', 'MP07 AB 1234');
+    await page.fill('Order date', '2026-12-20');
+    await page.click('✓ Done');
+    await page.waitText('Vehicle: MP07 AB 1234 · Order date: 2026-12-20');
+    await page.select('Line 1 product', 'Plain Item');
+    await page.fill('Line 1 quantity', '1');
+    await page.click('Save bill');
+    await page.waitText('saved');
+    assert.ok(page.text().includes('Vessel/Vehicle No.MP07 AB 1234'), 'printed with the standard label');
+    assert.ok(page.text().includes('20-Dec-26'), 'date printed like the bill date');
   } finally { page?.close(); await srv.close(); }
 });

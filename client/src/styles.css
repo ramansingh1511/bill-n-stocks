@@ -192,3 +192,14 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
   border: 2px solid #22c55e; border-radius: 12px; padding: 16px 18px; color: #14532d; }
 .saved-title { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
 @media print { .saved-box { display: none; } }
+.disclosure { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; text-align: left; padding: 14px 16px;
+  border: 1px dashed #9aa5b1; border-radius: 10px; background: var(--soft); cursor: pointer; font: inherit; color: var(--ink); }
+.disclosure:hover { border-color: var(--blue); background: #eff6ff; }
+.disclosure-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.disclosure-text .small { overflow-wrap: anywhere; }
+.disclosure-sign { flex: none; font-weight: 600; color: var(--blue); border: 1px solid #bfdbfe; background: #fff; border-radius: 8px; padding: 6px 12px; }
+.details-panel { display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.details-panel h3 { margin: 0; }
+.group { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.group legend { font-weight: 700; font-size: 14px; margin-bottom: 6px; padding: 0; }
+.more summary { color: var(--blue); }

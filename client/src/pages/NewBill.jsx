@@ -4,7 +4,8 @@ import { go, hashQuery } from '../App.jsx';
 import { ErrorBox, Field, Segmented, money, qty, useLoad } from '../ui.jsx';
 import { clearLeaveGuard, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES, computeInvoice, formatPaise, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
-import { EXAMPLES, INVOICE_META_FIELDS } from '../../../shared/validate.js';
+import { EXAMPLES } from '../../../shared/validate.js';
+import BillDetails from './BillDetails.jsx';
 
 const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', discountPct: '', unitIds: [] });
 
@@ -108,16 +109,8 @@ export default function NewBill({ ctx }) {
 
       <div className="row">
         <div className="card grow1">
-          <details>
-            <summary>Dispatch and order details (optional)</summary>
-            <div className="grid2">
-              {INVOICE_META_FIELDS.map(([k, label]) => (
-                <Field key={k} label={label} id={`m-${k}`}><input id={`m-${k}`} maxLength={100} value={meta[k] || ''} onChange={(e) => setMeta((m) => ({ ...m, [k]: e.target.value }))} /></Field>
-              ))}
-            </div>
-          </details>
-          <Field label="Note on the bill (optional)" id="note"><input id="note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-          <p className="hint">Saving takes the stock for every line in the same step, and links each stock change to this bill.</p>
+          <BillDetails meta={meta} setMeta={setMeta} />
+          <Field label="Note on the bill (optional)" id="note" hint="Printed at the bottom of the bill, like a guarantee period or a thank-you."><input id="note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         </div>
         <div className="card grow1 totals">
           <div className="t-row"><span>{taxMode === 'none' ? 'Subtotal' : 'Taxable value'}</span><span>{money(preview.sums.taxablePaise)}</span></div>
@@ -125,7 +118,8 @@ export default function NewBill({ ctx }) {
           {taxMode === 'inter' && <div className="t-row muted"><span>IGST</span><span>{money(preview.sums.igstPaise)}</span></div>}
           <div className="t-row muted"><span>Round off</span><span>{formatPaise(preview.sums.roundOffPaise)}</span></div>
           <div className="t-row total"><span>Total</span><span>{money(preview.sums.totalPaise)}</span></div>
-          <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save and print'}</button>
+          <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save bill'}</button>
+          <p className="hint">Saving takes these items off stock. You can print the bill on the next screen.</p>
         </div>
       </div>
     </div>

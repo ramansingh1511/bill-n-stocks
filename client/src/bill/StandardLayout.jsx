@@ -13,6 +13,8 @@ export default function StandardLayout({ inv }) {
   const s = inv.seller;
   const b = inv.buyer;
   const isTax = inv.kind === 'tax_invoice';
+  /** A date typed with the date picker prints like the bill date; anything else as typed. */
+const showMeta = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? printDate(v) : v || '');
   const metaCells = INVOICE_META_FIELDS.filter(([k]) => k !== 'irn');
   const hsn = new Map();
   for (const it of inv.items) {
@@ -46,7 +48,7 @@ export default function StandardLayout({ inv }) {
             <td><small>Dated</small><br /><b>{printDate(inv.date)}</b></td>
           </tr>
           {[0, 2, 4].map((n) => (
-            <tr key={n}>{metaCells.slice(n, n + 2).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{inv.meta[k] || ''}</b></td>)}</tr>
+            <tr key={n}>{metaCells.slice(n, n + 2).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{showMeta(inv.meta[k])}</b></td>)}</tr>
           ))}
           <tr>
             <td rowSpan={4} className="party">
@@ -57,10 +59,10 @@ export default function StandardLayout({ inv }) {
               State Name : {state(b.stateCode)}<br />
               Place of Supply : {STATE_CODES[inv.placeOfSupply]}
             </td>
-            {metaCells.slice(6, 8).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{inv.meta[k] || ''}</b></td>)}
+            {metaCells.slice(6, 8).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{showMeta(inv.meta[k])}</b></td>)}
           </tr>
           {[8, 10].map((n) => (
-            <tr key={n}>{metaCells.slice(n, n + 2).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{inv.meta[k] || ''}</b></td>)}</tr>
+            <tr key={n}>{metaCells.slice(n, n + 2).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{showMeta(inv.meta[k])}</b></td>)}</tr>
           ))}
           <tr><td colSpan={2}><small>Terms of Delivery</small><br /><b>{inv.meta.termsOfDelivery || ''}</b></td></tr>
         </tbody>
