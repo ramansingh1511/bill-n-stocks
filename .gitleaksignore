@@ -1,0 +1,4 @@
+# Made-up test values that the scan took for secrets. Each line names one finding in one commit, so a real secret
+# anywhere else still fails the scan.
+# test/meta-standin.js: the stand-in for Meta's fake app secret (32 letters, never a real key), later made plainly fake.
+25b1d12bb16542b24d7226461d046a9d05a59164:test/meta-standin.js:generic-api-key:9

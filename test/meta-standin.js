@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 export const FAKE = Object.freeze({
   phoneNumberId: '100000000000001', otherPhoneNumberId: '100000000000002', wabaId: '200000000000001',
   token: 'EAAtestkey0000000000000000000000000000ONE', token2: 'EAAtestkey0000000000000000000000000000TWO',
-  appSecret: 'a1b2c3d4e5f60718293a4b5c6d7e8f90', displayNumber: '+91 90000 00001',
+  appSecret: 'a'.repeat(32), displayNumber: '+91 90000 00001', // all made up
 });
 
 export async function startMeta() {
