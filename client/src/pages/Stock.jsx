@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { get, post } from '../api.js';
+import { useMemo, useRef, useState } from 'react';
+import { get, newClientKey, post } from '../api.js';
 import { ErrorBox, Field, PanelHead, qty, todayIso, useLoad } from '../ui.jsx';
 import { checkPastDate } from '../../../shared/dates.js';
 import { hashQuery } from '../App.jsx';
@@ -73,6 +73,8 @@ function AddStock({ products, productId, onDone, onHide }) {
   const [head, setHead] = useState({ supplier: '', billNo: '', billDate: '' });
   const firstLine = () => { const p = products.find((x) => x.id === productId); return { productId: p ? p.id : '', designId: p?.designs.length === 1 ? p.designs[0].id : '', qty: '', cost: '', serials: '' }; };
   const [lines, setLines] = useState(() => [firstLine()]);
+  const [busy, setBusy] = useState(false);
+  const requestKey = useRef(newClientKey()); // the same key for every press of this delivery, so it is saved once
   const [err, setErr] = useState(null);
   const [ok, setOk] = useState('');
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
@@ -97,12 +99,15 @@ function AddStock({ products, productId, onDone, onHide }) {
       document.getElementById(`sl-p-${first - 1}`)?.focus();
       return;
     }
+    if (busy) return;
+    setBusy(true);
     try {
-      await post('/stock/receipts', { ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
+      await post('/stock/receipts', { requestKey: requestKey.current, ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
         ? { designId: l.designId, cost: l.cost, serials: l.serials.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean) }
         : { designId: l.designId, qty: l.qty, cost: l.cost })) });
+      requestKey.current = newClientKey();
       setOk('Stock saved. It shows in the list and on New bill now.'); setLines([firstLine()]); setHead({ supplier: '', billNo: '', billDate: '' }); onDone();
-    } catch (e) { setErr(e); }
+    } catch (e) { setErr(e); } finally { setBusy(false); }
   }
   return (
     <div className="panel">
@@ -153,7 +158,7 @@ function AddStock({ products, productId, onDone, onHide }) {
       })}
       <div className="actions">
         <button type="button" className="btn" onClick={() => setLines([...lines, { productId: '', designId: '', qty: '', cost: '', serials: '' }])}>Another product</button>
-        <button type="button" className="btn primary" onClick={save}>Save stock</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save stock'}</button>
       </div>
       <p className="hint">Sales and cancelled bills change stock by themselves. Every change is kept in the product's history.</p>
     </div>
@@ -165,16 +170,21 @@ function Adjust({ products, productId, onDone, onHide }) {
   const start = products.find((x) => x.id === productId);
   const [v, setV] = useState({ productId: start ? start.id : '', designId: start?.designs.length === 1 ? start.designs[0].id : '', kind: 'correction', qty: '', reason: '', unitIds: [] });
   useLeaveGuard(Boolean(v.qty || v.reason || v.unitIds.length), 'The stock correction is not saved yet.');
+  const [busy, setBusy] = useState(false);
+  const requestKey = useRef(newClientKey());
   const [err, setErr] = useState(null);
   const [ok, setOk] = useState('');
   const p = products.find((x) => x.id === v.productId);
   const units = useLoad(() => (p?.trackSerials ? get(`/products/${p.id}/units`) : Promise.resolve({ units: [] })), [p?.id]);
   async function save() {
     setErr(null); setOk('');
+    if (busy) return;
+    setBusy(true);
     try {
-      await post('/stock/adjustments', { designId: v.designId, kind: v.kind, qty: v.qty, reason: v.reason, unitIds: v.unitIds });
+      await post('/stock/adjustments', { requestKey: requestKey.current, designId: v.designId, kind: v.kind, qty: v.qty, reason: v.reason, unitIds: v.unitIds });
+      requestKey.current = newClientKey();
       setOk('Correction saved and logged.'); setV({ ...v, qty: '', reason: '', unitIds: [] }); onDone(); units.reload();
-    } catch (e) { setErr(e); }
+    } catch (e) { setErr(e); } finally { setBusy(false); }
   }
   return (
     <div className="panel">
@@ -199,7 +209,7 @@ function Adjust({ products, productId, onDone, onHide }) {
         <Field label={v.kind === 'damaged' ? 'How many' : 'Change (like -2 or 3)'} id="aq"><input id="aq" inputMode="decimal" value={v.qty} onChange={(e) => setV({ ...v, qty: e.target.value })} /></Field>
       )}
       <Field label="Reason" id="ar"><input id="ar" value={v.reason} maxLength={200} onChange={(e) => setV({ ...v, reason: e.target.value })} placeholder="Recount found 3, motor burnt…" /></Field>
-      <div className="actions"><button type="button" className="btn primary" onClick={save}>Save correction</button></div>
+      <div className="actions"><button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save correction'}</button></div>
       <p className="hint">Logged with your name, the time and the reason.</p>
     </div>
   );

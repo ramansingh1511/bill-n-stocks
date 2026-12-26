@@ -14,6 +14,7 @@ import { catalogRepo } from './repositories/catalog.js';
 import { customersRepo } from './repositories/customers.js';
 import { invoicesRepo } from './repositories/invoices.js';
 import { whatsappMessagesRepo, whatsappSettingsRepo } from './repositories/whatsapp.js';
+import { requestKeysRepo } from './repositories/requestKeys.js';
 import { createWhatsappService } from './services/whatsappService.js';
 import { createMetaClient } from './services/whatsapp/meta.js';
 import { renderBillPdf } from './lib/billPdf.js';
@@ -47,7 +48,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   async function shopRepos(shopId) {
     const sdb = await pool.get(shopId);
     return {
-      catalog: catalogRepo(sdb), customers: customersRepo(sdb), invoices: invoicesRepo(sdb), audit: auditRepo(sdb), whatsapp: whatsappMessagesRepo(sdb),
+      catalog: catalogRepo(sdb), customers: customersRepo(sdb), invoices: invoicesRepo(sdb), audit: auditRepo(sdb), whatsapp: whatsappMessagesRepo(sdb), requestKeys: requestKeysRepo(sdb),
       setNegativeStock: (on) => sdb.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', on ? 1 : 0, shopId),
     };
   }

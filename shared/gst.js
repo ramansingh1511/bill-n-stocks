@@ -32,6 +32,19 @@ export function parseRupees(text) {
   return Number(r) * 100 + Number(d.padEnd(2, '0'));
 }
 
+/**
+ * A discount percent as basis points: "1.1" → 110, "" → 0. Read as text, never through floating point, so every
+ * percent with up to 2 decimals from 0 to 100 is taken exactly. null when it isn't one.
+ */
+export function parseDiscount(text) {
+  const s = String(text ?? '').trim().replace(/%$/, '').trim();
+  if (s === '') return 0;
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return null;
+  const [w, d = ''] = s.split('.');
+  const bp = Number(w) * 100 + Number(d.padEnd(2, '0'));
+  return bp <= 10000 ? bp : null;
+}
+
 /** "2.5" → 2500 thousandths; null when not a valid quantity (at most 3 decimals, up to 1,00,000). */
 export function parseQty(text) {
   const s = String(text ?? '').replace(/[,\s]/g, '');

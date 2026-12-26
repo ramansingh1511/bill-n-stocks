@@ -3,6 +3,7 @@ import { publicId } from '../lib/ids.js';
 import { GST_RATES_BP, parseQty, parseRupees } from '../../shared/gst.js';
 import { checkHsn, cleanText } from '../../shared/validate.js';
 import { checkPastDate, dayOf } from '../../shared/dates.js';
+import { isRequestKey } from '../repositories/requestKeys.js';
 
 const UNITS = ['No.', 'Pcs', 'Set', 'Box', 'Kg', 'g', 'Metre', 'Litre', 'Pair', 'Roll', 'Bag', 'Dozen'];
 const MAX_DESIGNS = 100;
@@ -48,6 +49,15 @@ function cleanProduct(body) {
   if (Object.keys(errors).length) throw badRequest('Please fix the highlighted fields.', { fields: errors });
   return { name, nameKey: name.toLowerCase(), sku, hsn, unit, gstRateBp, pricePaise, priceIncludesTax: body.priceIncludesTax === true,
     trackSerials: body.trackSerials === true, lowStockMilli: low };
+}
+
+/** The first answer to a repeated save (same request key), marked as a repeat; null for a new save. */
+async function firstAnswer(requestKeys, user, body, kind) {
+  if (!isRequestKey(body?.requestKey)) return null;
+  const hit = await requestKeys.find(user.shopId, body.requestKey, kind);
+  if (!hit) return null;
+  if (!hit.sameKind) throw badRequest('Reload the page and try again (request key reused).');
+  return { ...hit.result, replayed: true };
 }
 
 export function createCatalogService({ shopRepos, clock, cache }) {
@@ -141,7 +151,9 @@ export function createCatalogService({ shopRepos, clock, cache }) {
      * Lines: [{ designId, qty, cost?, serials?: ['2GI-0003', ...] }]. For serial products the quantity is the count of serials.
      */
     async addStock(user, body) {
-      const { catalog, audit } = await shopRepos(user.shopId);
+      const { catalog, audit, requestKeys } = await shopRepos(user.shopId);
+      const repeat = await firstAnswer(requestKeys, user, body, 'stock_receipt');
+      if (repeat) return repeat;
       const lines = body.lines;
       if (!Array.isArray(lines) || !lines.length || lines.length > MAX_LINES) throw badRequest(`Add between 1 and ${MAX_LINES} lines.`);
       const supplier = cleanText(body.supplier ?? '', { max: 100 });
@@ -184,13 +196,16 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         if (taken.length) throw conflict('serial_taken', `These serial numbers are already in stock or sold: ${taken.slice(0, 10).join(', ')}.`);
       }
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'stock_added', target: billNo || supplier, detail: { lines: lines.length }, now }));
+      const result = { added: lines.length, receiptId };
+      if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_receipt', result, now));
       try {
         await catalog.run(statements);
       } catch (e) {
+        if (requestKeys.isClash(e)) return (await firstAnswer(requestKeys, user, body, 'stock_receipt')) || result;
         if (/UNIQUE/.test(e.message)) throw conflict('serial_taken', 'One of these serial numbers was added a moment ago on another device.');
         throw e;
       }
-      return { added: lines.length };
+      return result;
     },
 
     /**
@@ -199,7 +214,9 @@ export function createCatalogService({ shopRepos, clock, cache }) {
      */
     async adjust(user, body) {
       if (user.role !== 'owner') throw forbidden('Only the shop owner can correct stock.');
-      const { catalog, audit } = await shopRepos(user.shopId);
+      const { catalog, audit, requestKeys } = await shopRepos(user.shopId);
+      const repeat = await firstAnswer(requestKeys, user, body, 'stock_adjustment');
+      if (repeat) return repeat;
       const kind = body.kind;
       if (!['correction', 'damaged'].includes(kind)) throw badRequest('Pick correction or damaged.');
       const reason = cleanText(body.reason ?? '', { max: 200 });
@@ -228,9 +245,11 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       statements.push(...catalog.stockChange({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId: v.rowId, deltaMilli: delta,
         kind, note: reason, userId: user.id, userName: user.name, now }));
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: `stock_${kind}`, target: v.name, detail: { delta, reason }, now }));
+      if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_adjustment', { changed: true }, now));
       try {
         await catalog.run(statements);
       } catch (e) {
+        if (requestKeys.isClash(e)) return (await firstAnswer(requestKeys, user, body, 'stock_adjustment')) || { changed: true };
         if (/insufficient_stock/.test(e.message)) throw conflict('insufficient_stock', `That would take ${v.name} below zero.`);
         if (/unit_not_available/.test(e.message)) throw conflict('unit_not_available', 'Some of those pieces were sold a moment ago.');
         throw e;

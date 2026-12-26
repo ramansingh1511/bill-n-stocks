@@ -167,11 +167,12 @@ export function BackButton({ fallback = '', label = 'Back' }) {
  */
 export function useStackedTables(root) {
   useEffect(() => {
-    const el = root.current;
-    if (!el) return undefined;
+    // The page's main area may not exist yet when this first runs (Loading…, Sign in), so watch the whole page:
+    // tables that appear later still get their phone layout.
+    const el = window.document.body;
     const label = () => {
       for (const table of el.querySelectorAll('table:not(.lines)')) {
-        if (table.closest('.bill')) continue;
+        if (table.closest('.bill') || !table.closest('main')) continue;
         table.classList.add('stack');
         const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
         for (const tr of table.querySelectorAll('tbody tr')) {
@@ -180,10 +181,10 @@ export function useStackedTables(root) {
       }
     };
     label();
-    const obs = new MutationObserver(label);
+    const obs = new window.MutationObserver(label);
     obs.observe(el, { childList: true, subtree: true });
     return () => obs.disconnect();
-  }, [root]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** "1 bill", "2 bills". */

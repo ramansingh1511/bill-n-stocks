@@ -1,6 +1,6 @@
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId } from '../lib/ids.js';
-import { computeInvoice, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
+import { computeInvoice, parseDiscount, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
 import { checkDateRange, checkPastDate, dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
 import { INVOICE_META_FIELDS, cleanText } from '../../shared/validate.js';
 
@@ -116,9 +116,9 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         let discountBp = 0;
         if (l.discountPct !== undefined && l.discountPct !== '' && Number(l.discountPct) !== 0) {
           if (!flags.line_discounts) throw badRequest('Discounts are switched off for this shop.');
-          const d = Number(l.discountPct);
-          if (!Number.isFinite(d) || d < 0 || d > 100 || Math.round(d * 100) !== d * 100) throw badRequest(`${at}: a discount is a percent from 0 to 100.`);
-          discountBp = Math.round(d * 100);
+          const bp = parseDiscount(l.discountPct);
+          if (bp === null) throw badRequest(`${at}: a discount is a percent from 0 to 100, with at most 2 decimals, like 2.5.`);
+          discountBp = bp;
         }
         return { productRowId: v.rowId, variantRowId: v.variantRowId, description: v.name, design: v.design, hsn: v.hsn, unit: v.unit,
           qtyMilli, ratePaise, discountBp, gstRateBp: v.gstRateBp, rateIncludesTax: v.priceIncludesTax,

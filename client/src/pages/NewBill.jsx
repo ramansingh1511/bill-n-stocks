@@ -4,7 +4,7 @@ import { go, hashQuery } from '../App.jsx';
 import { ErrorBox, Field, Segmented, money, qty, todayIso, useLoad } from '../ui.jsx';
 import { checkPastDate } from '../../../shared/dates.js';
 import { clearLeaveGuard, useLeaveGuard } from '../dialog.jsx';
-import { STATE_CODES, computeInvoice, formatPaise, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
+import { STATE_CODES, computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
 import { EXAMPLES, whatsappNumber } from '../../../shared/validate.js';
 import BillDetails from './BillDetails.jsx';
 import ProductPicker from '../ProductPicker.jsx';
@@ -45,8 +45,9 @@ export default function NewBill({ ctx }) {
       if (!p) return null;
       const q = p.trackSerials ? l.unitIds.length * 1000 : parseQty(l.qty);
       const r = l.rate === '' ? p.pricePaise : parseRupees(l.rate);
-      if (!q || r === null) return null;
-      return { qtyMilli: q, ratePaise: r, discountBp: Math.round(Number(l.discountPct || 0) * 100), gstRateBp: p.gstRateBp, rateIncludesTax: p.priceIncludesTax, hsn: p.hsn };
+      const discountBp = flags.line_discounts ? parseDiscount(l.discountPct) : 0;
+      if (!q || r === null || discountBp === null) return null; // a wrong discount shows its message at the box, never an odd total
+      return { qtyMilli: q, ratePaise: r, discountBp, gstRateBp: p.gstRateBp, rateIncludesTax: p.priceIncludesTax, hsn: p.hsn };
     });
     const ok = ready.filter(Boolean);
     return { sums: computeInvoice(ok, taxMode), perLine: ready.map((x) => (x ? computeInvoice([x], taxMode).totalPaise - computeInvoice([x], taxMode).roundOffPaise : null)) };
@@ -339,7 +340,8 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
       <td className="c-qty" data-label="Qty">{product?.trackSerials ? <span className="qty-fixed">{line.unitIds.length}</span>
         : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={line.qty} onChange={(e) => update(i, { qty: e.target.value })} />}</td>
       <td className="c-rate" data-label="Rate (₹)"><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" value={line.rate} onChange={(e) => update(i, { rate: e.target.value })} /></td>
-      {flags.line_discounts && <td className="c-disc" data-label="Discount %"><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} /></td>}
+      {flags.line_discounts && <td className="c-disc" data-label="Discount %"><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" aria-invalid={parseDiscount(line.discountPct) === null || undefined} value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} />
+        {parseDiscount(line.discountPct) === null && <div className="bad small">A percent from 0 to 100, like 2.5.</div>}</td>}
       {taxMode !== 'none' && <td className="pad c-gst" data-label="GST">{product ? `${product.gstRateBp / 100}%` : '—'}</td>}
       <td className="num pad c-amt" data-label="Amount (₹)">{amount == null ? '—' : formatPaise(amount)}</td>
       <td className="c-remove"><button type="button" className="icon-btn" aria-label={`Remove line ${i + 1}`} onClick={remove}><span aria-hidden="true">×</span><span className="only-phone"> Remove this line</span></button></td>
