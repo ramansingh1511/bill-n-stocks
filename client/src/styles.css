@@ -65,7 +65,7 @@ td { padding: 9px 8px; border-bottom: 1px solid #f0f2f5; vertical-align: top; }
 .link-btn:hover, .btn:hover { border-color: var(--blue); }
 .link-btn.danger { color: var(--bad); border-color: #f5b7b1; }
 .side .link-btn { border: 0; background: none; font-weight: 400; min-height: 0; }
-.btn.small { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.btn.small { min-height: 40px; padding: 6px 12px; font-size: 14px; }
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .head .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .back { align-self: flex-start; }
@@ -298,3 +298,13 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .wa-hook { margin: 12px 0; }
 .ok-text { color: #15803d; } .warn { color: #b45309; }
 .quick-dates { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+
+/* Long words and big amounts stay inside their boxes */
+.bill, .bill td, .bill th { overflow-wrap: anywhere; word-break: break-word; }
+.stat .value { overflow-wrap: anywhere; font-size: clamp(18px, 5vw, 24px); }
+.low-item { flex-wrap: wrap; } .low-item > span { min-width: 0; overflow-wrap: anywhere; flex: 1 1 160px; }
+.low-item .link-btn { flex: none; white-space: nowrap; }
+/* Thumb-sized: the switch keeps its look but its tap area is 44 high */
+.switch { position: relative; }
+.switch::after { content: ''; position: absolute; inset: -7px -4px; }
+@media (max-width: 640px) { .icon-btn { min-height: 44px; } }

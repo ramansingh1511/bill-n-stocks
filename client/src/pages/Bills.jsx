@@ -38,7 +38,7 @@ export default function Bills({ ctx }) {
       </div>
       {showGst && <Segmented label="Book" value={book} onChange={reset(setBook)} options={[['gst', hasGstin ? 'Customers with GSTIN' : 'With GSTIN (old bills)', 'gst-text'], ['ng', 'Customers without GSTIN', 'ng-text']]} />}
       <div className="card grid4">
-        <Field label="Search" id="q"><input id="q" placeholder="Bill no. or customer" value={q} onChange={reset(setQ)} /></Field>
+        <Field label="Search" id="q"><input id="q" placeholder="Bill no. or customer, in the dates below" value={q} onChange={reset(setQ)} /></Field>
         <Field label="From" id="from" error={bad?.field === 'from' ? bad.message : undefined}><input id="from" type="date" max={today} value={from} onChange={(e) => pickFrom(e.target.value)} /></Field>
         <Field label="To" id="to" error={bad?.field === 'to' ? bad.message : undefined}><input id="to" type="date" min={from || undefined} max={today} value={to} onChange={reset(setTo)} /></Field>
         <Field label="Status" id="st"><select id="st" value={status} onChange={reset(setStatus)}><option value="">All</option><option value="saved">Saved</option><option value="cancelled">Cancelled</option></select></Field>
@@ -63,7 +63,10 @@ export default function Bills({ ctx }) {
             </tr>))}</tbody>
         </table>
         {bad && <p className="bad">{bad.message}</p>}
-        {!bad && first.data && !all.length && <p className="muted">No bills in these dates.</p>}
+        {!bad && first.data && !all.length && (q.trim()
+          ? <div className="empty"><p className="muted">No bill matches "{q.trim()}" from {from.split('-').reverse().join('/')} to {to.split('-').reverse().join('/')}. The search looks only in these dates.</p>
+            <button type="button" className="btn" onClick={() => { setPages([]); setFrom('2017-07-01'); setTo(today); }}>Search all dates</button></div>
+          : <p className="muted">No bills in these dates.</p>)}
         {next && <button type="button" className="btn" onClick={more}>Show more bills</button>}
         <p className="hint">A cancelled bill keeps its number and its stock went back.</p>
       </section>

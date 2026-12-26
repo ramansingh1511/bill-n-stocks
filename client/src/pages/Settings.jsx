@@ -164,13 +164,17 @@ function ActivityLine({ e }) {
 
 function Activity() {
   const { data } = useLoad(() => get('/shop/activity'), [], { pollMs: 30000 });
+  const [older, setOlder] = useState([]);
+  const next = older.length ? older[older.length - 1].next : data?.next;
+  const entries = [...(data?.entries || []), ...older.flatMap((p) => p.entries)];
   return (
     <section className="card grow1">
       <h2>Activity</h2>
-      {(data?.entries || []).map((e) => (
+      {entries.map((e) => (
         <ActivityLine key={`${e.at}-${e.id}-${e.action}`} e={e} />
       ))}
-      {data && !data.entries.length && <p className="muted">Nothing yet.</p>}
+      {data && !entries.length && <p className="muted">Nothing yet.</p>}
+      {next && <button type="button" className="btn" onClick={async () => setOlder([...older, await get(`/shop/activity?before=${next}`)])}>Show older activity</button>}
     </section>
   );
 }

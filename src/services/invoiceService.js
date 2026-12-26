@@ -81,6 +81,10 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const lines = body.lines;
       if (!Array.isArray(lines) || !lines.length) throw badRequest('Add at least one product.');
       if (lines.length > MAX_LINES) throw badRequest(`A bill can have at most ${MAX_LINES} lines.`);
+      const empty = lines.findIndex((l) => !l || typeof l !== 'object' || Array.isArray(l));
+      if (empty >= 0) throw badRequest(`Line ${empty + 1}: pick a product.`);
+      const note = body.note === undefined || body.note === null ? '' : cleanText(String(body.note), { max: 300, multiline: true });
+      if (note === null) throw badRequest('Keep the note on the bill to 300 letters or fewer.', { fields: { note: 'Keep it to 300 letters or fewer.' } });
       const variants = new Map((await catalog.variantsByIds(user.shopId, [...new Set(lines.map((l) => String(l.designId)))])).map((v) => [v.variantId, v]));
       const allUnitIds = lines.flatMap((l) => (Array.isArray(l.unitIds) ? l.unitIds.map(String) : []));
       const units = new Map((await catalog.unitsByIds(user.shopId, [...new Set(allUnitIds)])).map((u) => [u.id, u]));
@@ -132,7 +136,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         id: publicId(), book, fy: financialYear(date), date, kind: taxMode === 'none' ? 'bill_of_supply' : 'tax_invoice', customerRowId: customer?.rowId ?? null,
         seller: sellerOf(shop), buyer, placeOfSupply, taxMode, taxablePaise: sums.taxablePaise, cgstPaise: sums.cgstPaise, sgstPaise: sums.sgstPaise,
         igstPaise: sums.igstPaise, roundOffPaise: sums.roundOffPaise, totalPaise: sums.totalPaise, totalQtyMilli: sums.totalQtyMilli,
-        meta: cleanMeta(body.meta), note: cleanText(body.note ?? '', { max: 300, multiline: true }) ?? '', clientKey, createdBy: user.id, createdByName: user.name,
+        meta: cleanMeta(body.meta), note, clientKey, createdBy: user.id, createdByName: user.name,
       };
       const items = sums.lines.map((l) => ({ ...l, serials: l.serials.map(({ id, serial, design }) => ({ id, serial, design })) }));
       const statements = [
@@ -199,6 +203,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const { flags } = await cache.get(user.shopId);
       if (user.role !== 'owner' && !flags.staff_can_cancel) throw forbidden('Only the shop owner can cancel bills.');
       const reason = cleanText(body.reason ?? '', { max: 200 });
+      if (reason === null) throw badRequest('Keep the reason to 200 letters or fewer.', { fields: { reason: 'Keep it to 200 letters or fewer.' } });
       if (!reason) throw badRequest('Write why this bill is cancelled.', { fields: { reason: 'Write the reason.' } });
       const { catalog, invoices, audit } = await shopRepos(user.shopId);
       const inv = await invoices.get(user.shopId, String(id));
@@ -228,11 +233,12 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const { flags } = await cache.get(user.shopId);
       const { catalog, invoices } = await shopRepos(user.shopId);
       const today = dayOf(clock.now());
-      const [totals, recent, low] = await Promise.all([
+      const [totals, recent, low, lowCount] = await Promise.all([
         invoices.daily(user.shopId, today), invoices.recent(user.shopId, 6),
         flags.low_stock_alerts ? catalog.lowStock(user.shopId, 8) : Promise.resolve([]),
+        flags.low_stock_alerts ? catalog.lowCount(user.shopId) : Promise.resolve(0),
       ]);
-      return { today, totals, recent: recent.map(publicInvoice),
+      return { today, totals, recent: recent.map(publicInvoice), lowCount, // the list shows the 8 lowest; the count is all of them
         lowStock: low.map((p) => ({ id: p.id, name: p.name, stockMilli: p.stockMilli, lowStockMilli: p.lowStockMilli, unit: p.unit })) };
     },
   };

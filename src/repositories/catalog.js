@@ -33,6 +33,10 @@ export function catalogRepo(db) {
       const v = await db.all('SELECT * FROM variants WHERE product_id = ? AND shop_id = ? ORDER BY design', r.id, shopId);
       return attach([toProduct(r)], v.map(toVariant))[0];
     },
+    async skuTaken(shopId, sku, exceptRowId = 0) {
+      if (!sku) return false;
+      return Boolean(await db.get('SELECT 1 FROM products WHERE shop_id = ? AND sku = ? AND id <> ?', shopId, sku, exceptRowId));
+    },
     async nameTaken(shopId, nameKey, exceptRowId = 0) {
       return Boolean(await db.get('SELECT 1 FROM products WHERE shop_id = ? AND name_key = ? AND id <> ?', shopId, nameKey, exceptRowId));
     },
@@ -95,10 +99,17 @@ export function catalogRepo(db) {
         WHERE u.shop_id = ? AND u.product_id = ? AND u.status = 'in_stock' ORDER BY v.design, u.serial`, shopId, productRowId);
       return rows.map((r) => ({ id: r.public_id, serial: r.serial, variantId: r.variant_pid, design: r.design }));
     },
-    async serialsTaken(productRowId, serials) {
+    /**
+     * The product's pieces with these serial numbers, any capitals: { serial (as stored), status, rowId }. A piece
+     * taken off stock ('removed') can come back; one in stock or sold can't be added again.
+     */
+    async serialsKnown(productRowId, serials) {
       if (!serials.length) return [];
-      return (await db.all(`SELECT serial FROM stock_units WHERE product_id = ? AND serial IN (${serials.map(() => '?').join(',')})`, productRowId, ...serials)).map((r) => r.serial);
+      const lower = [...new Set(serials.map((s) => s.toLowerCase()))];
+      return (await db.all(`SELECT id, serial, status FROM stock_units WHERE product_id = ? AND lower(serial) IN (${lower.map(() => '?').join(',')})`, productRowId, ...lower))
+        .map((r) => ({ rowId: Number(r.id), serial: r.serial, status: r.status }));
     },
+    lowCount: async (shopId) => Number((await db.get('SELECT COUNT(*) AS n FROM products WHERE shop_id = ? AND is_low = 1', shopId)).n),
     async lowStock(shopId, limit = 10) {
       return (await db.all('SELECT * FROM products WHERE shop_id = ? AND is_low = 1 ORDER BY stock_milli LIMIT ?', shopId, limit)).map(toProduct);
     },
@@ -134,6 +145,10 @@ export function catalogRepo(db) {
     unitInsert: ({ shopId, variantRowId, productRowId, serial, now }) => [
       'INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at) VALUES (?, ?, ?, ?, ?, ?)',
       publicId(), shopId, variantRowId, productRowId, serial, now],
+    /** A piece taken off stock by a correction, back in stock with its own row, so its history stays one piece's. */
+    unitBack: ({ shopId, unitRowId, variantRowId, now }) => [
+      "UPDATE stock_units SET status = 'in_stock', variant_id = ?, invoice_id = NULL, added_at = ? WHERE id = ? AND shop_id = ? AND status = 'removed'",
+      variantRowId, now, unitRowId, shopId],
     unitStatus: ({ shopId, unitRowId, status, invoiceId = null }) => [
       'UPDATE stock_units SET status = ?, invoice_id = ? WHERE id = ? AND shop_id = ?', status, invoiceId, unitRowId, shopId],
     run: (statements) => db.batch(statements),

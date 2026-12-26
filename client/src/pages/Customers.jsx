@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { get, patch, post } from '../api.js';
+import { useRef, useState } from 'react';
+import { get, newClientKey, patch, post } from '../api.js';
 import { ErrorBox, Field, PanelHead, Segmented, useForm, useLoad } from '../ui.jsx';
 import { HINTS } from '../../../shared/validate.js';
 import { CUSTOMER_CHECKS, onGstin } from '../idFields.js';
@@ -16,6 +16,12 @@ export default function Customers({ ctx }) {
   const [conflict, setConflict] = useState(null);
   const pick = async (x) => { if (editing && !(await okToLeave())) return; setNotice(''); setConflict(null); setEditing(x); }; // null: adding; a customer: editing
   const { data, error, reload } = useLoad(() => get(`/customers?book=${book}&q=${encodeURIComponent(q)}`), [book, q]);
+  const [more, setMore] = useState({ for: '', pages: [] }); // later pages, for the list they were loaded for
+  const listKey = `${book}|${q}|${data?.next ?? ''}`;
+  const pages = more.for === listKey ? more.pages : [];
+  const all = [...(data?.customers || []), ...pages.flatMap((p) => p.customers)];
+  const next = pages.length ? pages[pages.length - 1].next : data?.next;
+  const loadMore = async () => setMore({ for: listKey, pages: [...pages, await get(`/customers?book=${book}&q=${encodeURIComponent(q)}&after=${encodeURIComponent(next)}`)] });
   return (
     <div className="page">
       <div className="head">
@@ -27,15 +33,16 @@ export default function Customers({ ctx }) {
         options={[['gst', `With GSTIN · ${data?.counts?.gst ?? 0}`, 'gst-text'], ['ng', `Without GSTIN · ${data?.counts?.ng ?? 0}`, 'ng-text']]} />}
       <div className="row">
         <section className="grow2">
-          <div className="card"><Field label="Search" id="cq"><input id="cq" placeholder={book === 'gst' ? 'Name or GSTIN' : 'Name'} value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>
+          <div className="card"><Field label="Search" id="cq"><input id="cq" placeholder={book === 'gst' ? 'Name, GSTIN or phone' : 'Name or phone'} value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>
           <ErrorBox error={error} />
           <div className="card scroll-x">
             <table>
               <thead><tr><th>Name</th><th>{book === 'gst' ? 'GSTIN' : 'Phone'}</th><th>City</th><th>State</th><th /></tr></thead>
-              <tbody>{(data?.customers || []).map((c) => (
+              <tbody>{all.map((c) => (
                 <tr key={c.id}><td><b>{c.name}</b></td><td>{book === 'gst' ? c.gstin : c.phone}</td><td>{c.city}</td><td>{STATE_CODES[c.stateCode]}</td>
                   <td><button type="button" className="link-btn" onClick={() => pick(c)}>Edit</button></td></tr>))}</tbody>
             </table>
+            {next && <button type="button" className="btn" onClick={loadMore}>Show more customers</button>}
             {data && !data.customers.length && (q ? <p className="muted">No customer matches "{q}".</p>
               : <div className="empty"><p className="muted">No customers in this list yet. You can also add one while making a bill.</p><button type="button" className="btn primary" onClick={() => pick('new')}>Add a customer</button></div>)}
           </div>
@@ -51,11 +58,12 @@ export default function Customers({ ctx }) {
 function CustomerForm({ book, customer, shopState, onSaved, onHide, conflict, onConflict }) {
   const f = useForm(customer ? { ...customer, gstin: customer.gstin || '' } : { name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' }, CUSTOMER_CHECKS, { onConflict });
   useLeaveGuard(f.dirty, customer ? `Changes to ${customer.name} are not saved yet.` : 'The new customer is not saved yet.');
+  const requestKey = useRef(newClientKey()); // a new customer sent twice is added once
   const save = (e) => {
     e.preventDefault();
     f.submit(async (v) => {
       if (customer) await patch(`/customers/${customer.id}`, { ...v, version: customer.version });
-      else await post('/customers', { ...v, book });
+      else await post('/customers', { ...v, book, requestKey: requestKey.current });
       onSaved(v.name);
     });
   };

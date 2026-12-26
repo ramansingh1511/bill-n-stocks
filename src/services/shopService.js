@@ -35,6 +35,12 @@ function cleanShopFields(body, allowed) {
     if (k === 'bankIfsc') { const v = compactId(body.bankIfsc); const e = checkIfsc(v); if (e) errors.bankIfsc = e; else out.bankIfsc = v; continue; }
     if (k === 'nonGstMode') { if (!['bill_of_supply', 'tax_invoice'].includes(body.nonGstMode)) errors.nonGstMode = 'Pick how bills without GST are made.'; else out.nonGstMode = body.nonGstMode; continue; }
     if (k === 'invoiceLayout') { if (!['standard', 'compact'].includes(body.invoiceLayout)) errors.invoiceLayout = 'Pick a bill layout.'; else out.invoiceLayout = body.invoiceLayout; continue; }
+    if (k === 'email') {
+      const v = String(body.email ?? '').trim();
+      if (v && (v.length > 120 || !/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[A-Za-z]{2,}$/.test(v))) errors.email = 'Enter an email address like shop@example.com, or leave it empty.';
+      else out.email = v;
+      continue;
+    }
     if (['address', 'terms', 'declaration'].includes(k)) text(k, 500, true); else text(k);
   }
   if (out.gstin && out.stateCode && out.gstin.slice(0, 2) !== out.stateCode) errors.stateCode = `The GSTIN is registered in ${STATE_CODES[out.gstin.slice(0, 2)]} (code ${out.gstin.slice(0, 2)}). Pick that state, or check the GSTIN.`;
@@ -171,7 +177,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
     },
 
     async setFlag(user, key, on) {
-      if (!(key in FLAG_DEFAULTS)) throw notFound('No such setting.');
+      if (!Object.hasOwn(FLAG_DEFAULTS, key)) throw notFound('No such setting.');
       if (typeof on !== 'boolean') throw badRequest('Send on as true or false.');
       const now = clock.now();
       if (key === 'allow_negative_stock') {

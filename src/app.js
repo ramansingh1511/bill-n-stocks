@@ -75,9 +75,11 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   // The owner's activity page: people and settings (main database) and stock and bills (the shop's own), newest first.
   const shopsApi = Object.assign(Object.create(shopService), {
     async audit(user, before) {
-      const b = before ? Number(before) : null;
-      const [a, s] = await Promise.all([mainAudit.list(user.shopId, { before: null, limit: 200 }), (await shopRepos(user.shopId)).audit.list(user.shopId, { limit: 200 })]);
-      return [...a, ...s].filter((e) => !b || e.at < b).sort((x, y) => y.at - x.at).slice(0, 50);
+      const b = before && Number.isFinite(Number(before)) ? Number(before) : null;
+      const [a, s] = await Promise.all([mainAudit.list(user.shopId, { beforeAt: b, limit: 51 }), (await shopRepos(user.shopId)).audit.list(user.shopId, { beforeAt: b, limit: 51 })]);
+      const all = [...a, ...s].sort((x, y) => y.at - x.at);
+      const entries = all.slice(0, 50);
+      return { entries, next: all.length > 50 ? entries[entries.length - 1].at : null };
     },
   });
 

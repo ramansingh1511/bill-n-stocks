@@ -2,9 +2,23 @@ import { post } from '../api.js';
 import { ErrorBox, Field, useForm , BackButton } from '../ui.jsx';
 import { checkPassword } from '../../../shared/validate.js';
 
-export default function Login({ onDone }) {
+export default function Login({ onDone, again = false }) {
   const f = useForm({ username: '', password: '' });
-  const submit = (e) => { e.preventDefault(); f.submit(async (v) => { await post('/auth/login', v); onDone(); }); };
+  const submit = (e) => { e.preventDefault(); f.submit(async (v) => { await post('/auth/login', v); await onDone(); }); };
+  if (again) {
+    // Signed out while something was typed (the session ran out, or the password changed on another device):
+    // sign in over the page, so the work stays.
+    return (
+      <form onSubmit={submit} noValidate>
+        <h2 id="modal-title">Sign in again to keep your work</h2>
+        <p id="modal-body" className="modal-body">You were signed out on this device. What you typed is still here and is not saved yet. Sign in, then save it.</p>
+        <ErrorBox error={f.error} />
+        <Field label="Username" id="re-username"><input id="re-username" autoComplete="username" autoCapitalize="none" value={f.values.username} onChange={f.set('username')} /></Field>
+        <Field label="Password" id="re-password"><input id="re-password" type="password" autoComplete="current-password" value={f.values.password} onChange={f.set('password')} /></Field>
+        <div className="modal-actions"><button className="btn primary" disabled={f.busy}>{f.busy ? 'Signing in…' : 'Sign in'}</button></div>
+      </form>
+    );
+  }
   return (
     <div className="login">
       <section className="login-side">

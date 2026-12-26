@@ -27,6 +27,7 @@ export default function NewBill({ ctx }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const clientKey = useRef(newClientKey()); // the same key for every retry of this bill
+  const running = useRef(false); // a second press before the page redraws sends nothing more
   const waReady = Boolean(ctx.me.whatsapp?.ready);
   const [wa, setWa] = useState({ send: Boolean(ctx.me.whatsapp?.sendByDefault), phone: '' });
 
@@ -121,7 +122,8 @@ export default function NewBill({ ctx }) {
           : { designId: l.designId, qty: l.qty, rate: l.rate, discountPct: l.discountPct };
       }),
     };
-    setBusy(true);
+    if (running.current) return;
+    running.current = true; setBusy(true);
     try {
       const { invoice, whatsapp } = await post('/invoices', body);
       // The bill is saved either way; a WhatsApp problem is shown on the bill, where it can be sent again.
@@ -134,7 +136,7 @@ export default function NewBill({ ctx }) {
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
       setError(e); products.reload(); setStockRound((r) => r + 1);
-    } finally { setBusy(false); }
+    } finally { running.current = false; setBusy(false); }
   }
 
   if (!canGst && !canNg) {
@@ -254,7 +256,14 @@ function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, set
 function QuickCustomer({ shopState, book, onSaved, onCancel }) {
   const [v, setV] = useState({ name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' });
   const [err, setErr] = useState(null);
-  const save = async () => { try { onSaved(await post('/customers', { book, ...v })); } catch (e) { setErr(e); } };
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const requestKey = useRef(newClientKey()); // a double press adds the customer once
+  const save = async () => {
+    if (running.current) return; // a second press before the page redraws
+    running.current = true; setBusy(true);
+    try { onSaved(await post('/customers', { book, ...v, requestKey: requestKey.current })); } catch (e) { setErr(e); } finally { running.current = false; setBusy(false); }
+  };
   return (
     <div className="quick">
       <ErrorBox error={err} showFields />
@@ -263,7 +272,7 @@ function QuickCustomer({ shopState, book, onSaved, onCancel }) {
         : <select aria-label="State" value={v.stateCode} onChange={(e) => setV({ ...v, stateCode: e.target.value })}>{Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>}
       <input aria-label="Address" placeholder="Address" value={v.address} onChange={(e) => setV({ ...v, address: e.target.value })} />
       <input aria-label="City" placeholder="City" value={v.city} onChange={(e) => setV({ ...v, city: e.target.value })} />
-      <div className="actions"><button type="button" className="btn primary" onClick={save}>Save customer</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+      <div className="actions"><button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save customer'}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
     </div>
   );
 }

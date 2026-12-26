@@ -44,7 +44,7 @@ export default function Stock({ ctx }) {
               <tbody>{products.map((p) => (
                 <tr key={p.id}>
                   <td><b>{p.name}</b>{p.trackSerials && <div className="small muted">Serial numbers</div>}</td>
-                  <td className="small">{p.designs.filter((d) => d.design).map((d) => `${d.design} ${qty(d.stockMilli)}`).join(' · ') || '—'}</td>
+                  <td className="small">{p.designs.length > 1 ? p.designs.filter((d) => d.design || d.stockMilli).map((d) => `${d.design || 'Default'} ${qty(d.stockMilli)}`).join(' · ') : '—'}</td>
                   <td className={`num ${p.isLow ? 'bad' : ''}`}><b>{qty(p.stockMilli)}</b> {p.unit}</td>
                   <td className="num">{p.lowStockMilli ? qty(p.lowStockMilli) : ''}</td>
                   <td><div className="row-actions">
@@ -74,6 +74,7 @@ function AddStock({ products, productId, onDone, onHide }) {
   const firstLine = () => { const p = products.find((x) => x.id === productId); return { productId: p ? p.id : '', designId: p?.designs.length === 1 ? p.designs[0].id : '', qty: '', cost: '', serials: '' }; };
   const [lines, setLines] = useState(() => [firstLine()]);
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const requestKey = useRef(newClientKey()); // the same key for every press of this delivery, so it is saved once
   const [err, setErr] = useState(null);
   const [ok, setOk] = useState('');
@@ -99,15 +100,15 @@ function AddStock({ products, productId, onDone, onHide }) {
       document.getElementById(`sl-p-${first - 1}`)?.focus();
       return;
     }
-    if (busy) return;
-    setBusy(true);
+    if (running.current) return; // a second press before the page redraws
+    running.current = true; setBusy(true);
     try {
       await post('/stock/receipts', { requestKey: requestKey.current, ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
         ? { designId: l.designId, cost: l.cost, serials: l.serials.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean) }
         : { designId: l.designId, qty: l.qty, cost: l.cost })) });
       requestKey.current = newClientKey();
       setOk('Stock saved. It shows in the list and on New bill now.'); setLines([firstLine()]); setHead({ supplier: '', billNo: '', billDate: '' }); onDone();
-    } catch (e) { setErr(e); } finally { setBusy(false); }
+    } catch (e) { setErr(e); } finally { running.current = false; setBusy(false); }
   }
   return (
     <div className="panel">
@@ -133,7 +134,7 @@ function AddStock({ products, productId, onDone, onHide }) {
             {p && p.designs.length > 1 && (
               <Field label="Design or colour" id={`sl-d-${i}`}>
                 <select id={`sl-d-${i}`} aria-label={`Line ${i + 1} design`} value={l.designId} onChange={(e) => up(i, { designId: e.target.value })}>
-                  <option value="">Pick the design…</option>{p.designs.map((d) => <option key={d.id} value={d.id}>{d.design}</option>)}</select>
+                  <option value="">Pick the design…</option>{p.designs.map((d) => <option key={d.id} value={d.id}>{d.design || 'Default'}</option>)}</select>
               </Field>
             )}
             {p?.trackSerials ? (
@@ -171,6 +172,7 @@ function Adjust({ products, productId, onDone, onHide }) {
   const [v, setV] = useState({ productId: start ? start.id : '', designId: start?.designs.length === 1 ? start.designs[0].id : '', kind: 'correction', qty: '', reason: '', unitIds: [] });
   useLeaveGuard(Boolean(v.qty || v.reason || v.unitIds.length), 'The stock correction is not saved yet.');
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const requestKey = useRef(newClientKey());
   const [err, setErr] = useState(null);
   const [ok, setOk] = useState('');
@@ -178,13 +180,13 @@ function Adjust({ products, productId, onDone, onHide }) {
   const units = useLoad(() => (p?.trackSerials ? get(`/products/${p.id}/units`) : Promise.resolve({ units: [] })), [p?.id]);
   async function save() {
     setErr(null); setOk('');
-    if (busy) return;
-    setBusy(true);
+    if (running.current) return; // a second press before the page redraws
+    running.current = true; setBusy(true);
     try {
       await post('/stock/adjustments', { requestKey: requestKey.current, designId: v.designId, kind: v.kind, qty: v.qty, reason: v.reason, unitIds: v.unitIds });
       requestKey.current = newClientKey();
       setOk('Correction saved and logged.'); setV({ ...v, qty: '', reason: '', unitIds: [] }); onDone(); units.reload();
-    } catch (e) { setErr(e); } finally { setBusy(false); }
+    } catch (e) { setErr(e); } finally { running.current = false; setBusy(false); }
   }
   return (
     <div className="panel">
@@ -195,7 +197,7 @@ function Adjust({ products, productId, onDone, onHide }) {
         describe={(x) => ({ note: `${qty(x.stockMilli)} in stock` })}
         onPick={(id) => { if (id === v.productId) return; const np = products.find((x) => x.id === id); setV({ ...v, productId: id, designId: np?.designs.length === 1 ? np.designs[0].id : '', unitIds: [] }); }} /></Field>
       {p && p.designs.length > 1 && <Field label="Design" id="ad"><select id="ad" value={v.designId} onChange={(e) => setV({ ...v, designId: e.target.value })}>
-        <option value="">Pick the design…</option>{p.designs.map((d) => <option key={d.id} value={d.id}>{d.design} · {qty(d.stockMilli)}</option>)}</select></Field>}
+        <option value="">Pick the design…</option>{p.designs.map((d) => <option key={d.id} value={d.id}>{d.design || 'Default'} · {qty(d.stockMilli)}</option>)}</select></Field>}
       <fieldset className="radios"><legend>Type</legend>
         <label><input type="radio" name="kind" checked={v.kind === 'correction'} onChange={() => setV({ ...v, kind: 'correction' })} /> Correction after a count</label>
         <label><input type="radio" name="kind" checked={v.kind === 'damaged'} onChange={() => setV({ ...v, kind: 'damaged' })} /> Damaged or returned to supplier</label>

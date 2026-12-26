@@ -61,10 +61,33 @@ function Shell() {
   useStackedTables(mainRef);
   useEffect(() => { if (!flash) return undefined; const t = setTimeout(() => setFlash(''), 8000); return () => clearTimeout(t); }, [flash]);
 
+  const [again, setAgain] = useState(false); // signed out with unsaved work: sign in over the page
   async function loadMe() {
     try { setMe(await get('/me')); } catch { setMe(null); }
   }
-  useEffect(() => { setSignedOutHandler(() => setMe(null)); loadMe(); }, []);
+  useEffect(() => {
+    setSignedOutHandler(() => { if (guardActive()) setAgain(true); else setMe(null); });
+    loadMe();
+  }, []);
+  // The shop's switches and details, read again every half minute while the page is open, so a change made on
+  // another device reaches this one, as Settings promises.
+  useEffect(() => {
+    if (!me || again) return undefined;
+    const tick = async () => {
+      if (window.document.visibilityState !== 'visible') return;
+      const now = await get('/me').catch(() => null);
+      if (now && JSON.stringify(now) !== JSON.stringify(me)) setMe(now);
+    };
+    const t = setInterval(tick, 30_000);
+    window.document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(t); window.document.removeEventListener('visibilitychange', tick); };
+  }, [me, again]);
+  async function signedInAgain() {
+    const now = await get('/me').catch(() => null);
+    if (!now) return;
+    if (now.user.id !== me?.user?.id) { clearLeaveGuard(); setAgain(false); setMe(now); go(''); return; } // someone else: their own fresh page
+    setMe(now); setAgain(false);
+  }
   useEffect(() => setMenuOpen(false), [route.join('/')]);
 
   if (me === undefined) return <div className="center muted">Loading…</div>;
@@ -128,6 +151,11 @@ function Shell() {
         {flash && <div className="ok flash" role="status">{flash} <button type="button" className="link-btn" onClick={() => setFlash('')}>Dismiss</button></div>}
         {body}
       </main>
+      {again && (
+        <div className="modal-backdrop">
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><Login again onDone={signedInAgain} /></div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { isRequestKey } from '../repositories/requestKeys.js';
 import { STATE_CODES } from '../../shared/gst.js';
 import { checkGstin, compactId, checkName, checkPhone, cleanText } from '../../shared/validate.js';
 
@@ -33,17 +34,41 @@ export function createCustomerService({ shopRepos, clock }) {
       const { customers } = await shopRepos(user.shopId);
       const book = bookOf(q.book || 'gst');
       const search = typeof q.q === 'string' ? q.q.trim().slice(0, 60) : '';
-      const after = typeof q.after === 'string' ? q.after.slice(0, 100) : '';
-      const [rows, counts] = await Promise.all([customers.list(user.shopId, book, { q: search, after }), after ? null : customers.count(user.shopId)]);
-      return { customers: rows.map(publicCustomer), counts, next: rows.length === 50 ? rows[rows.length - 1].name.toLowerCase() : null };
+      let after = null; // "name|rowId" of the last customer on the previous page
+      if (typeof q.after === 'string' && q.after) {
+        const i = q.after.lastIndexOf('|');
+        const id = Number(q.after.slice(i + 1));
+        if (i < 0 || !Number.isInteger(id)) throw badRequest('Reload the page and try again (list position not understood).');
+        after = { name: q.after.slice(0, i).slice(0, 100), id };
+      }
+      const [rows, counts] = await Promise.all([customers.list(user.shopId, book, { q: search, after, limit: 51 }), after ? null : customers.count(user.shopId)]);
+      const page = rows.slice(0, 50);
+      const last = page[page.length - 1];
+      return { customers: page.map(publicCustomer), counts, next: rows.length > 50 ? `${last.name.toLowerCase()}|${last.rowId}` : null };
     },
     async create(user, body) {
-      const { customers } = await shopRepos(user.shopId);
+      const { customers, requestKeys } = await shopRepos(user.shopId);
+      const key = isRequestKey(body.requestKey) ? body.requestKey : null;
+      const firstTime = async () => {
+        const hit = key && await requestKeys.find(user.shopId, key, 'customer');
+        if (!hit) return null;
+        const c = await customers.get(user.shopId, hit.result.id);
+        return c ? { ...publicCustomer(c), replayed: true } : null;
+      };
+      const repeat = await firstTime();
+      if (repeat) return repeat;
       const c = cleanCustomer(body, bookOf(body.book));
       if (c.gstin && await customers.gstinTaken(user.shopId, c.book, c.gstin)) {
         throw conflict('gstin_taken', 'A customer with this GSTIN is already in the book.', { fields: { gstin: 'Already in the book.' } });
       }
-      const pid = await customers.create(user.shopId, c, clock.now());
+      const now = clock.now();
+      let pid;
+      try {
+        pid = await customers.create(user.shopId, c, now, key ? [(id) => requestKeys.statement(user.shopId, key, 'customer', { id }, now)] : []);
+      } catch (e) {
+        if (requestKeys.isClash(e)) { const first = await firstTime(); if (first) return first; }
+        throw e;
+      }
       return publicCustomer(await customers.get(user.shopId, pid));
     },
     async update(user, pid, body) {

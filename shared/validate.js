@@ -35,6 +35,7 @@ export function checkUsername(u) {
 
 export function checkName(name) {
   const n = cleanText(name, { max: LIMITS.nameMax });
+  if (n === null && String(name ?? '').trim().length > LIMITS.nameMax) return `Keep the name to ${LIMITS.nameMax} letters or fewer.`;
   if (n === null || !n) return 'Enter a name.';
   if (/[<>]/.test(n)) return 'The name has characters that are not allowed.';
   return null;

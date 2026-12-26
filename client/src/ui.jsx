@@ -8,13 +8,15 @@ export const qty = formatQty;
 export function useLoad(fn, deps = [], { pollMs = 0 } = {}) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
   const alive = useRef(true);
+  const latest = useRef(0); // an older answer that arrives late never replaces a newer one (a fast-typed search)
   const run = useCallback(async (quiet = false) => {
+    const mine = ++latest.current;
     if (!quiet) setState((s) => ({ ...s, loading: true }));
     try {
       const data = await fn();
-      if (alive.current) setState({ data, error: null, loading: false });
+      if (alive.current && mine === latest.current) setState({ data, error: null, loading: false });
     } catch (error) {
-      if (alive.current) setState((s) => ({ data: quiet ? s.data : null, error, loading: false }));
+      if (alive.current && mine === latest.current) setState((s) => ({ data: quiet ? s.data : null, error, loading: false }));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
@@ -94,6 +96,7 @@ export function useForm(initial, checks = {}, { onConflict } = {}) {
   const [errors, setErrors] = useState({});
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const running = useRef(false); // a second press before the page redraws must not send the form again
   const recheck = (k, value) => setErrors((old) => {
     if (!(k in old) || !old[k]) return old;
     const next = { ...old };
@@ -112,12 +115,14 @@ export function useForm(initial, checks = {}, { onConflict } = {}) {
     });
   };
   async function submit(fn) {
+    if (running.current) return undefined;
+    running.current = true;
     setBusy(true); setError(null); setErrors({});
     try { const r = await fn(values); setBaseline((b) => (b === baseline ? values : b)); return r; } catch (e) {
       // Someone else saved first: hand over their version so the form can show it, as the message says.
       if (e.code === 'changed' && e.extra?.current && onConflict) { onConflict(e.extra.current, e); return undefined; }
       setError(e); setErrors(e.fields || {}); return undefined;
-    } finally { setBusy(false); }
+    } finally { running.current = false; setBusy(false); }
   }
   const dirty = Object.keys(values).some((k) => String(values[k] ?? '') !== String(baseline[k] ?? ''));
   return { values, setValues, set, setValue, blur, errors, error, busy, submit, setError, dirty };

@@ -33,7 +33,7 @@ function cleanDesigns(list) {
 function cleanProduct(body) {
   const errors = {};
   const name = cleanText(body.name, { max: 100 });
-  if (!name) errors.name = 'Enter the product name.';
+  if (!name) errors.name = String(body.name ?? '').trim().length > 100 ? 'Keep the product name to 100 letters or fewer.' : 'Enter the product name.';
   const sku = body.sku == null || body.sku === '' ? null : cleanText(body.sku, { max: 40 });
   if (sku === null && body.sku) errors.sku = 'Keep the SKU under 40 characters.';
   const hsn = String(body.hsn ?? '').trim();
@@ -60,6 +60,8 @@ async function firstAnswer(requestKeys, user, body, kind) {
   return { ...hit.result, replayed: true };
 }
 
+const skuTaken = () => conflict('sku_taken', 'A product with this SKU already exists.', { fields: { sku: 'A product with this SKU already exists.' } });
+
 export function createCatalogService({ shopRepos, clock, cache }) {
   async function canEditProducts(user) {
     if (user.role !== 'owner') throw forbidden('Only the shop owner can add or change products.');
@@ -85,13 +87,15 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       let designs = cleanDesigns(body.designs);
       if (!designs.length) designs = [''];
       if (await catalog.nameTaken(user.shopId, f.nameKey)) throw conflict('name_taken', 'A product with this name already exists.', { fields: { name: 'A product with this name already exists.' } });
+      if (await catalog.skuTaken(user.shopId, f.sku)) throw skuTaken();
       const now = clock.now();
       try {
         const pid = await catalog.createProduct(user.shopId, f, designs, now,
           audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'product_added', target: f.name, now }));
         return publicProduct(await catalog.getProduct(user.shopId, pid));
       } catch (e) {
-        if (/UNIQUE/.test(e.message)) throw conflict('name_taken', 'A product with this name or SKU already exists.', { fields: { name: 'Already exists.' } });
+        if (/UNIQUE/.test(e.message) && /sku/i.test(e.message)) throw skuTaken();
+        if (/UNIQUE/.test(e.message)) throw conflict('name_taken', 'A product with this name already exists.', { fields: { name: 'A product with this name already exists.' } });
         throw e;
       }
     },
@@ -107,8 +111,14 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         throw badRequest('Serial numbers can be switched on or off only while the product has no stock.', { fields: { trackSerials: 'This product has stock, so this can\'t change now. Sell it, or take it off with Stock > Correct stock, until it shows 0; then change this.' } });
       }
       if (await catalog.nameTaken(user.shopId, f.nameKey, p.rowId)) throw conflict('name_taken', 'A product with this name already exists.', { fields: { name: 'Already exists.' } });
-      const addDesigns = cleanDesigns(body.addDesigns);
+      if (await catalog.skuTaken(user.shopId, f.sku, p.rowId)) throw skuTaken();
       const setActive = [];
+      // A design that differs from one the product has only in capitals is that same design (switched back on if off).
+      const addDesigns = [];
+      for (const d of cleanDesigns(body.addDesigns)) {
+        const same = p.designs.find((x) => x.design.toLowerCase() === d.toLowerCase());
+        if (!same) { if (!addDesigns.some((x) => x.toLowerCase() === d.toLowerCase())) addDesigns.push(d); } else if (!same.active) setActive.push([same.id, true]);
+      }
       for (const [vid, on] of Object.entries(body.designsActive || {})) {
         const d = p.designs.find((x) => x.id === vid);
         if (!d || typeof on !== 'boolean') throw badRequest('Unknown design.');
@@ -116,8 +126,15 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         setActive.push([vid, on]);
       }
       const now = clock.now();
-      const ok = await catalog.updateProduct(user.shopId, p.rowId, body.version, f, { addDesigns, setActive }, now,
-        audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'product_changed', target: f.name, now }));
+      let ok;
+      try {
+        ok = await catalog.updateProduct(user.shopId, p.rowId, body.version, f, { addDesigns, setActive }, now,
+          audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'product_changed', target: f.name, now }));
+      } catch (e) {
+        if (/UNIQUE/.test(e.message) && /sku/i.test(e.message)) throw skuTaken();
+        if (/UNIQUE/.test(e.message)) throw conflict('name_taken', 'A product with this name already exists.', { fields: { name: 'Already exists.' } });
+        throw e;
+      }
       if (!ok) throw conflict('changed', 'Someone else changed this product a moment ago. The newest values are shown; check them and save again.', { current: publicProduct(await product(user, pid)) });
       return publicProduct(await product(user, pid));
     },
@@ -138,10 +155,14 @@ export function createCatalogService({ shopRepos, clock, cache }) {
     async history(user, pid, before) {
       const { catalog, audit } = await shopRepos(user.shopId);
       const p = await product(user, pid);
-      const movements = await catalog.movements(user.shopId, p.rowId, { before: before ? Number(before) : null });
+      const b = before ? Number(before) : null;
+      if (before && !Number.isInteger(b)) throw badRequest('Reload the page and try again (list position not understood).');
+      const rows = await catalog.movements(user.shopId, p.rowId, { before: b, limit: 51 });
+      const movements = rows.slice(0, 50);
+      const next = rows.length > 50 ? movements[movements.length - 1].id : null;
       // Purchase costs are the owner's business; staff see them only when the owner switches that on.
       const showCost = user.role === 'owner' || (await cache.get(user.shopId)).flags.staff_see_costs;
-      return { product: publicProduct(p), movements: showCost ? movements : movements.map(({ costPaise, ...m }) => ({ ...m, costPaise: null })) };
+      return { product: publicProduct(p), next, movements: showCost ? movements : movements.map(({ costPaise, ...m }) => ({ ...m, costPaise: null })) };
     },
 
     lowStock: async (user) => (await (await shopRepos(user.shopId)).catalog.lowStock(user.shopId)).map(publicProduct),
@@ -175,11 +196,12 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         let qty;
         let serials = [];
         if (v.trackSerials) {
-          if (!Array.isArray(l.serials) || !l.serials.length || l.serials.length > MAX_SERIALS) throw badRequest(`Line ${i + 1}: enter the serial number of each piece.`);
+          if (Array.isArray(l.serials) && l.serials.length > MAX_SERIALS) throw badRequest(`Line ${i + 1}: at most ${MAX_SERIALS} serial numbers in one line. Split the delivery into more lines.`);
+          if (!Array.isArray(l.serials) || !l.serials.length) throw badRequest(`Line ${i + 1}: enter the serial number of each piece.`);
           serials = l.serials.map((s) => cleanText(s, { max: 40 }));
           if (serials.some((s) => !s)) throw badRequest(`Line ${i + 1}: a serial number is empty or too long.`);
-          const seen = seenSerials.get(v.rowId) || new Set(); seenSerials.set(v.rowId, seen);
-          for (const s of serials) { if (seen.has(s)) throw badRequest(`Serial ${s} is entered twice.`); seen.add(s); }
+          const seen = seenSerials.get(v.rowId) || new Map(); seenSerials.set(v.rowId, seen);
+          for (const s of serials) { if (seen.has(s.toLowerCase())) throw badRequest(`Serial ${s} is entered twice.`); seen.set(s.toLowerCase(), { serial: s, v }); }
           qty = serials.length * 1000;
         } else {
           qty = parseQty(l.qty);
@@ -189,11 +211,18 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         if (l.cost && cost === null) throw badRequest(`Line ${i + 1}: enter the cost like 1250.50.`);
         statements.push(...catalog.stockChange({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId: v.rowId, deltaMilli: qty,
           kind: 'purchase', receiptRowSql: receiptId, costPaise: cost, note: '', userId: user.id, userName: user.name, now }));
-        for (const s of serials) statements.push(catalog.unitInsert({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId: v.rowId, serial: s, now }));
       }
-      for (const [productRowId, set] of seenSerials) {
-        const taken = await catalog.serialsTaken(productRowId, [...set]);
-        if (taken.length) throw conflict('serial_taken', `These serial numbers are already in stock or sold: ${taken.slice(0, 10).join(', ')}.`);
+      // Serial numbers count the same in any capitals. A piece taken off by a correction comes back as the same piece.
+      for (const [productRowId, seen] of seenSerials) {
+        const known = await catalog.serialsKnown(productRowId, [...seen.values()].map((x) => x.serial));
+        const taken = known.filter((k) => k.status !== 'removed');
+        if (taken.length) throw conflict('serial_taken', `These serial numbers are already in stock or sold: ${taken.slice(0, 10).map((k) => k.serial).join(', ')}.`);
+        const back = new Map(known.map((k) => [k.serial.toLowerCase(), k]));
+        for (const [low, { serial, v }] of seen) {
+          const old = back.get(low);
+          statements.push(old ? catalog.unitBack({ shopId: user.shopId, unitRowId: old.rowId, variantRowId: v.variantRowId, now })
+            : catalog.unitInsert({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId, serial, now }));
+        }
       }
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'stock_added', target: billNo || supplier, detail: { lines: lines.length }, now }));
       const result = { added: lines.length, receiptId };
@@ -220,6 +249,7 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       const kind = body.kind;
       if (!['correction', 'damaged'].includes(kind)) throw badRequest('Pick correction or damaged.');
       const reason = cleanText(body.reason ?? '', { max: 200 });
+      if (reason === null) throw badRequest('Keep the reason to 200 letters or fewer.', { fields: { reason: 'Keep it to 200 letters or fewer.' } });
       if (!reason) throw badRequest('Write the reason for this change.', { fields: { reason: 'Write the reason.' } });
       const [v] = await catalog.variantsByIds(user.shopId, [String(body.designId)]);
       if (!v) throw badRequest('Pick a product and design.');

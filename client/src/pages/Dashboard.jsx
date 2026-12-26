@@ -21,7 +21,7 @@ export default function Dashboard({ ctx }) {
         {(hasGstin || gst.invoices > 0) && <div className="stat"><div className="label">Sales, customers with GSTIN</div><div className="value">{money(gst.totalPaise)}</div><div className="sub gst-text">{plural(gst.invoices, 'bill')}</div></div>}
         <div className="stat"><div className="label">Sales, customers without GSTIN</div><div className="value">{money(ng.totalPaise)}</div><div className="sub ng-text">{plural(ng.invoices, 'bill')}</div></div>
         {(hasGstin || gst.taxPaise + ng.taxPaise > 0) && <div className="stat"><div className="label">GST collected</div><div className="value">{money(gst.taxPaise + ng.taxPaise)}</div><div className="sub muted">on today's bills</div></div>}
-        <div className="stat"><div className="label">Running low</div><div className={`value ${data?.lowStock?.length ? 'bad' : ''}`}>{plural(data?.lowStock?.length ?? 0, 'product')}</div><a className="link-btn sub" href="#stock">See stock</a></div>
+        <div className="stat"><div className="label">Running low</div><div className={`value ${data?.lowCount ? 'bad' : ''}`}>{plural(data?.lowCount ?? data?.lowStock?.length ?? 0, 'product')}</div><a className="link-btn sub" href="#stock">See stock</a></div>
       </div>
       <div className="row">
         <section className="card grow2 scroll-x">
@@ -43,8 +43,9 @@ export default function Dashboard({ ctx }) {
             <h2>Running low</h2>
             {data && !data.lowStock.length && <p className="muted">Nothing is below its low-stock level.</p>}
             {data?.lowStock.map((p) => (
-              <div key={p.id} className="line-item"><span><b>{p.name}</b> <span className={p.stockMilli <= 0 ? 'bad' : 'warn'}>{qty(p.stockMilli)} {p.unit} left</span></span><a className="link-btn" href={`#stock?do=add&product=${p.id}`}>Add stock</a></div>
+              <div key={p.id} className="line-item low-item"><span><b>{p.name}</b> <span className={p.stockMilli <= 0 ? 'bad' : 'warn'}>{qty(p.stockMilli)} {p.unit} left</span></span><a className="link-btn" href={`#stock?do=add&product=${p.id}`}>Add stock</a></div>
             ))}
+            {data?.lowCount > (data?.lowStock?.length ?? 0) && <p className="small muted">The {data.lowStock.length} lowest are shown here; Stock lists all {data.lowCount}.</p>}
             <a className="btn" href="#stock">Go to Stock</a>
             <p className="hint">Refreshes every few seconds on every signed-in device.</p>
           </section>

@@ -100,7 +100,7 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.post('/shop/whatsapp/template-check', owner, wrap(async (req, res) => res.json(await whatsapp.checkTemplate(req.user))));
   r.post('/shop/whatsapp/test', owner, wrap(async (req, res) => res.json(await whatsapp.sendTest(req.user, jsonBody(req)))));
   r.post('/shop/whatsapp/disconnect', owner, wrap(async (req, res) => res.json(await whatsapp.disconnect(req.user))));
-  r.get('/shop/activity', owner, wrap(async (req, res) => res.json({ entries: await shops.audit(req.user, req.query.before) })));
+  r.get('/shop/activity', owner, wrap(async (req, res) => res.json(await shops.audit(req.user, req.query.before))));
 
   // ---- the platform admin's portal ------------------------------------------------------------------------------
   r.get('/admin/shops', platform, wrap(async (req, res) => res.json({ shops: await shops.listShops() })));

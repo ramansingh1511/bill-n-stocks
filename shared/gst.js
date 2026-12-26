@@ -1,7 +1,8 @@
 // Money and GST maths, shared by the server (the authority) and the browser (for the live preview).
 // Money is always whole paise and quantities are whole thousandths of a unit, so no sum ever drifts by a fraction.
 
-export const STATE_CODES = Object.freeze({
+// No prototype, so a word like "constructor" is never taken for a state.
+export const STATE_CODES = Object.freeze(Object.assign(Object.create(null), {
   '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand',
   '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim',
   '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya',
@@ -9,7 +10,7 @@ export const STATE_CODES = Object.freeze({
   '24': 'Gujarat', '26': 'Dadra and Nagar Haveli and Daman and Diu', '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa',
   '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman and Nicobar Islands',
   '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh', '97': 'Other Territory',
-});
+}));
 
 export const GST_RATES_BP = Object.freeze([0, 25, 300, 500, 1200, 1800, 2800, 4000]); // 0%, 0.25%, 3%, 5%, 12%, 18%, 28%, 40%
 
