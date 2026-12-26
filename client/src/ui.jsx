@@ -33,10 +33,13 @@ export function useLoad(fn, deps = [], { pollMs = 0 } = {}) {
 
 /** The error from a save. With `showFields`, each field's message is listed too, for forms without labelled fields. */
 export function ErrorBox({ error, showFields = false }) {
+  const ref = useRef(null);
+  // A message the person can't see looks like a button that did nothing, above all on a phone: bring it into view.
+  useEffect(() => { if (error) ref.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [error]);
   if (!error) return null;
   const fields = showFields && error.fields ? Object.values(error.fields) : [];
   return (
-    <div className="error" role="alert">
+    <div className="error" role="alert" ref={ref}>
       {fields.length ? fields.map((m) => <div key={m}>{m}</div>) : error.message}
     </div>
   );
@@ -83,7 +86,7 @@ export function StatusTag({ status }) {
  * checked when it is left (`blur`) and its message cleared or updated as soon as it is edited, instead of waiting
  * for Save. The server still checks everything again.
  */
-export function useForm(initial, checks = {}) {
+export function useForm(initial, checks = {}, { onConflict } = {}) {
   const [values, setValuesRaw] = useState(initial);
   const [baseline, setBaseline] = useState(initial);
   // setValues starts afresh (after a save, or to clear the form): nothing is unsaved then.
@@ -110,7 +113,11 @@ export function useForm(initial, checks = {}) {
   };
   async function submit(fn) {
     setBusy(true); setError(null); setErrors({});
-    try { const r = await fn(values); setBaseline((b) => (b === baseline ? values : b)); return r; } catch (e) { setError(e); setErrors(e.fields || {}); return undefined; } finally { setBusy(false); }
+    try { const r = await fn(values); setBaseline((b) => (b === baseline ? values : b)); return r; } catch (e) {
+      // Someone else saved first: hand over their version so the form can show it, as the message says.
+      if (e.code === 'changed' && e.extra?.current && onConflict) { onConflict(e.extra.current, e); return undefined; }
+      setError(e); setErrors(e.fields || {}); return undefined;
+    } finally { setBusy(false); }
   }
   const dirty = Object.keys(values).some((k) => String(values[k] ?? '') !== String(baseline[k] ?? ''));
   return { values, setValues, set, setValue, blur, errors, error, busy, submit, setError, dirty };
@@ -125,13 +132,16 @@ export const when = (ms) => new Date(ms).toLocaleString('en-IN', { timeZone: 'As
  * it only folds the panel away and is never confused with an action such as closing a shop.
  */
 export function PanelHead({ title, onHide, children }) {
+  const ref = useRef(null);
+  // On a narrow screen the panel opens below the list: scroll to it so the tap visibly did something.
+  useEffect(() => { if (window.innerWidth <= 860) ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, []);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) onHide(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onHide]);
   return (
-    <div className="panel-head">
+    <div className="panel-head" ref={ref}>
       <h2>{title}{children}</h2>
       <button type="button" className="btn small" onClick={onHide} aria-label="Hide this panel" title="Hide this panel (Esc)">✕ Hide panel</button>
     </div>

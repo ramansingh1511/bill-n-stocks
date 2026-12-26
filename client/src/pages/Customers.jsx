@@ -12,17 +12,18 @@ export default function Customers({ ctx }) {
   const [editing, setEditing] = useState(null);
   const [round, setRound] = useState(0); // a new, empty form after each save
   const [notice, setNotice] = useState('');
+  const [conflict, setConflict] = useState(null);
   const pick = async (x) => { if (editing && !(await okToLeave())) return; setNotice(''); setEditing(x); }; // null: adding; a customer: editing
   const { data, error, reload } = useLoad(() => get(`/customers?book=${book}&q=${encodeURIComponent(q)}`), [book, q]);
   return (
     <div className="page">
       <div className="head">
-        <div><h1>Customers</h1><div className="muted">Kept in two lists: GST-registered buyers and buyers without GST.</div></div>
-        <div className="actions"><button type="button" className="btn primary" onClick={() => pick('new')}>+ Add {book === 'gst' ? 'GST customer' : 'customer without GST'}</button></div>
+        <div><h1>Customers</h1><div className="muted">Kept in two lists: customers with a GSTIN and customers without GSTIN.</div></div>
+        <div className="actions"><button type="button" className="btn primary" onClick={() => pick('new')}>+ Add {book === 'gst' ? 'customer with GSTIN' : 'customer without GSTIN'}</button></div>
       </div>
       {notice && <div className="ok" role="status">{notice}</div>}
       <Segmented label="Book" value={book} onChange={async (b) => { if (await okToLeave()) { setBook(b); setEditing(null); setNotice(''); } }}
-        options={[['gst', `With GSTIN · ${data?.counts?.gst ?? 0}`, 'gst-text'], ['ng', `Without GST · ${data?.counts?.ng ?? 0}`, 'ng-text']]} />
+        options={[['gst', `With GSTIN · ${data?.counts?.gst ?? 0}`, 'gst-text'], ['ng', `Without GSTIN · ${data?.counts?.ng ?? 0}`, 'ng-text']]} />
       <div className="row">
         <section className="grow2">
           <div className="card"><Field label="Search" id="cq"><input id="cq" placeholder={book === 'gst' ? 'Name or GSTIN' : 'Name'} value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>
@@ -38,15 +39,16 @@ export default function Customers({ ctx }) {
               : <div className="empty"><p className="muted">No customers in this list yet. You can also add one while making a bill.</p><button type="button" className="btn primary" onClick={() => pick('new')}>+ Add a customer</button></div>)}
           </div>
         </section>
-        {editing && <CustomerForm key={`${book}-${editing === 'new' ? `new${round}` : editing.id}`} book={book} customer={editing === 'new' ? null : editing} shopState={ctx.me.shop.stateCode}
-          onSaved={(n) => { clearLeaveGuard(); setNotice(`${n} saved.`); setEditing(null); setRound((r) => r + 1); reload(); }} onHide={async () => { if (await okToLeave()) setEditing(null); }} />}
+        {editing && <CustomerForm key={`${book}-${editing === 'new' ? `new${round}` : `${editing.id}-${editing.version}`}`} conflict={conflict}
+          onConflict={(cur, e) => { clearLeaveGuard(); setConflict(e); setEditing(cur); reload(); }} book={book} customer={editing === 'new' ? null : editing} shopState={ctx.me.shop.stateCode}
+          onSaved={(n) => { clearLeaveGuard(); setConflict(null); setNotice(`${n} saved.`); setEditing(null); setRound((r) => r + 1); reload(); }} onHide={async () => { if (await okToLeave()) setEditing(null); }} />}
       </div>
     </div>
   );
 }
 
-function CustomerForm({ book, customer, shopState, onSaved, onHide }) {
-  const f = useForm(customer ? { ...customer, gstin: customer.gstin || '' } : { name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' }, CUSTOMER_CHECKS);
+function CustomerForm({ book, customer, shopState, onSaved, onHide, conflict, onConflict }) {
+  const f = useForm(customer ? { ...customer, gstin: customer.gstin || '' } : { name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' }, CUSTOMER_CHECKS, { onConflict });
   useLeaveGuard(f.dirty, customer ? `Changes to ${customer.name} are not saved yet.` : 'The new customer is not saved yet.');
   const save = (e) => {
     e.preventDefault();
@@ -58,8 +60,8 @@ function CustomerForm({ book, customer, shopState, onSaved, onHide }) {
   };
   return (
     <form className="card grow1" onSubmit={save} noValidate>
-      <PanelHead title={customer ? `Edit ${customer.name}` : `Add ${book === 'gst' ? 'GST customer' : 'customer without GST'}`} onHide={onHide} />
-      <ErrorBox error={f.error} />
+      <PanelHead title={customer ? `Edit ${customer.name}` : `Add ${book === 'gst' ? 'customer with GSTIN' : 'customer without GSTIN'}`} onHide={onHide} />
+      <ErrorBox error={f.error || conflict} />
       <Field label="Name" id="c-name" error={f.errors.name}><input id="c-name" value={f.values.name} onChange={f.set('name')} onBlur={f.blur('name')} /></Field>
       {book === 'gst'
         ? <Field label="GSTIN" id="c-gstin" error={f.errors.gstin} hint={`15 characters, like ${HINTS.gstin.split('like ')[1].split('.')[0]}. The state is taken from its first two digits.`}><input id="c-gstin" autoCapitalize="characters" spellCheck={false} maxLength={20} value={f.values.gstin} onChange={onGstin(f, { pan: false })} onBlur={f.blur('gstin')} /></Field>

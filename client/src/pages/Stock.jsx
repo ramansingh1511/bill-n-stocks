@@ -78,6 +78,23 @@ function AddStock({ products, productId, onDone, onHide }) {
   const up = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   async function save() {
     setErr(null); setOk('');
+    // Every line that has anything in it must be complete, so no stock is left out without a word.
+    const problems = [];
+    lines.forEach((l, i) => {
+      const p = byId.get(l.productId);
+      const started = l.productId || l.qty || l.serials || l.cost;
+      if (!started) return;
+      if (!p) problems.push(`Product ${i + 1}: pick the product.`);
+      else if (!l.designId) problems.push(`Product ${i + 1}: pick the design or colour of ${p.name}.`);
+      else if (p.trackSerials ? !l.serials.trim() : !l.qty) problems.push(`Product ${i + 1}: ${p.trackSerials ? 'add the serial numbers' : 'enter how many came in'}.`);
+    });
+    if (!lines.some((l) => l.designId) && !problems.length) problems.push('Pick a product and how many came in.');
+    if (problems.length) {
+      setErr({ message: problems.join(' ') });
+      const first = Number((problems[0].match(/Product (\d+)/) || [])[1] || 1);
+      document.getElementById(`sl-p-${first - 1}`)?.focus();
+      return;
+    }
     try {
       await post('/stock/receipts', { ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
         ? { designId: l.designId, cost: l.cost, serials: l.serials.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean) }

@@ -7,6 +7,7 @@ export const FLAG_DEFAULTS = Object.freeze({
   line_discounts: true, // a discount column on bill lines
   staff_can_cancel: false, // staff may cancel bills (owners always can)
   low_stock_alerts: true, // running-low products on the dashboard
+  staff_see_costs: false, // staff see purchase costs in stock history (owners always do)
 });
 
 const SHOP_FIELDS = ['name', 'address', 'city', 'state_code', 'gstin', 'pan', 'phone', 'email', 'bank_name', 'bank_account',

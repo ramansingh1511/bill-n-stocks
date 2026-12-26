@@ -56,7 +56,8 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
     })),
   });
   const cache = createShopCache({ shops, clock });
-  const shopService = createShopService({ shops, users, sessions, audit: mainAudit, auth, clock, cache, pool, box, config, shopRepos });
+  const shopService = createShopService({ shops, users, sessions, audit: mainAudit, auth, clock, cache, pool, box, config, shopRepos,
+    clearLoginPause: (username) => rateLimitRepo(db).remove(`login-fail:${String(username).slice(0, 64)}`) });
   const catalog = createCatalogService({ shopRepos, clock, cache });
   const customers = createCustomerService({ shopRepos, clock });
   const invoices = createInvoiceService({ shopRepos, cache, clock, log });

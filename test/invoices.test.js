@@ -279,8 +279,15 @@ test('GST return files: B2B lines per rate, HSN summary, and formulas made harml
     assert.equal(rows.length, 2);
     assert.match(rows[1], /GST\/26-27\/0001,25-Dec-2026,2360\.00,23-Madhya Pradesh,N,,Regular B2B,,18\.00,2000\.00,0\.00/);
     assert.match(rows[1], /"'=HYPERLINK\(""http:\/\/evil""\)"/, 'a formula is turned into text');
-    const hsn = (await owner.get('/api/exports/hsn.csv?from=2026-12-01&to=2026-12-31')).text.trim().split('\r\n');
+    // A sale to a customer without GSTIN goes to the B2C part of the HSN summary, never the B2B part.
+    await bill(owner, { book: 'ng', buyer: { name: 'Walk-in' }, lines: [{ designId: p.designs[0].id, qty: '1' }] });
+    const hsn = (await owner.get('/api/exports/hsn_b2b.csv?from=2026-12-01&to=2026-12-31')).text.trim().split('\r\n');
+    assert.equal(hsn.length, 2);
     assert.match(hsn[1], /^8437,Atta Chakki Classic 200,NOS-NUMBERS,2,2360\.00,18\.00,2000\.00,0\.00,180\.00,180\.00,0\.00$/);
+    const hsnB2c = (await owner.get('/api/exports/hsn_b2c.csv?from=2026-12-01&to=2026-12-31')).text.trim().split('\r\n');
+    assert.equal(hsnB2c.length, 2);
+    assert.match(hsnB2c[1], /^8437,Atta Chakki Classic 200,NOS-NUMBERS,1,1180\.00,18\.00,1000\.00/);
+    assert.equal((await owner.get('/api/exports/hsn.csv?from=2026-12-01&to=2026-12-31')).status, 400);
     assert.equal((await owner.get('/api/exports/b2b.csv?from=bad&to=2026-12-31')).status, 400);
   } finally { await srv.close(); }
 });

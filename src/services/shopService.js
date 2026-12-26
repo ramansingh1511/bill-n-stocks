@@ -52,7 +52,7 @@ export const publicShop = (s) => ({
 const adminShop = (s) => ({ ...publicShop(s), database: { url: s.dbUrl, status: s.dbStatus, error: s.dbError, checkedAt: s.dbCheckedAt, hasToken: Boolean(s.dbTokenEnc) } });
 const publicStaff = (u) => ({ id: u.publicId, username: u.username, name: u.name, role: u.role, active: u.active, mustChangePassword: u.mustChangePassword });
 
-export function createShopService({ shops, users, sessions, audit, auth, clock, cache, pool, box, config, shopRepos }) {
+export function createShopService({ shops, users, sessions, audit, auth, clock, cache, pool, box, config, shopRepos, clearLoginPause }) {
   async function newUserFields(body, role) {
     const username = normalizeUsername(body.username);
     const errors = {};
@@ -224,6 +224,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
       const now = clock.now();
       await users.setPassword(target.id, await auth.hashPassword(password), true, now);
       await sessions.removeAllForUser(target.id);
+      await clearLoginPause?.(target.username); // a new temporary password lets them in straight away
       await audit.add({ shopId, userId: by.id, userName: by.name, action: 'password_reset', target: target.username, now });
       return { reset: true };
     },

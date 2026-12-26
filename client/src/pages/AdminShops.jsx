@@ -13,6 +13,8 @@ export default function AdminShops({ arg }) {
   const open = shops.find((s) => s.code === arg);
   const hide = useCallback(() => go('shops'), []);
   const [notice, setNotice] = useState('');
+  const [conflict, setConflict] = useState(null);
+  const [conflictRound, setConflictRound] = useState(0);
   return (
     <div className="page">
       <div className="head"><h1>Shops</h1><a className="btn primary" href="#shops/new">+ Add shop</a></div>
@@ -33,7 +35,8 @@ export default function AdminShops({ arg }) {
           {data && !shops.length && <div className="empty"><p><b>No shops yet.</b></p><p className="muted">Add the first shop with its owner's login and its own database. Steps are in the hosting guide.</p><a className="btn primary" href="#shops/new">+ Add shop</a></div>}
         </section>
         {arg === 'new' && <NewShop onDone={(s, owner) => { setNotice(`${s.name} is added as ${s.code}. Give the owner the username ${owner} and the temporary password; they choose their own at first sign-in.`); reload(); go(`shops/${s.code}`); }} onHide={hide} />}
-        {open && <ManageShop key={open.code} shop={open} onChange={reload} onHide={hide} />}
+        {open && <ManageShop key={`${open.code}-${conflictRound}`} shop={open} onChange={reload} onHide={hide} conflict={conflict}
+          onConflict={async (cur, e) => { clearLeaveGuard(); setConflict(e); await reload(); setConflictRound((r) => r + 1); }} />}
       </div>
     </div>
   );
@@ -90,8 +93,8 @@ function NewShop({ onDone, onHide }) {
   );
 }
 
-function ManageShop({ shop, onChange, onHide }) {
-  const f = useForm({ name: shop.name, gstin: shop.gstin || '', stateCode: shop.stateCode, pan: shop.pan, address: shop.address, city: shop.city, phone: shop.phone }, SHOP_CHECKS);
+function ManageShop({ shop, onChange, onHide, conflict, onConflict }) {
+  const f = useForm({ name: shop.name, gstin: shop.gstin || '', stateCode: shop.stateCode, pan: shop.pan, address: shop.address, city: shop.city, phone: shop.phone }, SHOP_CHECKS, { onConflict });
   const db = useForm({ url: shop.database.url, token: '' });
   const confirm = useConfirm();
   const [msg, setMsg] = useState('');
@@ -147,7 +150,7 @@ function ManageShop({ shop, onChange, onHide }) {
       <div className="part">
         <h3>Shop details</h3>
         <form onSubmit={(e) => { e.preventDefault(); f.submit(async (v) => { await put(`/admin/shops/${shop.code}`, { ...v, version: shop.version }); setMsg('Shop details saved.'); onChange(); }); }} noValidate>
-          <ErrorBox error={f.error} />
+          <ErrorBox error={f.error || conflict} />
           <Field label="Shop name" id="m-name" error={f.errors.name}><input id="m-name" value={f.values.name} onChange={f.set('name')} onBlur={f.blur('name')} /></Field>
           <div className="grid2">
             <Field label="GSTIN" id="m-gstin" error={f.errors.gstin} hint={HINTS.gstin}><input id="m-gstin" autoCapitalize="characters" spellCheck={false} maxLength={20} value={f.values.gstin} onChange={onGstin(f)} onBlur={f.blur('gstin')} /></Field>

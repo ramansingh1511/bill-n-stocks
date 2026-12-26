@@ -3,7 +3,7 @@ import { get, patch, post, put } from '../api.js';
 import { ErrorBox, Field, Toggle, useForm, useLoad, when } from '../ui.jsx';
 import { HINTS } from '../../../shared/validate.js';
 import { SHOP_CHECKS, STAFF_CHECKS } from '../idFields.js';
-import { useConfirm, useLeaveGuard } from '../dialog.jsx';
+import { clearLeaveGuard, useConfirm, useLeaveGuard } from '../dialog.jsx';
 import { checkPassword } from '../../../shared/validate.js';
 import { STATE_CODES } from '../../../shared/gst.js';
 
@@ -13,16 +13,20 @@ const FLAGS = [
   ['allow_negative_stock', 'Allow negative stock', 'A sale saves even when stock shows zero'],
   ['line_discounts', 'Line discounts', 'A discount column on bill lines'],
   ['staff_can_cancel', 'Staff can cancel bills', 'Off means only owners can cancel'],
+  ['staff_see_costs', 'Staff see purchase costs', 'Off means only owners see what stock cost in product history'],
   ['low_stock_alerts', 'Low-stock alerts', 'Running-low products on the dashboard'],
 ];
 
 export default function Settings({ ctx }) {
+  const [detailsRound, setDetailsRound] = useState(0);
+  const [detailsConflict, setDetailsConflict] = useState(null);
   return (
     <div className="page">
       <h1>Settings</h1>
       <div className="row">
         <Flags ctx={ctx} />
-        <ShopDetails ctx={ctx} />
+        <ShopDetails key={detailsRound} ctx={ctx} conflict={detailsConflict}
+          onConflict={async (cur, e) => { clearLeaveGuard(); setDetailsConflict(e); await ctx.reloadMe(); setDetailsRound((r) => r + 1); }} />
       </div>
       <div className="row">
         <People ctx={ctx} />
@@ -51,9 +55,9 @@ function Flags({ ctx }) {
   );
 }
 
-function ShopDetails({ ctx }) {
+function ShopDetails({ ctx, conflict, onConflict }) {
   const s = ctx.me.shop;
-  const f = useForm({ ...s }, SHOP_CHECKS);
+  const f = useForm({ ...s }, SHOP_CHECKS, { onConflict });
   useLeaveGuard(f.dirty, 'Changes to the details on every bill are not saved yet.');
   const [ok, setOk] = useState('');
   const save = (e) => {
@@ -68,7 +72,7 @@ function ShopDetails({ ctx }) {
     <form className="card grow1" onSubmit={save} noValidate>
       <h2>Details on every bill</h2>
       <p className="muted small">Name, GSTIN, PAN and state are set by the administrator: <b>{s.name}</b> · {s.gstin || 'no GSTIN'} · {STATE_CODES[s.stateCode]}{s.pan ? ` · PAN ${s.pan}` : ''}</p>
-      <ErrorBox error={f.error} />{ok && <div className="ok" role="status">{ok}</div>}
+      <ErrorBox error={f.error || (ok ? null : conflict)} />{ok && <div className="ok" role="status">{ok}</div>}
       <Field label="Address" id="s-addr" error={f.errors.address}><textarea id="s-addr" rows={2} value={f.values.address} onChange={f.set('address')} /></Field>
       <div className="grid2">
         <Field label="City" id="s-city" error={f.errors.city}><input id="s-city" value={f.values.city} onChange={f.set('city')} /></Field>

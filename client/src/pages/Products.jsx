@@ -13,6 +13,7 @@ export default function Products({ ctx }) {
   const [editing, setEditing] = useState(() => (hashQuery().get('do') === 'add' ? 'new' : null));
   const [round, setRound] = useState(0); // a new, empty form after each save
   const [saved, setSaved] = useState(null); // the product just saved, to offer adding its stock
+  const [conflict, setConflict] = useState(null); // someone else saved first: their version is now in the form
   const pick = async (x) => { if (editing && !(await okToLeave())) return; setSaved(null); setEditing(x); };
   const off = !ctx.me.flags?.product_listing;
   const products = data?.products || [];
@@ -59,9 +60,10 @@ export default function Products({ ctx }) {
             </section>
           )}
           {editing && (
-            <ProductForm key={editing === 'new' ? `new${round}` : editing.id} product={editing === 'new' ? null : editing} units={data?.units || ['No.']} disabled={off}
-              onSaved={(p, isNew) => { clearLeaveGuard(); setSaved({ ...p, isNew }); setEditing(null); setRound((r) => r + 1); reload(); }}
-              onHide={async () => { if (await okToLeave()) setEditing(null); }} />
+            <ProductForm key={editing === 'new' ? `new${round}` : `${editing.id}-${editing.version}`} conflict={conflict}
+              onConflict={(cur, e) => { clearLeaveGuard(); setConflict(e); setEditing(cur); reload(); }} product={editing === 'new' ? null : editing} units={data?.units || ['No.']} disabled={off}
+              onSaved={(p, isNew) => { clearLeaveGuard(); setConflict(null); setSaved({ ...p, isNew }); setEditing(null); setRound((r) => r + 1); reload(); }}
+              onHide={async () => { if (await okToLeave()) { setConflict(null); setEditing(null); } }} />
           )}
         </div>
       )}
@@ -69,11 +71,11 @@ export default function Products({ ctx }) {
   );
 }
 
-function ProductForm({ product, units, disabled, onSaved, onHide }) {
+function ProductForm({ product, units, disabled, onSaved, onHide, conflict, onConflict }) {
   const f = useForm(product
     ? { name: product.name, sku: product.sku || '', hsn: product.hsn, unit: product.unit, gstRateBp: product.gstRateBp, price: formatPaise(product.pricePaise).replace(/,/g, ''),
       priceIncludesTax: product.priceIncludesTax, trackSerials: product.trackSerials, lowStock: product.lowStockMilli ? formatQty(product.lowStockMilli) : '', active: product.active, newDesigns: '' }
-    : { name: '', sku: '', hsn: '', unit: 'No.', gstRateBp: 1800, price: '', priceIncludesTax: false, trackSerials: false, lowStock: '', active: true, newDesigns: '' }, PRODUCT_CHECKS);
+    : { name: '', sku: '', hsn: '', unit: 'No.', gstRateBp: 1800, price: '', priceIncludesTax: false, trackSerials: false, lowStock: '', active: true, newDesigns: '' }, PRODUCT_CHECKS, { onConflict });
   useLeaveGuard(f.dirty, product ? `Changes to ${product.name} are not saved yet.` : 'The new product is not saved yet.');
   const [designsActive, setDesignsActive] = useState({});
   const save = (e) => {
@@ -90,7 +92,7 @@ function ProductForm({ product, units, disabled, onSaved, onHide }) {
   return (
     <form className="card grow1" onSubmit={save} noValidate>
       <PanelHead title={product ? `Edit ${product.name}` : 'Add product'} onHide={onHide} />
-      <ErrorBox error={f.error} />
+      <ErrorBox error={f.error || conflict} />
       <fieldset disabled={disabled} className="plain">
         <Field label="Product name" id="p-name" error={f.errors.name} hint="As it should print on the bill, like Atta Chakki Classic 200."><input id="p-name" value={f.values.name} onChange={f.set('name')} /></Field>
         <div className="grid2">

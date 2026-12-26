@@ -61,9 +61,11 @@ export function createExportService({ shopRepos, shopState }) {
         return csv([['Type', 'Place Of Supply', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount', 'E-Commerce GSTIN'],
           ...[...sums].map(([k, v]) => { const [p, r] = k.split('|'); return ['OE', pos(p), '', (Number(r) / 100).toFixed(2), rupees(v), '0.00', '']; })]);
       }
-      if (kind === 'hsn') {
+      // GSTR-1 Table 12 is reported in two parts since the February 2025 return period: supplies to registered buyers
+      // (B2B, the with-GSTIN list) and to unregistered buyers (B2C, the without-GSTIN list).
+      if (kind === 'hsn_b2b' || kind === 'hsn_b2c') {
         const sums = new Map();
-        for (const book of ['gst', 'ng']) {
+        for (const book of [kind === 'hsn_b2b' ? 'gst' : 'ng']) {
           for (const inv of await invoices.forExport(user.shopId, book, from, to)) {
             if (inv.taxMode === 'none') continue;
             for (const it of inv.items) {
@@ -79,7 +81,7 @@ export function createExportService({ shopRepos, shopState }) {
         ...[...sums].map(([k, h]) => { const [hsn, unit, r] = k.split('|'); return [hsn, h.desc, unit === 'No.' ? 'NOS-NUMBERS' : unit.toUpperCase(),
           (h.qty / 1000).toString(), rupees(h.value), (Number(r) / 100).toFixed(2), rupees(h.taxable), rupees(h.igst), rupees(h.cgst), rupees(h.sgst), '0.00']; })]);
       }
-      throw badRequest('Pick b2b, b2cl, b2cs or hsn.');
+      throw badRequest('Pick b2b, b2cl, b2cs, hsn_b2b or hsn_b2c.');
     },
   };
 }

@@ -23,7 +23,7 @@ export default function Bills({ ctx }) {
           {ctx.isOwner && (book === 'gst'
             ? <a className="btn" href={`api/exports/b2b.csv?from=${from}&to=${to}`}>GSTR-1 B2B CSV</a>
             : <><a className="btn" href={`api/exports/b2cs.csv?from=${from}&to=${to}`}>GSTR-1 B2CS CSV</a><a className="btn" href={`api/exports/b2cl.csv?from=${from}&to=${to}`}>GSTR-1 B2CL CSV</a></>)}
-          {ctx.isOwner && <a className="btn" href={`api/exports/hsn.csv?from=${from}&to=${to}`}>HSN summary CSV</a>}
+          {ctx.isOwner && <a className="btn" href={`api/exports/${book === 'gst' ? 'hsn_b2b' : 'hsn_b2c'}.csv?from=${from}&to=${to}`}>HSN summary {book === 'gst' ? 'B2B' : 'B2C'} CSV</a>}
           <a className="btn primary" href={`#new?book=${book}`}>+ New bill</a>
         </div>
       </div>

@@ -120,7 +120,10 @@ export function createCatalogService({ shopRepos, clock, cache }) {
     async history(user, pid, before) {
       const { catalog, audit } = await shopRepos(user.shopId);
       const p = await product(user, pid);
-      return { product: publicProduct(p), movements: await catalog.movements(user.shopId, p.rowId, { before: before ? Number(before) : null }) };
+      const movements = await catalog.movements(user.shopId, p.rowId, { before: before ? Number(before) : null });
+      // Purchase costs are the owner's business; staff see them only when the owner switches that on.
+      const showCost = user.role === 'owner' || (await cache.get(user.shopId)).flags.staff_see_costs;
+      return { product: publicProduct(p), movements: showCost ? movements : movements.map(({ costPaise, ...m }) => ({ ...m, costPaise: null })) };
     },
 
     lowStock: async (user) => (await (await shopRepos(user.shopId)).catalog.lowStock(user.shopId)).map(publicProduct),
