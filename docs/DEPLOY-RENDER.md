@@ -40,7 +40,7 @@ Keep the code apart from the UPSC Recall repository.
 ## 2. Turso: the main database
 
 1. Sign in at https://turso.tech (your own account).
-2. Create a database called `shop-billing-main`. Pick the location nearest to Singapore, where `render.yaml` puts
+2. Create a database called `bnstest-main` for testing, and later `bnsprod-main` for production. Pick the location nearest to Singapore, where `render.yaml` puts
    the website: every page makes a few database calls, and distance adds to each one.
 3. Copy its URL (it starts with `libsql://`).
 4. Create a token for that database (full access, not read-only) and copy it. Keep it private: it goes only into
@@ -60,14 +60,16 @@ needs the same key. If it is ever lost, the site keeps working only after you pa
 ## 4. Render: the website
 
 1. Sign up at https://render.com with GitHub. Create a **new workspace** for this site (see the note above).
-2. **New > Blueprint**, then pick the `shop-billing` repository. Render reads `render.yaml`.
+2. **New > Blueprint**, then pick the `bill-n-stocks` repository. For the **testing** site choose the `testing`
+   branch and set **Blueprint Path** to `render.testing.yaml`. For **production** choose `main` and keep
+   `render.yaml`. Give each Blueprint its own name, like `bill-n-stocks testing` and `bill-n-stocks production`.
 3. Fill in what it asks for:
    - `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`: from step 2
    - `SHOP_TOKEN_KEY`: from step 3
    - `ADMIN_USERNAME`: for example `admin`
    - `ADMIN_PASSWORD`: a temporary password. You must change it at the first login.
 4. **Apply**. The first build takes a few minutes.
-5. Open the address Render shows (like `https://shop-billing.onrender.com`) and sign in as the admin. Choose your
+5. Open the address Render shows (like `https://bill-n-stocks-testing.onrender.com`) and sign in as the admin. Choose your
    own password when asked. After that, `ADMIN_PASSWORD` is no longer used, and you can delete it in **Environment**.
 
 ## 5. Add a shop
@@ -88,14 +90,40 @@ For each shop:
 To change a shop's database or a token that has expired, open the shop in the admin portal and use **Replace
 database**. The new database must be empty or one this shop used before.
 
-## Try it first as staging
+## Testing and production
 
-To try everything before the real shops start: follow steps 1 to 4, add one test shop on a test Turso database,
-make some bills, check the printed bill against your format and try two devices at once. When you are happy, delete
-the test shop's Turso database and add the real shops. If you'd rather keep a staging site running beside the live
-one, deploy the same repository a second time under another name in the same new workspace, with its own main
-database and its own `SHOP_TOKEN_KEY`. Two free sites share the workspace's 750 hours, so a staging site that is
-rarely opened mostly sleeps and uses few hours.
+Run two separate sites, testing first. Nothing is shared between them: each has its own Turso databases, its own
+`SHOP_TOKEN_KEY` and its own admin login, so nothing done on testing can reach real shops.
+
+| | Testing | Production |
+| --- | --- | --- |
+| Git branch | `testing` | `main` |
+| Blueprint file (Render's **Blueprint Path**) | `render.testing.yaml` | `render.yaml` |
+| Render service | `bill-n-stocks-testing` | `bill-n-stocks` |
+| Turso main database | `bnstest-main` | `bnsprod-main` |
+| Turso shop databases | test shops only, like `bnstest-shop1` | one per real shop |
+| `SHOP_TOKEN_KEY` | its own | its own, different |
+
+Both Blueprint files are on both branches, so merging `testing` into `main` never renames or moves either site. Render
+treats each Blueprint as an independent set of resources
+([Render: Blueprints](https://render.com/docs/infrastructure-as-code)).
+
+**Set up:** follow steps 2 to 5 once for testing (test databases, the `testing` branch, `render.testing.yaml`), then
+again for production with new databases, a new key and `main`. Turso's free plan allows 100 databases per account,
+so both fit in one account.
+
+**Moving a tested change to production:**
+
+1. Make the change on the `testing` branch and push. The testing site redeploys by itself.
+2. Check it on the testing site: sign in, make bills in both books, add stock, try two devices at once.
+3. On GitHub, open a pull request from `testing` into `main`. The tests and the secret scan run on it.
+4. When both pass, merge it. The production site redeploys by itself.
+5. If production misbehaves, revert the merge on GitHub (the pull request's **Revert** button) and merge that revert.
+
+New database tables reach each shop's database the next time the shop is used, on testing first, so a change that
+needs them is tried on test shops before real ones. Both free sites share the workspace's 750 hours a month. A testing
+site that is rarely opened mostly sleeps and uses few hours, but a busy free production site can use most of them;
+moving production to Starter ($7 a month) takes it out of the free hours.
 
 ## 6. Nightly backup
 

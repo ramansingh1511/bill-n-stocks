@@ -75,7 +75,7 @@ Needs **Node.js 22.13 or newer** (download the LTS from nodejs.org; check with `
 on your computer every database is a file in the `var/` folder.
 
 ```sh
-cd shop-billing
+cd bill-n-stocks
 npm install
 ADMIN_USERNAME=admin ADMIN_PASSWORD='pick a long password' npm start
 ```

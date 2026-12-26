@@ -1,9 +1,9 @@
-# Render Blueprint: Render free web service + Turso databases (one main database, one per shop).
-# The free service sleeps after 15 idle minutes; every bill lives in Turso, so nothing is lost.
+# Render Blueprint for PRODUCTION: linked to the main branch. Render free web service + Turso databases
+# (one main database, one per shop). The testing site uses render.testing.yaml on the testing branch instead.
 # See docs/DEPLOY-RENDER.md.
 services:
   - type: web
-    name: shop-billing
+    name: bill-n-stocks
     runtime: node
     plan: free
     region: singapore
