@@ -31,8 +31,11 @@ Each Turso account has its own free limits, so shops in their owners' own accoun
 
 ## 1. Code on GitHub
 
-Put the `shop-billing` folder in a new **private** GitHub repository, for example `shop-billing`. Keep it apart from
-the UPSC Recall repository.
+The code can sit in a **public** repository (this one is public as a portfolio): it holds no passwords, tokens or
+keys, and none ever go into it. Every secret lives only in Render's settings and in the private backup repository's
+secrets. `.env` files are ignored by git, and a secret scan runs on every push.
+
+Keep the code apart from the UPSC Recall repository.
 
 ## 2. Turso: the main database
 
@@ -96,7 +99,8 @@ rarely opened mostly sleeps and uses few hours.
 
 ## 6. Nightly backup
 
-See [BACKUPS.md](BACKUPS.md). It backs up the main database and every shop's database each night, encrypted.
+Backups run from a small **private** repository of their own, never from the public code repository: see
+[BACKUPS.md](BACKUPS.md). They save the main database and every shop's database each night, encrypted.
 
 ## Afterwards
 

@@ -1,6 +1,10 @@
 # Database backups
 
-Every night at 02:00 India time, the **Nightly database backup** workflow (`.github/workflows/backup.yml`) saves the
+Backups run from a small **private** repository of their own, made from the template in
+[`private-backup-repo/`](../private-backup-repo/). They never run from the public code repository, because anyone
+signed in to GitHub can download a public repository's workflow artifacts.
+
+Every night at 02:00 India time, its **Nightly database backup** workflow saves the
 main database and **every shop's database** as SQL, packs them into one file, compresses it and encrypts it with your
 passphrase. Each backup is kept as a workflow artifact for 30 days. You can also start one at any time: **Actions >
 Nightly database backup > Run workflow**.
@@ -16,7 +20,9 @@ Turso also keeps its own restore points (1 day on the free plan), in each Turso 
 
 ## One-time setup
 
-In the GitHub repository: **Settings > Secrets and variables > Actions > New repository secret**:
+1. Create a new **private** GitHub repository, for example `bill-n-stocks-backups`, and copy
+   `private-backup-repo/.github/workflows/backup.yml` into it at `.github/workflows/backup.yml`.
+2. In that private repository: **Settings > Secrets and variables > Actions > New repository secret**:
 
 | Secret | What to put in it |
 | --- | --- |
@@ -29,7 +35,7 @@ Then run the workflow once by hand and check that it finishes with a file under 
 
 ## Restoring
 
-1. Download the artifact from the workflow run (**Actions > the run > Artifacts**) and unzip it. You get a file like
+1. Download the artifact from the private repository's workflow run (**Actions > the run > Artifacts**) and unzip it. You get a file like
    `shop-billing-2026-12-25T2030Z.tar.gz.enc`.
 2. Decrypt and unpack it (macOS has `openssl` and `tar`):
 
