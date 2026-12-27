@@ -67,7 +67,8 @@ export default function Bills({ ctx }) {
             </tr>))}</tbody>
         </table>
         {bad && <p className="bad">{bad.message}</p>}
-        {waView && first.data && !all.length && <p className="muted">No bill has a WhatsApp send that didn't go. Every bill sent on WhatsApp went through, or was marked done.</p>}
+        {waView && first.data && !all.length && <p className="muted">{q.trim() ? `No bill whose WhatsApp send didn't go matches "${q.trim()}".`
+          : 'No bill has a WhatsApp send that didn\'t go. Every bill sent on WhatsApp went through, or was marked done.'}</p>}
         {!waView && !bad && first.data && !all.length && (q.trim()
           ? <div className="empty"><p className="muted">No bill matches "{q.trim()}" from {from.split('-').reverse().join('/')} to {to.split('-').reverse().join('/')}. The search looks only in these dates.</p>
             <button type="button" className="btn" onClick={() => { setPages([]); setFrom('2017-07-01'); setTo(today); }}>Search all dates</button></div>

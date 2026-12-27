@@ -2,7 +2,7 @@ import { post } from '../api.js';
 import { ErrorBox, Field, useForm , BackButton } from '../ui.jsx';
 import { checkPassword } from '../../../shared/validate.js';
 
-export default function Login({ onDone, again = false }) {
+export default function Login({ onDone, again = false, who = '' }) {
   const f = useForm({ username: '', password: '' });
   const submit = (e) => { e.preventDefault(); f.submit(async (v) => { await post('/auth/login', v); await onDone(); }); };
   if (again) {
@@ -11,7 +11,7 @@ export default function Login({ onDone, again = false }) {
     return (
       <form onSubmit={submit} noValidate>
         <h2 id="modal-title">Sign in again to keep your work</h2>
-        <p id="modal-body" className="modal-body">You were signed out on this device. What you typed is still here and is not saved yet. Sign in, then save it.</p>
+        <p id="modal-body" className="modal-body">You were signed out on this device. What {who ? `${who} typed` : 'you typed'} is still here and is not saved yet. {who ? `Sign in as ${who}, then save it.` : 'Sign in, then save it.'} If someone else signs in, it is deleted{who ? `, with any half-made bill of ${who}'s` : ''}.</p>
         <ErrorBox error={f.error} />
         <Field label="Username" id="re-username"><input id="re-username" autoComplete="username" autoCapitalize="none" value={f.values.username} onChange={f.set('username')} /></Field>
         <Field label="Password" id="re-password"><input id="re-password" type="password" autoComplete="current-password" value={f.values.password} onChange={f.set('password')} /></Field>

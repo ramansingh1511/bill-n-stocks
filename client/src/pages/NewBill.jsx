@@ -166,7 +166,7 @@ export default function NewBill({ ctx }) {
       const why = checkPastDate(meta[k], todayIso(), label);
       if (why) { setError({ message: `${why} It is under Transport and order details.` }); return; }
     }
-    const sendWa = wa.send && (waReady || waConnected); // ticked, also when WhatsApp stopped meanwhile: the server keeps why it didn't go
+    const sendWa = wa.send; // ticked, also when WhatsApp stopped or was disconnected meanwhile: the server keeps why it didn't go
     if (sendWa) {
       const n = whatsappNumber(wa.phone);
       if (n.error) { setError({ message: `WhatsApp number: ${n.error} Or untick "Send on WhatsApp" to save the bill without sending it.` }); return; }
@@ -198,6 +198,10 @@ export default function NewBill({ ctx }) {
       if (!e.status || e.status >= 500) {
         // No answer: nothing on screen changes, so pressing Save bill again sends the same bill.
         unanswered.current = true; setWaiting(true);
+        try { // kept at once (not only at the next redraw), so Sign out can say the bill may already be saved
+          const k = draftKey(ctx.me); const d = JSON.parse(window.sessionStorage.getItem(k) || 'null');
+          if (d) window.sessionStorage.setItem(k, JSON.stringify({ ...d, unanswered: true }));
+        } catch { /* storage blocked */ }
         setError({ message: `${e.message} The bill may already be saved. Press Save bill again: if it was saved, it opens; it is never saved twice.` });
         return;
       }
@@ -273,12 +277,15 @@ export default function NewBill({ ctx }) {
       <div className="row">
         <div className="card grow1">
           <BillDetails meta={meta} setMeta={setMeta} />
+          {!waConnected && wa.send && (
+            <p className="bad small" role="status">WhatsApp was disconnected for this shop, so this bill will be saved but not sent on WhatsApp. The bill page will say so.</p>
+          )}
           {waConnected && !waReady && (
             <p className={wa.send ? 'bad small' : 'small muted'} role="status">{wa.send
               ? 'WhatsApp is waiting for the shop owner, so this bill will be saved but not sent on WhatsApp. The bill page will say so, and the owner sees it.'
               : 'Bills aren\'t sent on WhatsApp right now: it is waiting for the shop owner.'}</p>
           )}
-          {(waReady || (waConnected && wa.send)) && (
+          {(waReady || wa.send) && (
             <div className="wa-choice">
               <label className="check"><input type="checkbox" checked={wa.send} onChange={(e) => setWa({ ...wa, send: e.target.checked })} /> Send on WhatsApp</label>
               {wa.send && (

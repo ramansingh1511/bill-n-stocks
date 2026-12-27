@@ -47,8 +47,12 @@ export function whatsappSettingsRepo(db) {
       send_by_default = COALESCE(?, send_by_default), updated_at = ? WHERE shop_id = ?`,
     enabled === undefined ? null : (enabled ? 1 : 0), sendByDefault === undefined ? null : (sendByDefault ? 1 : 0), now, shopId),
     /** A template check: its status when Meta answered, or (status null) why it couldn't be checked, which keeps the status known before. */
-    setTemplateStatus: (shopId, status, now, error = '') => db.run(`UPDATE whatsapp_settings SET template_status = COALESCE(?, template_status),
-      template_error = ?, template_checked_at = ?, updated_at = ? WHERE shop_id = ?`, status, String(error || '').slice(0, 300), now, now, shopId),
+    // `asked`: the template and account the check was made for, and when it started. An answer that arrives after the
+    // owner saved other keys or another template (or after a newer check) is about an older setup, and is dropped.
+    setTemplateStatus: (shopId, status, now, error = '', asked = null) => db.run(`UPDATE whatsapp_settings SET template_status = COALESCE(?, template_status),
+      template_error = ?, template_checked_at = ?, updated_at = ? WHERE shop_id = ?${asked ? ` AND template_name = ? AND template_lang = ? AND waba_id = ?
+      AND (template_checked_at IS NULL OR template_checked_at <= ?) AND connected_at <= ?` : ''}`,
+    status, String(error || '').slice(0, 300), now, now, shopId, ...(asked ? [asked.name, asked.lang, asked.wabaId, asked.startedAt, asked.startedAt] : [])),
     /** Connected shops whose sending is on but whose template isn't approved (or wasn't checked) since `before`. */
     templateToCheck: async (before) => (await db.all(`SELECT w.shop_id FROM whatsapp_settings w JOIN shops s ON s.id = w.shop_id
       WHERE w.enabled = 1 AND s.active = 1 AND w.template_status <> 'APPROVED' AND (w.template_checked_at IS NULL OR w.template_checked_at < ?)`, before))
