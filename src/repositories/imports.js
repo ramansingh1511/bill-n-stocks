@@ -77,11 +77,18 @@ export function importsRepo(db) {
         shopId, pid, shopId, pid, design, shopId, now, qtyMilli, pid, design, shopId, receiptId, costPaise, userId, userName],
       ];
     },
-    unitIn: ({ shopId, pid, design, serial, now }) => [`INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at)
-        VALUES (?, ?, ${variantSel}, ${productSel}, ?, ?)`, publicId(), shopId, pid, design, shopId, pid, shopId, serial, now],
+    // place: [sql, ...args] for the piece's warehouse, only while warehouses are on (the statement is as before without it).
+    unitIn: ({ shopId, pid, design, serial, now, place = null }) => (place
+      ? [`INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at, place_id)
+        VALUES (?, ?, ${variantSel}, ${productSel}, ?, ?, ${place[0]})`, publicId(), shopId, pid, design, shopId, pid, shopId, serial, now, ...place.slice(1)]
+      : [`INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at)
+        VALUES (?, ?, ${variantSel}, ${productSel}, ?, ?)`, publicId(), shopId, pid, design, shopId, pid, shopId, serial, now]),
     /** A piece taken off stock by a correction comes back as the same piece (the database refuses it twice). */
-    unitBack: ({ shopId, unitRowId, pid, design, now }) => [`UPDATE stock_units SET status = 'in_stock', variant_id = ${variantSel}, invoice_id = NULL, added_at = ?
-        WHERE id = ? AND shop_id = ?`, pid, design, shopId, now, unitRowId, shopId],
+    unitBack: ({ shopId, unitRowId, pid, design, now, place = null }) => (place
+      ? [`UPDATE stock_units SET status = 'in_stock', place_id = ${place[0]}, variant_id = ${variantSel}, invoice_id = NULL, added_at = ?
+        WHERE id = ? AND shop_id = ?`, ...place.slice(1), pid, design, shopId, now, unitRowId, shopId]
+      : [`UPDATE stock_units SET status = 'in_stock', variant_id = ${variantSel}, invoice_id = NULL, added_at = ?
+        WHERE id = ? AND shop_id = ?`, pid, design, shopId, now, unitRowId, shopId]),
     remember: ({ shopId, supplierKey, productKey, designKey = '', productId, designId = null, now }) => [`INSERT INTO import_matches
         (shop_id, supplier_key, product_key, design_key, product_id, design_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (shop_id, supplier_key, product_key, design_key) DO UPDATE SET product_id = excluded.product_id, design_id = excluded.design_id, updated_at = excluded.updated_at`,

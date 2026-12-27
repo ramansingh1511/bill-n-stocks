@@ -11,6 +11,14 @@ export const FLAG_DEFAULTS = Object.freeze({
   final_price_billing: false, // New bill offers "Final price" (GST inside the price typed) or "GST extra"
 });
 
+/**
+ * Switches only the platform administrator sets, kept in the same shop_flags table. Not in FLAG_DEFAULTS on purpose:
+ * owners can set everything there, and /me sends it all.
+ */
+export const ADMIN_FLAGS = Object.freeze({
+  warehouses: false, // the owner keeps a private record of which room or godown goods are in (never on a bill)
+});
+
 const SHOP_FIELDS = ['name', 'address', 'city', 'state_code', 'gstin', 'pan', 'phone', 'email', 'bank_name', 'bank_account',
   'bank_ifsc', 'bank_branch', 'terms', 'declaration', 'jurisdiction', 'non_gst_mode', 'invoice_layout'];
 
@@ -68,6 +76,15 @@ export function shopsRepo(db) {
       }
       return out;
     },
+    async features(shopId) {
+      const out = { ...ADMIN_FLAGS };
+      for (const r of await db.all(`SELECT key, is_on FROM shop_flags WHERE shop_id = ? AND key IN (${Object.keys(ADMIN_FLAGS).map(() => '?').join(',')})`, shopId, ...Object.keys(ADMIN_FLAGS))) {
+        out[r.key] = Number(r.is_on) === 1;
+      }
+      return out;
+    },
+    /** The ids of the shops with this administrator's switch on. */
+    featureOn: async (key) => new Set((await db.all('SELECT shop_id FROM shop_flags WHERE key = ? AND is_on = 1', key)).map((r) => Number(r.shop_id))),
     setFlag: (shopId, key, on, userId, now) => db.run(`INSERT INTO shop_flags (shop_id, key, is_on, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (shop_id, key) DO UPDATE SET is_on = excluded.is_on, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
     shopId, key, on ? 1 : 0, now, userId),

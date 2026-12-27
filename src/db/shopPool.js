@@ -1,5 +1,6 @@
 import { openDatabase } from './index.js';
 import { AppError } from '../lib/errors.js';
+import { placesRepo } from '../repositories/places.js';
 
 const TURSO_URL = /^libsql:\/\/[a-z0-9](?:[a-z0-9-]{0,62})(?:\.[a-z0-9](?:[a-z0-9-]{0,62}))*\.turso\.io$/;
 const LOCAL_URL = /^file:var\/shops\/[a-z0-9-]{1,40}\.db$/;
@@ -53,6 +54,28 @@ export function createShopPool({ shops, box, clock, log = console, max = 100, re
     if (oldest) { live.delete(oldest[0]); setTimeout(() => oldest[1].db.close(), 5000).unref?.(); } // let running queries finish
   }
 
+  /**
+   * Warehouses: the administrator's switch (main database) and the shop's places (its own database) agree. A shop moved
+   * to another database, a restored backup or a switch whose second save failed puts itself right here. With the switch
+   * off and no places this is one small read. A failure is logged and the shop opens all the same: this check must
+   * never be why a bill can't be saved.
+   */
+  async function fixWarehouses(shopId, db, code) {
+    try {
+      const places = placesRepo(db);
+      for (let i = 0; i < 3; i += 1) {
+        const on = (await shops.features(shopId)).warehouses;
+        const st = await places.state(shopId);
+        if (on && !st.firstOpen) await places.switchOn(shopId, clock.now());
+        else if (!on && st.anyOpen) await places.switchOff(shopId, { userName: 'System', now: clock.now() });
+        else return;
+        if ((await shops.features(shopId)).warehouses === on) return; // changed meanwhile: put it right again
+      }
+    } catch (err) {
+      log.error(`Shop ${code}: the warehouses check failed (${String(err?.message || err).slice(0, 120)}); the shop opens as usual.`);
+    }
+  }
+
   async function connect(shopId) {
     const shop = await shops.findById(shopId);
     if (!shop) throw shopUnavailable();
@@ -66,6 +89,7 @@ export function createShopPool({ shops, box, clock, log = console, max = 100, re
       if (!row) await db.run('INSERT INTO shop_settings (shop_id, allow_negative_stock) VALUES (?, ?) ON CONFLICT (shop_id) DO NOTHING', shopId, want);
       else if (Number(row.allow_negative_stock) !== want) await db.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', want, shopId);
       if (shop.dbStatus !== 'ready' || shop.dbError) await shops.setDbStatus(shopId, 'ready', '', now);
+      await fixWarehouses(shopId, db, shop.code);
       return db;
     } catch (err) {
       if (isBusy(err)) throw shopBusy(); // another write is in the way: a moment later it works, so nothing is marked broken

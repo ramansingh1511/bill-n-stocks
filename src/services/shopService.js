@@ -2,7 +2,8 @@ import { STATE_CODES } from '../../shared/gst.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId, shopCode } from '../lib/ids.js';
 import { checkShopDbUrl } from '../db/shopPool.js';
-import { FLAG_DEFAULTS } from '../repositories/shops.js';
+import { ADMIN_FLAGS, FLAG_DEFAULTS } from '../repositories/shops.js';
+import { amountsText, placeCounts } from './placesService.js';
 import {
   checkGstin, checkIfsc, compactId, checkName, checkPan, checkPassword, checkPhone, checkStateCode, checkUsername, cleanText, normalizeUsername,
 } from '../../shared/validate.js';
@@ -86,7 +87,53 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
 
   return {
     // ---- platform admin -----------------------------------------------------------------------------------------
-    listShops: async () => (await shops.listAll()).map((s) => ({ ...adminShop(s), userCount: s.userCount })),
+    async listShops() {
+      const [all, warehouses] = await Promise.all([shops.listAll(), shops.featureOn('warehouses')]);
+      return all.map((s) => ({ ...adminShop(s), userCount: s.userCount, features: { warehouses: warehouses.has(s.id) } }));
+    },
+
+    /** What is in each warehouse of a shop, for the box before switching warehouses off. */
+    async warehousesWhere(code) {
+      const shop = await shops.findByCode(String(code));
+      if (!shop) throw notFound('That shop does not exist.');
+      const features = await shops.features(shop.id);
+      const { places } = await shopRepos(shop.id);
+      const snap = await places.snapshot(shop.id);
+      const open = placeCounts(snap);
+      const units = new Map(snap.variants.map((v) => [v.rowId, v.unit]));
+      return {
+        features: { warehouses: features.warehouses },
+        places: open.map((p) => {
+          const m = new Map();
+          for (const [vid, n] of p.counts) m.set(units.get(vid), (m.get(units.get(vid)) || 0) + n);
+          const amounts = [...m].filter(([, q]) => q).map(([unit, qtyMilli]) => ({ unit, qtyMilli }));
+          return { name: p.name, isFirst: p.isFirst, amounts, words: amountsText(amounts) };
+        }),
+      };
+    },
+
+    /**
+     * The administrator's switch for warehouses. On: the shop's database first ("Main shop", places the switch had
+     * closed open again, empty), then the switch. Off: everything counted back into the first place, then the switch;
+     * the total never changes. Each runs once more after the switch is saved, in case another copy of the server opened
+     * the database in between. A shop whose database is down changes nothing.
+     */
+    async setWarehouses(admin, code, on) {
+      if (typeof on !== 'boolean') throw badRequest('Send on as true or false.');
+      const shop = await shops.findByCode(String(code));
+      if (!shop) throw notFound('That shop does not exist.');
+      const { places } = await shopRepos(shop.id);
+      let moved = [];
+      const now = clock.now();
+      const step = async () => (on ? places.switchOn(shop.id, clock.now()) : places.switchOff(shop.id, { userId: admin.id, userName: admin.name, now: clock.now() }));
+      if (!on) moved = (await this.warehousesWhere(code)).places.filter((p) => !p.isFirst && p.amounts.length).map(({ name, amounts }) => ({ name, amounts }));
+      await step();
+      await shops.setFlag(shop.id, 'warehouses', on, admin.id, now);
+      await audit.add({ shopId: shop.id, userId: admin.id, userName: admin.name, action: on ? 'warehouses_on' : 'warehouses_off', target: '', detail: {}, now });
+      cache.forget(shop.id);
+      await step().catch(() => {}); // the next opening of the database puts it right if this fails
+      return { features: await shops.features(shop.id), moved };
+    },
 
     /** Opens a shop with its legal details and its owner, who must pick a new password at first login. */
     async createShop(admin, body) {
@@ -177,6 +224,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
     },
 
     async setFlag(user, key, on) {
+      if (Object.hasOwn(ADMIN_FLAGS, key)) throw forbidden('Only the administrator can change this.');
       if (!Object.hasOwn(FLAG_DEFAULTS, key)) throw notFound('No such setting.');
       if (typeof on !== 'boolean') throw badRequest('Send on as true or false.');
       const now = clock.now();

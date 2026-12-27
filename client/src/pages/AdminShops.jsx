@@ -164,6 +164,8 @@ function ManageShop({ shop, onChange, onHide, conflict, onConflict }) {
         </form>
       </div>
 
+      <ExtraFeatures shop={shop} onChange={onChange} />
+
       <div className="part">
         <h3>Owner's password</h3>
         <p className="hint">When the owner forgets their password, set a temporary one. They choose their own at the next sign-in.</p>
@@ -189,5 +191,47 @@ function ManageShop({ shop, onChange, onHide, conflict, onConflict }) {
         <div className="actions"><button type="button" className={`btn ${shop.active ? 'danger' : 'primary'}`} onClick={toggleOpen}>{shop.active ? 'Close shop…' : 'Reopen shop'}</button></div>
       </div>
     </section>
+  );
+}
+
+/** Switches only the administrator sets for a shop. The owner can't change them. */
+function ExtraFeatures({ shop, onChange }) {
+  const confirm = useConfirm();
+  const on = Boolean(shop.features?.warehouses);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [msg, setMsg] = useState('');
+  // Before switching off: what is in each warehouse, read first; Switch off waits for it.
+  const where = useLoad(() => (on ? get(`/admin/shops/${shop.code}/features/warehouses`) : Promise.resolve(null)), [shop.code, on]);
+  const others = (where.data?.places || []).filter((p) => !p.isFirst && p.words);
+  const first = (where.data?.places || []).find((p) => p.isFirst)?.name || 'Main shop';
+  const change = async () => {
+    setErr(null); setMsg('');
+    const ok = await confirm(on
+      ? { title: `Switch off warehouses for ${shop.name}?`,
+        body: `${others.length ? `${others.map((p) => `${p.name} has ${p.words}`).join('. ')}. ${others.length === 1 ? 'They' : 'These'} will show under ${first}. ` : `Everything is in ${first}. `}Its total stays the same. If you switch it on again, the owner has to move the goods back by hand.`,
+        confirmLabel: 'Switch off', danger: true }
+      : { title: `Switch on warehouses for ${shop.name}?`,
+        body: 'All its stock is recorded in one first warehouse, Main shop. Its bills stay the same.', confirmLabel: 'Switch on' });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await put(`/admin/shops/${shop.code}/features/warehouses`, { on: !on });
+      setMsg(on ? `Warehouses are off for ${shop.name}.` : `Warehouses are on for ${shop.name}. The owner sees Warehouses in the menu within half a minute.`);
+      onChange();
+    } catch (e) { setErr(e); } finally { setBusy(false); }
+  };
+  return (
+    <div className="part">
+      <h3>Extra features</h3>
+      <ErrorBox error={err} />{msg && <div className="ok" role="status">{msg}</div>}
+      <p><b>Warehouses</b> · {on ? 'On' : 'Off'}</p>
+      <p className="hint">For a shop that keeps stock in more than one place. The owner can't change this.</p>
+      {on && where.error && <p className="small bad">Could not load what is where. <button type="button" className="link-btn" onClick={where.reload}>Try again</button></p>}
+      <div className="actions">
+        <button type="button" className={`btn ${on ? 'danger' : ''}`} disabled={busy || (on && !where.data)} onClick={change}>
+          {busy ? 'Saving…' : on ? 'Switch off warehouses…' : 'Switch on warehouses…'}</button>
+      </div>
+    </div>
   );
 }

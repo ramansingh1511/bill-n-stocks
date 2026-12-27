@@ -10,6 +10,8 @@ const ACTION = {
   stock_correction: 'corrected stock of', stock_damaged: 'marked as damaged some', user_added: 'added person',
   user_changed: 'changed person', password_reset: 'reset the password of', shop_updated: 'changed shop details', shop_created: 'opened the shop',
   shop_database_changed: 'changed the database of', non_gst_mode_changed: 'switched to GST on bills without GSTIN for',
+  warehouses_on: 'switched on warehouses', warehouses_off: 'switched off warehouses', place_added: 'added a warehouse', place_changed: 'changed a warehouse',
+  place_closed: 'closed a warehouse', stock_moved: 'moved stock between warehouses', sale_place_fixed: 'put right where a bill\'s goods came from',
   whatsapp_connected: 'connected WhatsApp number', whatsapp_updated: 'changed the WhatsApp keys for', whatsapp_disconnected: 'disconnected WhatsApp number',
 };
 const onOff = (v) => (v ? 'on' : 'off');

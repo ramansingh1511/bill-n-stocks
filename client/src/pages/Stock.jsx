@@ -6,6 +6,7 @@ import { checkPastDate } from '../../../shared/dates.js';
 import { hashQuery } from '../App.jsx';
 import ProductPicker from '../ProductPicker.jsx';
 import { okToLeave, useLeaveGuard } from '../dialog.jsx';
+import { PlaceLine, PlacePick, usualOf } from '../places.jsx';
 
 export default function Stock({ ctx }) {
   const { data, error, reload } = useLoad(() => get('/products'), [], { pollMs: 20000 });
@@ -16,6 +17,8 @@ export default function Stock({ ctx }) {
   // Which panel is open: 'add' (stock received), 'fix' (correction, owner only) or none.
   const [panel, setPanel] = useState(() => (query.get('do') === 'fix' && ctx.isOwner ? 'fix' : query.get('do') === 'add' ? 'add' : null));
   const [forProduct, setForProduct] = useState(query.get('product') || '');
+  // Warehouses (only while the administrator has them on): the open ones, as the server lists them.
+  const places = data?.places || null;
   const [nudge, setNudge] = useState(0); // each press of a panel's button brings the panel into view, open or not
   const aside = useRef(null);
   useEffect(() => { if (nudge) aside.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, [nudge]);
@@ -59,7 +62,8 @@ export default function Stock({ ctx }) {
                 <tr key={p.id}>
                   <td><b>{p.name}</b>{p.trackSerials && <div className="small muted">Serial numbers</div>}
                     {p.pricePaise == null && <div className="small bad">No price yet{ctx.isOwner && <> · <a href={`#products?edit=${p.id}`}>Add the price</a></>}</div>}</td>
-                  <td className="small">{p.designs.some((d) => d.design) ? p.designs.filter((d) => d.design || d.stockMilli).map((d) => `${d.design || 'Default'} ${qty(d.stockMilli)}`).join(' · ') : '—'}</td>
+                  <td className="small">{p.designs.some((d) => d.design) ? p.designs.filter((d) => d.design || d.stockMilli).map((d) => `${d.design || 'Default'} ${qty(d.stockMilli)}`).join(' · ') : '—'}
+                    {ctx.isOwner && <PlaceLine product={p} places={places} />}</td>
                   <td className={`num ${p.isLow ? 'bad' : ''}`}><b>{qty(p.stockMilli)}</b> {p.unit}</td>
                   <td className="num">{p.lowStockMilli ? qty(p.lowStockMilli) : ''}</td>
                   <td><div className="row-actions">
@@ -73,8 +77,9 @@ export default function Stock({ ctx }) {
           {panel && data && (
             <aside className="card grow1" ref={aside}>
               {panel === 'add'
-                ? <AddStock key={`add-${forProduct}`} products={all} productId={forProduct} onDone={reload} onHide={close} />
-                : <Adjust key={`fix-${forProduct}`} products={all} productId={forProduct} onDone={reload} onHide={close} />}
+                ? <AddStock key={`add-${forProduct}`} products={all} productId={forProduct} onDone={reload} onHide={close} places={places} />
+                : <Adjust key={`fix-${forProduct}`} products={all} productId={forProduct} onDone={reload} onHide={close} places={places}
+                  designId={query.get('design') || ''} placeId={query.get('place') || ''} />}
             </aside>
           )}
         </div>
@@ -84,8 +89,10 @@ export default function Stock({ ctx }) {
 }
 
 /** "Add stock": one delivery from a supplier, a line per product and design. */
-function AddStock({ products, productId, onDone, onHide }) {
+function AddStock({ products, productId, onDone, onHide, places }) {
   const [head, setHead] = useState({ supplier: '', billNo: '', billDate: '' });
+  // Warehouses: where the goods come into, starting on the usual one. Shown from the second warehouse on.
+  const [into, setInto] = useState(() => usualOf(places || [])?.id || '');
   const firstLine = () => { const p = products.find((x) => x.id === productId); return { productId: p ? p.id : '', designId: p?.designs.length === 1 ? p.designs[0].id : '', qty: '', cost: '', serials: '' }; };
   const [lines, setLines] = useState(() => [firstLine()]);
   const [busy, setBusy] = useState(false);
@@ -121,7 +128,7 @@ function AddStock({ products, productId, onDone, onHide }) {
     if (running.current) return; // a second press before the page redraws
     running.current = true; setBusy(true);
     try {
-      await post('/stock/receipts', { requestKey: requestKey.current, seen: seen.current, ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
+      const saved = await post('/stock/receipts', { requestKey: requestKey.current, seen: seen.current, ...(places && into ? { placeId: into } : {}), ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
         ? { designId: l.designId, cost: l.cost, serials: l.serials.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean) }
         : { designId: l.designId, qty: l.qty, cost: l.cost })) });
       requestKey.current = newClientKey(); seen.current = [];
@@ -134,7 +141,7 @@ function AddStock({ products, productId, onDone, onHide }) {
         added.set(k, { name: `${pr?.name || ''}${pr && pr.designs.length > 1 ? ` (${d?.design || 'Default'})` : ''}`, unit: pr?.trackSerials ? '' : pr?.unit || '', n: (was?.n || 0) + n, before: d?.stockMilli ?? null });
       }
       const parts = [...added.values()].map((a) => `${qty(a.n)}${a.unit ? ` ${a.unit}` : ''} ${a.name}${a.before != null ? `, now ${qty(a.before + a.n)} in stock` : ''}`);
-      setOk({ text: `Saved. Added ${parts.join('; ')}. The form is empty again for the next delivery.`, at: Date.now() });
+      setOk({ text: `Saved. Added ${parts.join('; ')}${saved?.into && places?.length > 1 ? `, into ${saved.into}` : ''}. The form is empty again for the next delivery.`, at: Date.now() });
       setLines([firstLine()]); setHead({ supplier: '', billNo: '', billDate: '' }); onDone();
     } catch (e) {
       if (e.code === 'repeat_changed') requestKey.current = newClientKey();
@@ -157,6 +164,7 @@ function AddStock({ products, productId, onDone, onHide }) {
       <PanelHead title="Add stock received" onHide={onHide} />
       <p className="hint">For goods that came in: from a supplier, or stock you already had when you started.</p>
       <ErrorBox error={err} /><OkBox show={Boolean(ok)} id={ok?.at}>{ok?.text}</OkBox>
+      {places?.length > 1 && <PlacePick id="sl-into" label="Goods come into" places={places} value={into} onChange={setInto} />}
       <Field label="Supplier (optional)" id="sup"><input id="sup" value={head.supplier} onChange={(e) => setHead({ ...head, supplier: e.target.value })} /></Field>
       <div className="grid2">
         <Field label="Supplier's bill no. (optional)" id="sbn"><input id="sbn" value={head.billNo} onChange={(e) => setHead({ ...head, billNo: e.target.value })} /></Field>
@@ -209,9 +217,11 @@ function AddStock({ products, productId, onDone, onHide }) {
 }
 
 /** A correction after a count, or damaged goods: owner only, always with a reason. */
-function Adjust({ products, productId, onDone, onHide }) {
+function Adjust({ products, productId, onDone, onHide, places, designId: startDesign = '', placeId: startPlace = '' }) {
   const start = products.find((x) => x.id === productId);
-  const [v, setV] = useState({ productId: start ? start.id : '', designId: start?.designs.length === 1 ? start.designs[0].id : '', kind: 'correction', qty: '', count: '', reason: '', unitIds: [] });
+  const firstDesign = start?.designs.some((x) => x.id === startDesign) ? startDesign : start?.designs.length === 1 ? start.designs[0].id : '';
+  const [v, setV] = useState({ productId: start ? start.id : '', designId: firstDesign, kind: 'correction', qty: '', count: '', reason: '', unitIds: [],
+    placeId: places?.some((x) => x.id === startPlace) ? startPlace : '' });
   useLeaveGuard(Boolean(v.qty || v.count || v.reason || v.unitIds.length), 'The stock correction is not saved yet.');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -221,24 +231,34 @@ function Adjust({ products, productId, onDone, onHide }) {
   const p = products.find((x) => x.id === v.productId);
   const d = p?.designs.find((x) => x.id === v.designId);
   const label = p ? `${p.name}${p.designs.length > 1 && d ? ` (${d.design || 'Default'})` : ''}` : '';
+  // Warehouses, for a counted product with two or more open: which one was counted (nothing picked to start with).
+  const multi = Boolean(places && places.length > 1 && p && !p.trackSerials);
+  const place = multi ? places.find((x) => x.id === v.placeId) : null;
+  const placeMilli = place && d ? (d.places?.find((x) => x.placeId === place.id)?.stockMilli ?? 0) : null;
+  const shownMilli = multi ? placeMilli : d?.stockMilli;
+  const belowSomewhere = multi && d ? (d.places || []).some((x) => x.stockMilli < 0) : false;
   const units = useLoad(() => (p?.trackSerials ? get(`/products/${p.id}/units`) : Promise.resolve({ units: [] })), [p?.id]);
   // A count is typed as it is ("12"), and the page works out the change from the stock shown.
   const countText = v.count.replace(/[,\s]/g, '');
   const counted = countText === '' ? null : /^0+(\.0+)?$/.test(countText) ? 0 : parseQty(countText);
-  const change = d && counted != null ? counted - d.stockMilli : null;
+  const change = d && counted != null && shownMilli != null ? counted - shownMilli : null;
   const counting = v.kind === 'correction' && !p?.trackSerials;
   async function save() {
     setErr(null); setOk(null);
-    if (counting && d && counted != null && change === 0) { setErr({ message: `${label} already has ${qty(counted)} in stock, so there is nothing to correct.` }); return; }
+    if (multi && !place) { setErr({ message: v.kind === 'damaged' ? 'Pick the warehouse they were in.' : 'Pick the warehouse you counted.' }); document.getElementById('a-place')?.querySelector('button')?.focus(); return; }
+    if (counting && d && counted != null && change === 0) { setErr({ message: `${label} already has ${qty(counted)}${place ? ` in ${place.name}` : ' in stock'}, so there is nothing to correct.` }); return; }
     if (running.current) return; // a second press before the page redraws
     running.current = true; setBusy(true);
     try {
       const body = counting
-        ? { requestKey: requestKey.current, designId: v.designId, kind: v.kind, count: v.count, expectedMilli: d?.stockMilli, reason: v.reason }
+        ? { requestKey: requestKey.current, designId: v.designId, kind: v.kind, count: v.count, expectedMilli: shownMilli, reason: v.reason }
         : { requestKey: requestKey.current, designId: v.designId, kind: v.kind, qty: v.qty, reason: v.reason, unitIds: v.unitIds };
+      if (place) body.placeId = place.id;
       const r = await post('/stock/adjustments', body);
       requestKey.current = newClientKey();
-      const text = r?.stockMilli != null && d
+      const text = r?.place
+        ? `Saved: ${label} in ${r.place} went from ${qty(r.placeBeforeMilli)} to ${qty(r.placeAfterMilli)}. Logged with the reason.`
+        : r?.stockMilli != null && d
         ? `Saved: ${label} went from ${qty(r.stockMilli - r.deltaMilli)} to ${qty(r.stockMilli)} (${r.deltaMilli > 0 ? '+' : ''}${qty(r.deltaMilli)}). Logged with the reason.`
         : 'Correction saved and logged.';
       setOk({ text, at: Date.now() }); setV({ ...v, qty: '', count: '', reason: '', unitIds: [] }); onDone(); units.reload();
@@ -258,24 +278,33 @@ function Adjust({ products, productId, onDone, onHide }) {
         onPick={(id) => { if (id === v.productId) return; const np = products.find((x) => x.id === id); setV({ ...v, productId: id, designId: np?.designs.length === 1 ? np.designs[0].id : '', unitIds: [] }); }} /></Field>
       {p && p.designs.length > 1 && <Field label="Design" id="ad"><select id="ad" value={v.designId} onChange={(e) => setV({ ...v, designId: e.target.value })}>
         <option value="">Pick the design…</option>{p.designs.map((x) => <option key={x.id} value={x.id}>{x.design || 'Default'} · {qty(x.stockMilli)}</option>)}</select></Field>}
-      {d && <p className="stock-now">In stock now: <b>{qty(d.stockMilli)}</b>{p.trackSerials ? '' : ` ${p.unit}`}</p>}
       <fieldset className="radios"><legend>Type</legend>
         <label><input type="radio" name="kind" checked={v.kind === 'correction'} onChange={() => setV({ ...v, kind: 'correction' })} /> Correction after a count</label>
         <label><input type="radio" name="kind" checked={v.kind === 'damaged'} onChange={() => setV({ ...v, kind: 'damaged' })} /> Damaged or returned to supplier</label>
       </fieldset>
+      {multi && d && <PlacePick id="a-place" label={v.kind === 'damaged' ? 'Which warehouse were they in?' : 'Which warehouse did you count?'} places={places} value={v.placeId} onChange={(id) => setV({ ...v, placeId: id })} />}
+      {d && (multi
+        ? place && <p className="stock-now">In {place.name} now: <b>{qty(placeMilli)}</b> ({qty(d.stockMilli)} in all warehouses)</p>
+        : <p className="stock-now">In stock now: <b>{qty(d.stockMilli)}</b>{p.trackSerials ? '' : ` ${p.unit}`}</p>)}
       {p?.trackSerials ? (
         <fieldset className="serials"><legend>Pieces to take off stock</legend>
           {(units.data?.units || []).filter((u) => u.variantId === v.designId).map((u) => (
-            <label key={u.id}><input type="checkbox" checked={v.unitIds.includes(u.id)} onChange={(e) => setV({ ...v, unitIds: e.target.checked ? [...v.unitIds, u.id] : v.unitIds.filter((x) => x !== u.id) })} /> {u.serial}</label>))}
+            <label key={u.id}><input type="checkbox" checked={v.unitIds.includes(u.id)} onChange={(e) => setV({ ...v, unitIds: e.target.checked ? [...v.unitIds, u.id] : v.unitIds.filter((x) => x !== u.id) })} /> {u.serial}{u.placeName && places?.length > 1 ? ` · ${u.placeName}` : ''}</label>))}
         </fieldset>
       ) : counting ? (
-        <Field label="How many are there now?" id="aq" hint="The number you counted, like 12. The change is worked out for you.">
+        <Field label={place ? `How many are in ${place.name} now?` : 'How many are there now?'} id="aq" hint="The number you counted, like 12. The change is worked out for you.">
           <input id="aq" inputMode="decimal" value={v.count} onChange={(e) => setV({ ...v, count: e.target.value })} />
-          {d && counted != null && (
+          {d && counted != null && shownMilli != null && (
             <div className={`small ${change ? '' : 'muted'}`} role="status">{change
-              ? `${qty(d.stockMilli)} to ${qty(counted)} (${change > 0 ? '+' : ''}${qty(change)})`
-              : `Already ${qty(counted)} in stock: nothing to correct.`}</div>
+              ? `${qty(shownMilli)} to ${qty(counted)} (${change > 0 ? '+' : ''}${qty(change)})`
+              : `Already ${qty(counted)}${place ? ` in ${place.name}` : ' in stock'}: nothing to correct.`}</div>
           )}
+          {belowSomewhere && change ? (
+            <div className="card warn-box small" role="note">
+              This changes your total stock from {qty(d.stockMilli)} to {qty(d.stockMilli + change)}. If the goods left from another warehouse, use Move stock instead.
+              {' '}<a className="btn" href={`#warehouses?move=1&design=${encodeURIComponent(d.id)}`}>Move stock</a>
+            </div>
+          ) : null}
           {countText !== '' && counted == null && <div className="bad small">A number, like 12. Enter 0 if there are none.</div>}
         </Field>
       ) : (

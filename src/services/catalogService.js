@@ -5,6 +5,7 @@ import { checkHsn, cleanText } from '../../shared/validate.js';
 import { checkPastDate, dayOf } from '../../shared/dates.js';
 import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
 import { billKey as billKeyOf, keyOf } from '../../shared/importCsv.js';
+import * as W from '../repositories/places.js';
 
 const UNITS = ['No.', 'Pcs', 'Set', 'Box', 'Kg', 'g', 'Metre', 'Litre', 'Pair', 'Roll', 'Bag', 'Dozen'];
 const MAX_DESIGNS = 100;
@@ -89,6 +90,33 @@ export function createCatalogService({ shopRepos, clock, cache }) {
   return {
     UNITS,
     list: async (user, { all = false } = {}) => (await (await shopRepos(user.shopId)).catalog.listProducts(user.shopId, { includeInactive: all && user.role === 'owner' })).map(publicProduct),
+    /**
+     * The products list. With warehouses on, read at one moment with the record: both roles get the open warehouses'
+     * names; the owner gets each design's count in each, staff only which rooms show none left (no numbers).
+     */
+    async listFull(user, { all = false } = {}) {
+      const { features } = await cache.get(user.shopId);
+      const { catalog } = await shopRepos(user.shopId);
+      const includeInactive = all && user.role === 'owner';
+      if (!features?.warehouses) return { products: (await catalog.listProducts(user.shopId, { includeInactive })).map(publicProduct) };
+      const { products, places, extra } = await catalog.listWithPlaces(user.shopId, { includeInactive });
+      const byVariant = new Map();
+      for (const e of extra) { if (!byVariant.has(e.variantRowId)) byVariant.set(e.variantRowId, new Map()); byVariant.get(e.variantRowId).set(e.placeRowId, e.stockMilli); }
+      const owner = user.role === 'owner';
+      return {
+        places: places.map((p) => ({ id: p.id, name: p.name, isUsual: p.isUsual })),
+        products: products.map((p) => {
+          const out = publicProduct(p);
+          out.designs = out.designs.map((d, i) => {
+            const m = byVariant.get(p.designs[i].rowId) || new Map();
+            const others = [...m.values()].reduce((a, b) => a + b, 0);
+            const counts = places.map((pl) => ({ placeId: pl.id, stockMilli: pl.isFirst ? d.stockMilli - others : m.get(pl.rowId) || 0 }));
+            return owner ? { ...d, places: counts } : { ...d, short: counts.filter((c) => c.stockMilli <= 0).map((c) => c.placeId) };
+          });
+          return out;
+        }),
+      };
+    },
     get: async (user, pid) => publicProduct(await product(user, pid)),
 
     async create(user, body) {
@@ -134,16 +162,27 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         const same = p.designs.find((x) => x.design.toLowerCase() === d.toLowerCase());
         if (!same) { if (!addDesigns.some((x) => x.toLowerCase() === d.toLowerCase())) addDesigns.push(d); } else if (!same.active) setActive.push([same.id, true]);
       }
+      const { features } = await cache.get(user.shopId);
+      const { places } = await shopRepos(user.shopId);
       for (const [vid, on] of Object.entries(body.designsActive || {})) {
         const d = p.designs.find((x) => x.id === vid);
         if (!d || typeof on !== 'boolean') throw badRequest('Unknown design.');
         if (!on && d.stockMilli !== 0) throw badRequest(`"${d.design || 'Default'}" still has stock. Sell or correct it to zero before switching it off.`);
+        if (!on && features?.warehouses) {
+          // Its total is 0, but a warehouse may still show some (and another as many below zero).
+          const { counts } = await places.design(user.shopId, d.rowId);
+          const shows = counts.find((c) => !c.isFirst && c.stockMilli !== 0) || counts.find((c) => c.stockMilli !== 0);
+          if (shows) throw badRequest(`${shows.name} still shows ${formatQty(shows.stockMilli)} of it. Correct that count first.`, { code: 'place_shows' });
+        }
         setActive.push([vid, on]);
       }
       const now = clock.now();
+      // Warehouses: before serial numbers are switched on or off, the product is counted into the first place.
+      const after = features?.warehouses && f.trackSerials !== p.trackSerials
+        ? W.foldIn({ shopId: user.shopId, productRowId: p.rowId, transferId: publicId(), userId: user.id, userName: user.name, now }) : [];
       let ok;
       try {
-        ok = await catalog.updateProduct(user.shopId, p.rowId, body.version, f, { addDesigns, setActive }, now,
+        ok = await catalog.updateProduct(user.shopId, p.rowId, body.version, f, { addDesigns, setActive, after }, now,
           audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'product_changed', target: f.name, now }));
       } catch (e) {
         if (/UNIQUE/.test(e.message) && /sku/i.test(e.message)) throw skuTaken();
@@ -158,13 +197,15 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       const s = typeof serial === 'string' ? serial.trim() : '';
       if (!s || s.length > 60) return [];
       const { catalog } = await shopRepos(user.shopId);
-      return catalog.unitsBySerial(user.shopId, s);
+      const { features } = await cache.get(user.shopId);
+      return catalog.unitsBySerial(user.shopId, s, { places: Boolean(features?.warehouses) });
     },
 
     async units(user, pid) {
       const { catalog, audit } = await shopRepos(user.shopId);
       const p = await product(user, pid);
-      return p.trackSerials ? catalog.unitsInStock(user.shopId, p.rowId) : [];
+      const { features } = await cache.get(user.shopId);
+      return p.trackSerials ? catalog.unitsInStock(user.shopId, p.rowId, { places: Boolean(features?.warehouses) }) : [];
     },
 
     /** Newest first, `limit` at a time (50, up to 1000, so a page showing older rows can read them all again). */
@@ -189,9 +230,15 @@ export function createCatalogService({ shopRepos, clock, cache }) {
      * Lines: [{ designId, qty, cost?, serials?: ['AB-0003', ...] }]. For serial products the quantity is the count of serials.
      */
     async addStock(user, body, again = false) {
-      const { catalog, audit, requestKeys } = await shopRepos(user.shopId);
+      const { catalog, audit, requestKeys, places } = await shopRepos(user.shopId);
+      const { features } = await cache.get(user.shopId);
+      // Warehouses: the place the goods came into, read from the record after the save, so a repeat says the same.
+      const withInto = async (r) => (features?.warehouses && r?.receiptId ? { ...r, into: await places.receiptPlace(user.shopId, r.receiptId) } : r);
       const repeat = await firstAnswer(requestKeys, user, body, 'stock_receipt');
-      if (repeat) return repeat;
+      if (repeat) return withInto(repeat);
+      const placeId = W.cleanPlaceId(body.placeId);
+      const warehouses = Boolean(features?.warehouses || placeId);
+      const unitPlace = warehouses ? W.unitPlace(user.shopId, placeId) : null;
       const lines = body.lines;
       if (!Array.isArray(lines) || !lines.length || lines.length > MAX_LINES) throw badRequest(`Add between 1 and ${MAX_LINES} lines.`);
       const supplier = cleanText(body.supplier ?? '', { max: 100 });
@@ -250,24 +297,25 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         const back = new Map(known.map((k) => [k.serial.toLowerCase(), k]));
         for (const [low, { serial, v }] of seen) {
           const old = back.get(low);
-          statements.push(old ? catalog.unitBack({ shopId: user.shopId, unitRowId: old.rowId, variantRowId: v.variantRowId, now })
-            : catalog.unitInsert({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId, serial, now }));
+          statements.push(old ? catalog.unitBack({ shopId: user.shopId, unitRowId: old.rowId, variantRowId: v.variantRowId, now, place: unitPlace })
+            : catalog.unitInsert({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId, serial, now, place: unitPlace }));
         }
       }
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'stock_added', target: billNo || supplier, detail: { lines: lines.length }, now }));
       const summary = lines.map((l) => { const v = byId.get(String(l.designId)); return `${v.trackSerials ? l.serials.length : String(l.qty).trim()} ${v.name}${v.design ? ` (${v.design})` : ''}`; }).join(', ').slice(0, 300);
       const result = { added: lines.length, receiptId, summary };
       if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_receipt', result, now, bodyHash(body)));
+      if (warehouses) statements.push(...W.delivery({ shopId: user.shopId, receiptPublicId: receiptId, placeId, now }));
       try {
         await catalog.run(statements);
       } catch (e) {
-        if (requestKeys.isClash(e)) return (await firstAnswer(requestKeys, user, body, 'stock_receipt')) || result;
+        if (requestKeys.isClash(e)) return withInto((await firstAnswer(requestKeys, user, body, 'stock_receipt')) || result);
         // Two parts of one bill saved at the same moment: the part numbers clashed, so this one takes the next number.
         if (/UNIQUE/.test(e.message) && /stock_receipts/.test(e.message) && !again) return this.addStock(user, body, true);
         if (/UNIQUE|unit_already_in_stock/.test(e.message)) throw conflict('serial_taken', 'One of these serial numbers was added a moment ago on another device.');
         throw e;
       }
-      return result;
+      return withInto(result);
     },
 
     /**
@@ -290,7 +338,26 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       if (!v) throw badRequest('Pick a product and design.');
       const now = clock.now();
       const statements = [];
-      let delta;
+      let delta; let unitRows = [];
+      // Warehouses: a counted product is corrected in one place. That place and the total change by the same difference.
+      const { features } = await cache.get(user.shopId);
+      let place = null; let placeCounts = null;
+      if (features?.warehouses) {
+        const { places } = await shopRepos(user.shopId);
+        const d = await places.design(user.shopId, v.variantRowId); // the total and the places read at one moment
+        placeCounts = d.counts;
+        v.variantStockMilli = d.totalMilli;
+        if (!v.trackSerials) {
+          const sent = W.cleanPlaceId(body.placeId);
+          if (sent) {
+            place = d.counts.find((c) => c.id === sent);
+            if (!place) throw conflict('place_closed', 'That warehouse was closed a moment ago. Pick another.');
+          } else if (d.counts.length >= 2) {
+            throw badRequest(kind === 'damaged' ? 'Pick the warehouse they were in.' : 'Pick the warehouse you counted.', { code: 'place_missing', fields: { placeId: 'Pick a warehouse.' } });
+          } else place = d.counts[0] || null;
+        }
+      }
+      const current = place ? place.stockMilli : v.variantStockMilli;
       if (v.trackSerials) {
         // Pieces with serial numbers come off stock one by one; a recount that finds more is entered as "Add stock".
         const ids = Array.isArray(body.unitIds) ? body.unitIds.map(String) : [];
@@ -299,18 +366,18 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         if (units.length !== ids.length || units.some((u) => u.variantRowId !== v.variantRowId)) throw badRequest('Some of those pieces are not in this design.');
         if (units.some((u) => u.status !== 'in_stock')) throw conflict('unit_not_available', 'Some of those pieces are no longer in stock.');
         delta = -units.length * 1000;
+        unitRows = units.map((u) => u.rowId);
         for (const u of units) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: u.rowId, status: 'removed' }));
       } else if (kind === 'correction' && body.count !== undefined) {
         const label = `${v.name}${v.design ? ` (${v.design})` : ''}`;
         const text = String(body.count ?? '').replace(/[,\s]/g, '');
         const count = /^0+(\.0+)?$/.test(text) ? 0 : parseQty(text);
         if (count === null) throw badRequest('Enter how many there are now, like 12. Enter 0 if there are none.', { fields: { count: 'A number, like 12.' } });
-        const current = v.variantStockMilli;
         if (body.expectedMilli !== undefined && Number(body.expectedMilli) !== current) {
-          throw conflict('stock_moved', `The stock of ${label} changed from ${formatQty(Number(body.expectedMilli))} to ${formatQty(current)} while you counted: a bill, a delivery or another correction came in. Check your count and save again.`, { stockMilli: current });
+          throw conflict('stock_moved', `The stock of ${label}${place ? ` in ${place.name}` : ''} changed from ${formatQty(Number(body.expectedMilli))} to ${formatQty(current)} while you counted: a bill, a delivery or another correction came in. Check your count and save again.`, { stockMilli: current });
         }
         delta = count - current;
-        if (!delta) throw badRequest(`${label} already has ${formatQty(count)} in stock, so there is nothing to correct.`);
+        if (!delta) throw badRequest(`${label} already has ${formatQty(count)}${place && placeCounts.length > 1 ? ` in ${place.name}` : ' in stock'}, so there is nothing to correct.`);
       } else {
         const text = String(body.qty ?? '').trim();
         const neg = text.startsWith('-') || text.startsWith('−');
@@ -321,17 +388,27 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       statements.push(...catalog.stockChange({ shopId: user.shopId, variantRowId: v.variantRowId, productRowId: v.rowId, deltaMilli: delta,
         kind, note: reason, userId: user.id, userName: user.name, now }));
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: `stock_${kind}`, target: v.name, detail: { delta, reason }, now }));
+      if (features?.warehouses) {
+        if (v.trackSerials) statements.push(...W.piecesOff({ shopId: user.shopId, unitRowIds: unitRows, kind, note: reason, userId: user.id, userName: user.name, now }));
+        else statements.push(...W.countedLine({ shopId: user.shopId, placeId: place?.id, productRowId: v.rowId, variantRowId: v.variantRowId, qtyMilli: delta, kind, note: reason, userId: user.id, userName: user.name, now }));
+      }
       const summary = `${delta > 0 ? '+' : ''}${delta / 1000} ${v.name}${v.design ? ` (${v.design})` : ''}, ${reason}`;
       if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_adjustment', { changed: true, summary }, now, bodyHash(body)));
       try {
         await catalog.run(statements);
       } catch (e) {
         if (requestKeys.isClash(e)) return (await firstAnswer(requestKeys, user, body, 'stock_adjustment')) || { changed: true };
-        if (/insufficient_stock/.test(e.message)) throw conflict('insufficient_stock', `That would take ${v.name} below zero.`);
+        if (/insufficient_stock/.test(e.message)) {
+          // Another warehouse below zero makes the total go below zero: say what to do.
+          const minus = place && (placeCounts || []).find((c) => c.id !== place.id && c.stockMilli < 0);
+          if (minus) throw conflict('insufficient_stock', `${minus.name} shows ${formatQty(-minus.stockMilli)} below zero. If they left from ${place.name}, use Move stock. If not, count ${minus.name} first.`, { placeId: minus.id });
+          throw conflict('insufficient_stock', `That would take ${v.name} below zero.`);
+        }
         if (/unit_not_available/.test(e.message)) throw conflict('unit_not_available', 'Some of those pieces were sold a moment ago.');
         throw e;
       }
-      return { changed: true, deltaMilli: delta, stockMilli: v.variantStockMilli + delta };
+      return { changed: true, deltaMilli: delta, stockMilli: v.variantStockMilli + delta,
+        ...(place && placeCounts.length > 1 ? { place: place.name, placeBeforeMilli: place.stockMilli, placeAfterMilli: place.stockMilli + delta } : {}) };
     },
   };
 }
