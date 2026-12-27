@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { get, post } from '../api.js';
 import { hashQuery } from '../App.jsx';
 import { formatQty } from '../../../shared/gst.js';
-import { BackButton, ErrorBox, StatusTag, useLoad } from '../ui.jsx';
+import { BackButton, ErrorBox, OkBox, StatusTag, useLoad } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
 import StandardLayout from '../bill/StandardLayout.jsx';
 import BillWhatsApp from './BillWhatsApp.jsx';
@@ -47,7 +47,8 @@ export default function BillView({ ctx, id }) {
           {inv.status === 'saved' && canCancel && <button type="button" className="btn danger" onClick={cancel}>Cancel bill</button>}
         </div>
       </div>
-      <div className="no-print"><ErrorBox error={err} />{done && <div className="ok" role="status">{done}</div>}</div>
+      <div className="no-print"><ErrorBox error={err} /><OkBox show={Boolean(done)}>{done}</OkBox></div>
+      {inv.status === 'saved' && !canCancel && <p className="hint no-print">Wrong bill? Ask the shop owner to cancel it: only the owner can cancel bills in this shop. A cancelled bill puts its stock back.</p>}
       {justSaved && inv.status === 'saved' && (
         <section className="saved-box no-print" role="status" aria-live="polite">
           <div>

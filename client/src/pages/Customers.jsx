@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { get, newClientKey, patch, post } from '../api.js';
-import { ErrorBox, Field, PanelHead, Segmented, useForm, useLoad } from '../ui.jsx';
+import { ErrorBox, Field, OkBox, PanelHead, Segmented, useForm, useLoad } from '../ui.jsx';
 import { HINTS } from '../../../shared/validate.js';
 import { CUSTOMER_CHECKS, onGstin } from '../idFields.js';
 import { clearLeaveGuard, okToLeave, useLeaveGuard } from '../dialog.jsx';
@@ -28,7 +28,7 @@ export default function Customers({ ctx }) {
         <div><h1>Customers</h1><div className="muted">{hasGstin ? 'Kept in two lists: customers with a GSTIN and customers without GSTIN.' : 'The shop has no GSTIN, so every bill is to a customer without GSTIN.'}</div></div>
         <div className="actions"><button type="button" className="btn primary" onClick={() => pick('new')}>Add {book === 'gst' ? 'customer with GSTIN' : 'customer without GSTIN'}</button></div>
       </div>
-      {notice && <div className="ok" role="status">{notice}</div>}
+      <OkBox show={Boolean(notice)}>{notice}</OkBox>
       {(hasGstin || (data?.counts?.gst ?? 0) > 0) && <Segmented label="Book" value={book} onChange={async (b) => { if (await okToLeave()) { setBook(b); setEditing(null); setNotice(''); setConflict(null); } }}
         options={[['gst', `With GSTIN · ${data?.counts?.gst ?? 0}`, 'gst-text'], ['ng', `Without GSTIN · ${data?.counts?.ng ?? 0}`, 'ng-text']]} />}
       <div className="row">

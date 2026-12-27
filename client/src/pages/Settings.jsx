@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { get, patch, post, put } from '../api.js';
-import { ErrorBox, Field, Toggle, useForm, useLoad, when } from '../ui.jsx';
+import { ErrorBox, Field, OkBox, Toggle, useForm, useLoad, when } from '../ui.jsx';
 import { HINTS } from '../../../shared/validate.js';
 import { SHOP_CHECKS, STAFF_CHECKS } from '../idFields.js';
 import { clearLeaveGuard, useConfirm, useLeaveGuard } from '../dialog.jsx';
@@ -75,7 +75,7 @@ function ShopDetails({ ctx, conflict, onConflict }) {
     <form className="card grow1" onSubmit={save} noValidate>
       <h2>Details on every bill</h2>
       <p className="muted small">Name, GSTIN, PAN and state are set by the administrator: <b>{s.name}</b> · {s.gstin || 'no GSTIN'} · {STATE_CODES[s.stateCode]}{s.pan ? ` · PAN ${s.pan}` : ''}</p>
-      <ErrorBox error={f.error || (ok ? null : conflict)} />{ok && <div className="ok" role="status">{ok}</div>}
+      <ErrorBox error={f.error || (ok ? null : conflict)} /><OkBox show={Boolean(ok)}>{ok}</OkBox>
       <Field label="Address" id="s-addr" error={f.errors.address}><textarea id="s-addr" rows={2} value={f.values.address} onChange={f.set('address')} /></Field>
       <div className="grid2">
         <Field label="City" id="s-city" error={f.errors.city}><input id="s-city" value={f.values.city} onChange={f.set('city')} /></Field>
@@ -114,7 +114,7 @@ function People({ ctx }) {
   return (
     <section className="card grow1">
       <h2>People</h2>
-      <ErrorBox error={err} />{msg && <div className="ok" role="status">{msg}</div>}
+      <ErrorBox error={err} /><OkBox show={Boolean(msg)}>{msg}</OkBox>
       {(data?.users || []).map((u) => (
         <div key={u.id} className="person">
           <div><b>{u.name}</b> <span className="muted">{u.username} · {u.role === 'owner' ? 'Owner' : 'Staff'}{u.active ? '' : ' · switched off'}</span></div>

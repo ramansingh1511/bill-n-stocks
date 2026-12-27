@@ -51,14 +51,16 @@ test('fault 1 and 2 on screen: a double click on Save stock or Save correction s
     await page.waitText('Add stock received');
     await page.fill('Line 1 quantity', '10');
     await dbl('Save stock');
-    await page.waitText('Stock saved.');
+    await page.waitText('Saved. Added');
     assert.equal(await stockOf(owner, p.id), 10);
     await page.go(`#stock?do=fix&product=${p.id}`);
     await page.waitText('Save correction');
-    await page.fill('Change (like -2 or 3)', '-2');
+    await page.waitText('In stock now: 10');
+    await page.fill('How many are there now?', '8');
+    await page.waitText('10 to 8 (-2)');
     await page.fill('Reason', 'Recount');
     await dbl('Save correction');
-    await page.waitText('Correction saved and logged.');
+    await page.waitText('Saved: Plain Item went from 10 to 8 (-2).');
     assert.equal(await stockOf(owner, p.id), 8);
   } finally { page?.close(); await srv.close(); }
 });

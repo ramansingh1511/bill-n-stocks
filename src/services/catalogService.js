@@ -1,6 +1,6 @@
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId } from '../lib/ids.js';
-import { GST_RATES_BP, parseQty, parseRupees } from '../../shared/gst.js';
+import { GST_RATES_BP, formatQty, parseQty, parseRupees } from '../../shared/gst.js';
 import { checkHsn, cleanText } from '../../shared/validate.js';
 import { checkPastDate, dayOf } from '../../shared/dates.js';
 import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
@@ -40,7 +40,8 @@ function cleanProduct(body) {
   const hsnErr = checkHsn(hsn); if (hsnErr) errors.hsn = hsnErr;
   const unit = UNITS.includes(body.unit) ? body.unit : null;
   if (!unit) errors.unit = 'Pick a unit.';
-  const gstRateBp = Number(body.gstRateBp);
+  // No rate given is never read as 0%: the owner picks it.
+  const gstRateBp = body.gstRateBp == null || body.gstRateBp === '' ? NaN : Number(body.gstRateBp);
   if (!GST_RATES_BP.includes(gstRateBp)) errors.gstRateBp = 'Pick a GST rate.';
   const pricePaise = typeof body.price === 'string' ? parseRupees(body.price) : (Number.isInteger(body.pricePaise) && body.pricePaise >= 0 ? body.pricePaise : null);
   if (pricePaise === null) errors.price = 'Enter a price like 1250 or 1250.50.';
@@ -250,6 +251,8 @@ export function createCatalogService({ shopRepos, clock, cache }) {
     /**
      * A correction after a count, or damaged goods. Owner only, always with a reason.
      * { designId, kind: 'correction' | 'damaged', qty: signed text for correction / positive for damaged, unitIds?: [...] }
+     * A correction can also give the count itself: { count: '12', expectedMilli: the stock shown while counting }. If the
+     * stock moved meanwhile (a bill, a delivery), it is refused, so a count is never applied to a stock it wasn't made against.
      */
     async adjust(user, body) {
       if (user.role !== 'owner') throw forbidden('Only the shop owner can correct stock.');
@@ -275,6 +278,17 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         if (units.some((u) => u.status !== 'in_stock')) throw conflict('unit_not_available', 'Some of those pieces are no longer in stock.');
         delta = -units.length * 1000;
         for (const u of units) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: u.rowId, status: 'removed' }));
+      } else if (kind === 'correction' && body.count !== undefined) {
+        const label = `${v.name}${v.design ? ` (${v.design})` : ''}`;
+        const text = String(body.count ?? '').replace(/[,\s]/g, '');
+        const count = /^0+(\.0+)?$/.test(text) ? 0 : parseQty(text);
+        if (count === null) throw badRequest('Enter how many there are now, like 12. Enter 0 if there are none.', { fields: { count: 'A number, like 12.' } });
+        const current = v.variantStockMilli;
+        if (body.expectedMilli !== undefined && Number(body.expectedMilli) !== current) {
+          throw conflict('stock_moved', `The stock of ${label} changed from ${formatQty(Number(body.expectedMilli))} to ${formatQty(current)} while you counted: a bill, a delivery or another correction came in. Check your count and save again.`, { stockMilli: current });
+        }
+        delta = count - current;
+        if (!delta) throw badRequest(`${label} already has ${formatQty(count)} in stock, so there is nothing to correct.`);
       } else {
         const text = String(body.qty ?? '').trim();
         const neg = text.startsWith('-') || text.startsWith('−');
@@ -295,7 +309,7 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         if (/unit_not_available/.test(e.message)) throw conflict('unit_not_available', 'Some of those pieces were sold a moment ago.');
         throw e;
       }
-      return { changed: true };
+      return { changed: true, deltaMilli: delta, stockMilli: v.variantStockMilli + delta };
     },
   };
 }

@@ -42,7 +42,9 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.click('Add your first product');
     await page.fill('Product name', 'Atta Chakki Classic 200');
     await page.fill('HSN code', '8437');
+    await page.select('GST rate', '18%');
     await page.fill('Sale price (₹)', '10338.98');
+    await page.waitText('Customer pays ₹12,200.00 for each No.: ₹10,338.98 + 18% GST ₹1,861.02.');
     await page.fill('Warn me below (optional)', '2');
     await page.fill('Designs or colours (optional)', 'Blue Star\nGold Leaf');
     await page.click('Save product');
@@ -58,7 +60,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.select('Line 1 design', 'Blue Star');
     await page.fill('Line 1 quantity', '5');
     await page.click('Save stock');
-    await page.waitText('Stock saved.');
+    await page.waitText('Saved. Added');
     await page.waitFor(() => page.text().includes('Blue Star 5'), 'stock shown');
 
     // A GST bill to a customer added from the bill screen.
@@ -216,15 +218,21 @@ test('screens: serial-numbered stock counts its pieces, a half-made bill asks be
     await page.answer('Stay on this page');
     assert.equal(page.value('Line 1 serial numbers'), 'SN1\nSN2\nSN3');
     await page.click('Save stock');
-    await page.waitText('Stock saved.');
+    await page.waitText('Saved. Added');
 
-    // A half-made bill asks before leaving.
+    // A half-made bill is kept when leaving (screen review 10): Stock opens with no question, and New bill brings it back.
     await page.go('#new?book=ng');
     await page.waitText('New bill');
     await page.select('Line 1 product', 'Plain Item');
     await page.go('#stock');
-    await page.waitFor(() => page.dialogText().includes('This bill is not saved yet'), 'bill leave pop-up');
-    await page.answer('Leave and discard');
+    await page.waitText('one stock for every bill');
+    assert.equal(page.dialogText(), '', 'no question');
+    await page.go('#new?book=ng');
+    await page.waitText('This is the bill you started earlier on this device.');
+    assert.equal(page.value('Line 1 product'), 'Plain Item');
+    await page.click('Start a new bill');
+    await page.waitFor(() => page.value('Line 1 product') === '', 'a fresh bill');
+    await page.go('#stock');
     await page.waitText('one stock for every bill');
 
     // Back from a product's history goes back to Stock.
