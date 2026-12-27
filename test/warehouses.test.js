@@ -478,3 +478,47 @@ test('backup and restore: a shop with warehouses comes back with the same counts
     restored.close();
   } finally { await srv.close(); fs.rmSync(work, { recursive: true, force: true }); }
 });
+
+test('check point 5: serial numbers switched on and off again leave every room empty, its history adding up, and an older bill not offered a fix', async () => {
+  const t = await setup();
+  try {
+    const { owner, d, chakki } = t;
+    await t.on();
+    const godown = (await owner.post('/api/places', { name: 'Godown' })).body.place.id;
+    const main = (await where(owner)).places[0].id;
+    await owner.post('/api/stock/moves', { requestKey: key(), fromPlaceId: main, toPlaceId: godown, lines: [{ designId: d, qty: '4' }] });
+    const old = (await bill(owner, [{ designId: d, qty: '1' }], { placeId: godown })).body.invoice;
+    await bill(owner, [{ designId: d, qty: '9' }]); // total 0: Main −3, Godown 3
+    assert.deepEqual(await counts(owner, d), { 'Main shop': -3, Godown: 3 });
+    const flip = async (on) => {
+      const p = (await owner.get(`/api/products/${chakki.id}`)).body;
+      const r = await owner.patch(`/api/products/${chakki.id}`, { name: p.name, hsn: p.hsn, unit: p.unit, gstRateBp: p.gstRateBp, price: '10450.00', trackSerials: on, version: p.version });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+    };
+    await flip(true);
+    await flip(false);
+    assert.equal((await where(owner)).designs.some((x) => x.designId === d), false, 'every room shows 0');
+    let sum = 0;
+    for (const e of (await owner.get(`/api/places/${godown}/log?limit=200`)).body.entries) if (e.productName === 'Atta Chakki Demo') sum += e.qtyMilli;
+    assert.equal(sum, 0, 'Godown\'s history adds up to what it shows');
+    const card = (await owner.get(`/api/invoices/${old.id}/places`)).body;
+    assert.deepEqual(card.lines[0].fixTo, [], 'the older bill is not offered "Wrong warehouse?"');
+  } finally { await t.srv.close(); }
+});
+
+test('a second server copy that comes late to a migration skips it instead of failing', async () => {
+  const { migrate } = await import('../src/db/index.js');
+  const db = await openDatabase(':memory:', { kind: 'shop' });
+  try {
+    // A copy that read the list of finished migrations before another copy finished the last one.
+    const late = Object.create(db);
+    let first = true;
+    late.all = async (sql, ...a) => {
+      const rows = await db.all(sql, ...a);
+      if (first && /FROM schema_migrations/.test(sql)) { first = false; return rows.filter((r) => r.name !== '009_warehouses.sql'); }
+      return rows;
+    };
+    await migrate(late, 'shop');
+    assert.equal(Number((await db.get("SELECT COUNT(*) AS n FROM schema_migrations WHERE name = '009_warehouses.sql'")).n), 1);
+  } finally { db.close(); }
+});

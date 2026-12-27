@@ -278,14 +278,13 @@ function Adjust({ products, productId, onDone, onHide, places, designId: startDe
         onPick={(id) => { if (id === v.productId) return; const np = products.find((x) => x.id === id); setV({ ...v, productId: id, designId: np?.designs.length === 1 ? np.designs[0].id : '', unitIds: [] }); }} /></Field>
       {p && p.designs.length > 1 && <Field label="Design" id="ad"><select id="ad" value={v.designId} onChange={(e) => setV({ ...v, designId: e.target.value })}>
         <option value="">Pick the design…</option>{p.designs.map((x) => <option key={x.id} value={x.id}>{x.design || 'Default'} · {qty(x.stockMilli)}</option>)}</select></Field>}
+      {d && !multi && <p className="stock-now">In stock now: <b>{qty(d.stockMilli)}</b>{p.trackSerials ? '' : ` ${p.unit}`}</p>}
       <fieldset className="radios"><legend>Type</legend>
         <label><input type="radio" name="kind" checked={v.kind === 'correction'} onChange={() => setV({ ...v, kind: 'correction' })} /> Correction after a count</label>
         <label><input type="radio" name="kind" checked={v.kind === 'damaged'} onChange={() => setV({ ...v, kind: 'damaged' })} /> Damaged or returned to supplier</label>
       </fieldset>
       {multi && d && <PlacePick id="a-place" label={v.kind === 'damaged' ? 'Which warehouse were they in?' : 'Which warehouse did you count?'} places={places} value={v.placeId} onChange={(id) => setV({ ...v, placeId: id })} />}
-      {d && (multi
-        ? place && <p className="stock-now">In {place.name} now: <b>{qty(placeMilli)}</b> ({qty(d.stockMilli)} in all warehouses)</p>
-        : <p className="stock-now">In stock now: <b>{qty(d.stockMilli)}</b>{p.trackSerials ? '' : ` ${p.unit}`}</p>)}
+      {d && multi && place && <p className="stock-now">In {place.name} now: <b>{qty(placeMilli)}</b> ({qty(d.stockMilli)} in all warehouses)</p>}
       {p?.trackSerials ? (
         <fieldset className="serials"><legend>Pieces to take off stock</legend>
           {(units.data?.units || []).filter((u) => u.variantId === v.designId).map((u) => (

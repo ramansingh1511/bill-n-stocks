@@ -79,7 +79,8 @@ function FixBox({ inv, data, onDone, onClose }) {
       await post(`/invoices/${inv.id}/places`, { requestKey: key.current, toPlaceId: to, lines: lines.map((l) => ({ designId: l.designId, fromPlaceId: l.placeId, qty: String(amount(l)) })) });
       onDone(`Now recorded as from ${toName}.`);
     } catch (e) {
-      key.current = newClientKey();
+      // No answer (or the server failed): the same key goes again, so a fix that did arrive is never recorded twice.
+      if (e.status && e.status < 500 && ![408, 429].includes(e.status)) key.current = newClientKey();
       setErr(e.code === 'changed' ? 'This bill changed a moment ago. Look again.' : e.message);
     } finally { setBusy(false); }
   };
@@ -95,7 +96,7 @@ function FixBox({ inv, data, onDone, onClose }) {
         return (
           <div key={k(l)} className="row-line">
             {f ? (
-              <label><input type="checkbox" checked={ticked(l)} onChange={(e) => setTicks({ ...ticks, [k(l)]: e.target.checked })} /> {lineName(l)}{' '}
+              <label className="fix-line"><input type="checkbox" checked={ticked(l)} onChange={(e) => setTicks({ ...ticks, [k(l)]: e.target.checked })} /> {lineName(l)}{' '}
                 <input aria-label={`How many ${lineName(l)} left from ${toName}`} inputMode="decimal" size={4} value={amount(l)} onChange={(e) => setAmounts({ ...amounts, [k(l)]: e.target.value })} /> of {qty(l.qtyMilli)} from {l.place}</label>
             ) : <span>{lineName(l)} · {qty(l.qtyMilli)} from {l.place}</span>}
             {moved > 0 && <div className="small warn">{qty(moved)} {lineName(l)} were moved from {toName} to {l.place} after this bill. If that was to put this sale right, leave it.</div>}

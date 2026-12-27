@@ -111,6 +111,8 @@ export async function migrate(db, kind = 'main') {
     if (done.has(name)) continue;
     const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, name), 'utf8');
     await db.transaction(async (tx) => {
+      // Another copy of the server may have run it a moment ago, while this one waited for the database: skip it then.
+      if (await tx.get('SELECT 1 FROM schema_migrations WHERE name = ?', name)) return;
       await tx.exec(sql);
       await tx.run('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)', name, Date.now());
     });

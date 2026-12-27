@@ -77,6 +77,13 @@ export function catalogRepo(db) {
      */
     updateProduct(shopId, rowId, version, f, { addDesigns = [], setActive = [], after = [] }, now, audit) {
       return db.transaction(async (tx) => {
+        // Warehouses: before serial numbers are switched, the product is counted into the first place. That reads the
+        // product's setting as it is now, so it runs before the change, once the version is known to be the one shown.
+        if (after.length) {
+          const cur = await tx.get('SELECT version FROM products WHERE id = ? AND shop_id = ?', rowId, shopId);
+          if (!cur || Number(cur.version) !== version) return false;
+          await tx.batch(after);
+        }
         const r = await tx.run(`UPDATE products SET name = ?, name_key = ?, sku = ?, hsn = ?, unit = ?, gst_rate_bp = ?, price_paise = ?, price_set = ${f.pricePaise == null ? 0 : 1},
           price_includes_tax = ?, track_serials = ?, low_stock_milli = ?, active = ?, version = version + 1, updated_at = ?
           WHERE id = ? AND shop_id = ? AND version = ?`,
@@ -87,7 +94,6 @@ export function catalogRepo(db) {
           ...addDesigns.map((d) => [`INSERT INTO variants (public_id, shop_id, product_id, design, created_at) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT (product_id, design) DO UPDATE SET active = 1`, publicId(), shopId, rowId, d, now]),
           ...setActive.map(([vid, on]) => ['UPDATE variants SET active = ? WHERE public_id = ? AND product_id = ? AND shop_id = ?', on ? 1 : 0, vid, rowId, shopId]),
-          ...after, // warehouses: the product counted into the first place before its serial numbers change
           audit,
         ]);
         return true;

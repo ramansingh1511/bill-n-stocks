@@ -136,3 +136,67 @@ test('Correct stock asks which warehouse was counted and says the result in that
     await page.waitText('Saved: Atta Chakki Demo in Godown went from 8 to 7.');
   } finally { page?.close(); await srv.close(); }
 });
+
+test('check points 1 to 4 and A: Move stock opens afresh each time and the history shows the move at once; long names wrap; a fix whose answer was lost is sent again with the same key; "In stock now" stays above Type without warehouses', async () => {
+  const { srv, owner, code, admin, d, chakki } = await shop();
+  let page;
+  try {
+    // A: without warehouses, Correct stock reads as before.
+    page = await openPage(srv.base);
+    await signIn(page);
+    await page.go(`#stock?do=fix&product=${chakki.id}`);
+    await page.waitText('In stock now');
+    const now = page.doc.querySelector('.stock-now'); const type = [...page.doc.querySelectorAll('legend')].find((l) => l.textContent === 'Type');
+    assert.ok(now.compareDocumentPosition(type) & page.w.Node.DOCUMENT_POSITION_FOLLOWING, '"In stock now" above Type');
+    page.close();
+
+    await admin.put(`/api/admin/shops/${code}/features/warehouses`, { on: true });
+    await owner.post('/api/places', { name: 'Godown' });
+    page = await openPage(srv.base);
+    await signIn(page);
+    await page.go('#warehouses');
+    await page.waitText('Move stock');
+    // 1 and 2: two moves in a row.
+    for (const n of ['2', '3']) {
+      await page.click('Move stock');
+      const pick = async (box, name) => { const b = await page.waitFor(() => [...page.doc.querySelectorAll(`#${box} button`)].find((x) => x.textContent.replace('✓ ', '') === name), `${name} in ${box}`); b.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true })); await page.sleep(30); };
+      await pick('mv-from', 'Main shop');
+      await pick('mv-to', 'Godown');
+      await page.waitFor(() => page.doc.querySelector(`[aria-label="How many Atta Chakki Demo to move"]`), 'the quantity box');
+      assert.equal(page.value('How many Atta Chakki Demo to move'), '', 'the form opens afresh');
+      await page.fill('How many Atta Chakki Demo to move', n);
+      await page.click(`Move ${n} Atta Chakki Demo from Main shop to Godown`);
+      await page.waitText(`Moved ${n} Atta Chakki Demo from Main shop to Godown.`);
+      await page.waitFor(() => [...page.doc.querySelectorAll('li')].filter((li) => li.textContent.includes('Moved to Godown')).length === (n === '2' ? 1 : 2), 'the move in the history at once');
+    }
+    // 3: long names wrap inside the warehouse cards.
+    const css = (await import('node:fs')).readFileSync(new URL('../client/src/styles.css', import.meta.url), 'utf8');
+    assert.match(css, /\.wh-card \.link-btn, \.wh-card \.num[^{]*\{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere/);
+    // 4: "Wrong warehouse?" whose first answer is lost: sent again with the same key, recorded once.
+    const b = (await owner.post('/api/invoices', { book: 'ng', clientKey: key(), lines: [{ designId: d, qty: '3' }] })).body.invoice;
+    await page.go(`#bill/${b.id}`);
+    await page.waitText('Wrong warehouse?');
+    const real = page.w.fetch; const keys = [];
+    let lose = true;
+    const lossy = async (url, opts) => {
+      if (String(url).includes('/places') && opts?.method === 'POST') {
+        keys.push(JSON.parse(opts.body).requestKey);
+        const res = await real(url, opts);
+        if (lose) { lose = false; throw new TypeError('network'); } // saved, but the answer never came
+        return res;
+      }
+      return real(url, opts);
+    };
+    page.w.fetch = lossy; globalThis.fetch = lossy;
+    await page.click('Wrong warehouse?');
+    await page.waitText('Where did they really leave from?');
+    await page.fill('How many Atta Chakki Demo left from Godown', '1');
+    await page.click('Put it right');
+    await page.waitText('No connection');
+    await page.click('Put it right');
+    await page.waitText('Now recorded as from Godown.');
+    assert.equal(keys.length, 2); assert.equal(keys[0], keys[1], 'the same key both times');
+    const counts = (await owner.get('/api/places')).body.designs.find((x) => x.designId === d).places.map((x) => x.stockMilli);
+    assert.deepEqual(counts, [3000, 4000], 'recorded once: Main 10−5−3+1 = 3, Godown 5−1 = 4');
+  } finally { page?.close(); await srv.close(); }
+});

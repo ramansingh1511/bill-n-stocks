@@ -22,6 +22,9 @@ export default function Warehouses({ ctx }) {
   const [panel, setPanel] = useState(() => (query.get('move') ? { kind: 'move', from: query.get('from') || '', to: query.get('to') || '', design: query.get('design') || '', qty: query.get('qty') || '' } : null));
   const [openRow, setOpenRow] = useState('');
   const [flash, setFlash] = useState('');
+  const [round, setRound] = useState(0); // raised after each save: the history is read again, and a panel opens afresh
+  const aside = useRef(null);
+  useEffect(() => { if (panel) aside.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, [panel]);
   const confirm = useConfirm();
   const switchedOff = error?.code === 'warehouses_off';
   if (switchedOff) {
@@ -31,7 +34,13 @@ export default function Warehouses({ ctx }) {
   const open = places.filter((p) => p.state === 'open');
   const closed = places.filter((p) => p.state === 'closed');
   const designs = data?.designs || [];
-  const show = async (next) => { if (panel && !(await okToLeave())) return; clearLeaveGuard(); setPanel(next); };
+  const show = async (next) => {
+    if (panel && !(await okToLeave())) return;
+    clearLeaveGuard();
+    setRound((r) => r + 1);
+    setPanel(next ? { ...next, n: Date.now() } : null); // each press opens the form afresh, even the same one
+  };
+  const saved = (m) => { setFlash(m); setRound((r) => r + 1); reload(); };
   const below = designs.filter((d) => d.places.some((x) => x.stockMilli < 0));
   const current = open.find((p) => p.id === tab);
   return (
@@ -63,24 +72,24 @@ export default function Warehouses({ ctx }) {
           {current && <PlaceHead place={current} onEdit={() => show({ kind: 'edit', id: current.id })} />}
           {data && <Stocks designs={designs} open={open} tab={tab} q={q} onlyBelow={onlyBelow} openRow={openRow} setOpenRow={setOpenRow}
             onMove={(m) => show({ kind: 'move', ...m })} />}
-          {data && <History key={tab} placeId={tab} q={q} />}
+          {data && <History key={`${tab}-${round}`} placeId={tab} q={q} />}
           {closed.length > 0 && (
             <details className="part"><summary>Closed warehouses ({closed.length})</summary>
               {closed.map((p) => (
                 <div key={p.id} className="row-line"><b>{p.name}</b>{' '}
                   <button type="button" className="btn small" onClick={async () => {
-                    try { await patch(`/places/${p.id}`, { state: 'open' }); setFlash(`${p.name} is open again. It starts empty.`); reload(); } catch (e) { setFlash(e.message); }
+                    try { await patch(`/places/${p.id}`, { state: 'open' }); saved(`${p.name} is open again. It starts empty.`); } catch (e) { setFlash(e.message); }
                   }}>Open again</button></div>))}
             </details>
           )}
         </section>
         {panel && data && (
-          <aside className="card grow1">
-            {panel.kind === 'move' && <MoveStock key={JSON.stringify(panel)} start={panel} open={open} designs={designs} onDone={(m) => { setFlash(m); reload(); }} onHide={() => show(null)} />}
+          <aside className="card grow1" ref={aside}>
+            {panel.kind === 'move' && <MoveStock key={JSON.stringify(panel)} start={panel} open={open} designs={designs} onDone={saved} onHide={() => show(null)} />}
             {(panel.kind === 'add' || panel.kind === 'edit') && (
               <EditPlace key={panel.id || 'new'} place={places.find((p) => p.id === panel.id)} open={open} confirm={confirm}
-                onOpenClosed={async (id) => { await patch(`/places/${id}`, { state: 'open' }); setFlash('Opened again. It starts empty.'); reload(); setPanel(null); }}
-                onDone={(m) => { setFlash(m); reload(); setPanel(null); }} onHide={() => show(null)} />
+                onOpenClosed={async (id) => { await patch(`/places/${id}`, { state: 'open' }); saved('Opened again. It starts empty.'); setPanel(null); }}
+                onDone={(m) => { saved(m); setPanel(null); }} onHide={() => show(null)} />
             )}
           </aside>
         )}
