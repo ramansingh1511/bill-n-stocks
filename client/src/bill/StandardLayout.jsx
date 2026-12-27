@@ -1,4 +1,4 @@
-import { STATE_CODES, billTitle, formatPaise, formatQty, priceLine, printedRate, rupeesInWords } from '../../../shared/gst.js';
+import { STATE_CODES, billTitle, formatPaise, formatQty, printedRate, rupeesInWords } from '../../../shared/gst.js';
 import { printDate } from '../../../shared/dates.js';
 import { INVOICE_META_FIELDS } from '../../../shared/validate.js';
 
@@ -74,7 +74,7 @@ const showMeta = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? printDate(v) : v |
           {inv.items.map((it) => (
             <tr key={it.pos}>
               <td>{it.pos}</td>
-              <td className="desc"><b>{it.description}</b>{priceLine(it) && <div className="sub price-line"><i>{priceLine(it)}</i></div>}{it.design && !it.serials.length ? <div className="sub">{it.design}</div> : null}
+              <td className="desc"><b>{it.description}</b>{it.design && !it.serials.length ? <div className="sub">{it.design}</div> : null}
                 {it.serials.map((s2) => <div key={s2.id} className="sub">{s2.serial} {s2.design}</div>)}</td>
               <td>{it.hsn}</td>
               <td className="num"><b>{formatQty(it.qtyMilli)} {unitOf(it)}</b></td>

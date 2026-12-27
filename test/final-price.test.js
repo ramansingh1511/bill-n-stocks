@@ -120,8 +120,9 @@ test('F4: a bill saved before this change prints exactly as before, on the page'
     await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW); await page.click('Sign in');
     await page.waitText('Today');
     await page.go(`#bill/${id}`);
-    await page.waitText('₹50,000.00 each, GST included');
-    assert.ok(page.text().includes('42,372.88'), 'Rate before GST');
+    await page.waitText('42,372.88'); // Rate before GST
+    // No price line under the product any more (the owner asked, 27 Dec 2026), on bills saved before too.
+    assert.ok(!page.text().includes('each, GST included'));
     // The same bill as one saved before: no rate before GST.
     const sid = Number((await srv.db.get('SELECT id FROM shops')).id);
     const sdb = await srv.pool.get(sid);
@@ -543,3 +544,25 @@ for (const [kind, name, serial] of kinds) {
     } finally { page?.close(); await srv.close(); }
   });
 }
+
+test('bills: no "₹… each, GST included" line under a product on the page or in the PDF; a discount still shows in the PDF', async () => {
+  const { srv, owner, inside } = await shop();
+  try {
+    await owner.put('/api/shop/flags/line_discounts', { on: true });
+    const r = await owner.post('/api/invoices', { book: 'ng', clientKey: key(), lines: [{ designId: inside.designs[0].id, qty: '1', discountPct: '10' }] });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const { pdfItemText } = await import('../src/lib/billPdf.js');
+    const [it] = r.body.invoice.items;
+    assert.equal(pdfItemText(it), 'Kept Inside (less 10%)');
+    let page = await openPage(srv.base);
+    try {
+      await page.waitText('Sign in'); await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW); await page.click('Sign in');
+      await page.waitText('Today');
+      await page.go(`#bill/${r.body.invoice.id}`);
+      await page.waitText('Kept Inside');
+      const tr = [...page.doc.querySelectorAll('.bill-lines tbody tr')][0];
+      assert.ok(!tr.textContent.includes('GST included'), tr.textContent);
+      assert.equal(tr.querySelectorAll('td')[6].textContent, '10', 'the discount in the Disc. % column');
+    } finally { page.close(); }
+  } finally { await srv.close(); }
+});

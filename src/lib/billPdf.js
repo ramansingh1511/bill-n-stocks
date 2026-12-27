@@ -5,7 +5,7 @@
 import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STATE_CODES, billTitle, formatPaise, formatQty, priceLine, printedRate, rupeesInWords } from '../../shared/gst.js';
+import { STATE_CODES, billTitle, formatPaise, formatQty, printedRate, rupeesInWords } from '../../shared/gst.js';
 
 const FONTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'assets', 'fonts');
 const LATIN = { regular: path.join(FONTS, 'NotoSans-Regular.ttf'), bold: path.join(FONTS, 'NotoSans-Bold.ttf') };
@@ -27,6 +27,13 @@ export function scriptRuns(text) {
 const W = 595.28; const H = 841.89; const M = 36; // A4 in points, margin
 const money = (p) => formatPaise(p);
 const pct = (bp) => `${bp / 100}%`;
+
+/**
+ * The Item cell of a line in the PDF. No price line under the product (the owner asked, 27 Dec 2026); a discount still
+ * shows, as the PDF has no discount column, so the amount can be followed.
+ */
+export const pdfItemText = (it) => [it.description, it.discountBp ? `(less ${pct(it.discountBp)})` : '', it.design ? `(${it.design})` : '',
+  it.serials?.length ? `Serial: ${it.serials.map((x) => x.serial).join(', ')}` : ''].filter(Boolean).join(' ');
 
 export function renderBillPdf(inv, { compress = true } = {}) {
   const doc = new PDFDocument({ size: 'A4', margin: M, compress, info: { Title: `${inv.number}`, Author: inv.seller?.name || '' } });
@@ -104,8 +111,7 @@ export function renderBillPdf(inv, { compress = true } = {}) {
   const bottom = H - M - 20;
   head();
   for (const it of inv.items || []) {
-    const line = priceLine(it, { discountToo: true });
-    const item = [it.description, line ? `(${line})` : '', it.design ? `(${it.design})` : '', it.serials?.length ? `Serial: ${it.serials.map((x) => x.serial).join(', ')}` : ''].filter(Boolean).join(' ');
+    const item = pdfItemText(it);
     const cells = taxed
       ? [String(it.pos), item, it.hsn, `${formatQty(it.qtyMilli)} ${it.unit}`, money(printedRate(it)), money(it.taxablePaise), pct(it.gstRateBp), money(it.amountPaise)]
       : [String(it.pos), item, it.hsn, `${formatQty(it.qtyMilli)} ${it.unit}`, money(printedRate(it)), money(it.amountPaise)];
