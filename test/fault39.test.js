@@ -40,7 +40,7 @@ test('fault 39: the last piece, saved but unanswered: pressing Save bill again o
     await page.click('Save bill');
     await page.waitText('The bill may already be saved.');
     assert.equal(await stockOf(owner, p.id), 0, 'the first press was saved');
-    await page.click('Save bill');
+    await page.click('Save bill again');
     await page.waitText('saved');
     assert.ok(!page.text().includes('in stock. Lower the quantity'));
     assert.equal((await owner.get('/api/invoices?book=ng')).body.invoices.length, 1, 'one bill');
@@ -60,7 +60,7 @@ test('fault 39: the last serial piece, saved but unanswered: pressing Save bill 
     dropNextSave(page);
     await page.click('Save bill');
     await page.waitText('The bill may already be saved.');
-    await page.click('Save bill');
+    await page.click('Save bill again');
     await page.waitText('saved');
     assert.ok(!page.text().includes('before your change'));
     assert.ok(page.text().includes('SN-Sol-0-0'));
@@ -83,7 +83,7 @@ test('fault 39: a real shortage is still refused: the first press never arrived 
     // Another counter sells it meanwhile.
     const pf = globalThis.fetch; globalThis.fetch = globalThis.__realFetch;
     try { assert.equal((await owner.post('/api/invoices', { book: 'ng', clientKey: key(), lines: [{ designId: p.designs[0].id, qty: '1' }] })).status, 201); } finally { globalThis.fetch = pf; }
-    await page.click('Save bill');
+    await page.click('Save bill again');
     await page.waitText('Not enough stock: Last One');
     assert.equal(await stockOf(owner, p.id), 0);
     assert.equal((await owner.get('/api/invoices?book=ng')).body.invoices.length, 1, 'only the other counter\'s bill');

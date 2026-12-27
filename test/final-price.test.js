@@ -303,7 +303,7 @@ test('check 4: "Start a new bill" asks first, and says to check Bills when the l
     await page.click('Save bill');
     await page.waitText('The bill may already be saved.');
     await page.click('Start a new bill');
-    await page.waitFor(() => page.dialogText().includes('may already be saved: check Bills before typing it again'), 'check Bills');
+    await page.waitFor(() => page.dialogText().includes('check Bills first, so it isn'), 'check Bills');
     await page.answer('Start a new bill');
     await page.waitText('Prices are');
     assert.equal(page.value('Line 1 product'), '');
@@ -364,7 +364,7 @@ test('a Save with no answer, then any way back (another page, a reload of the pa
       await page.waitText('The bill may already be saved.');
       if (how === 'another page') { await page.go('#bills'); await page.waitText('Bills'); await page.go('#new?book=ng'); }
       if (how === 'tab shown again') page.doc.dispatchEvent(new page.w.Event('visibilitychange'));
-      if (how === 'save again') { await page.sleep(100); await page.click('Save bill'); }
+      if (how === 'save again') { await page.sleep(100); await page.click('Save bill again'); }
       await page.waitText('Stock updated');
       assert.equal(await sold(), before + 1, `${how}: one bill`);
       assert.equal(Object.keys(page.w.sessionStorage).filter((k) => k.startsWith('new-bill-')).length, 0, `${how}: nothing kept to bill again`);
@@ -385,11 +385,11 @@ test('a Save that never arrived: coming back finds nothing saved, and the bill o
     await page.waitText('The bill may already be saved.');
     await page.go('#bills'); await page.waitText('Bills');
     await page.go('#new?book=ng');
-    await page.waitText('This is the bill you started earlier on this device.');
+    await page.waitText('This bill is waiting for an answer from the server'); // nothing saved yet, but the first Save could still arrive: locked
     await page.sleep(200);
     assert.equal((await owner.get('/api/invoices?book=ng')).body.invoices.length, 0);
     await page.waitFor(() => total(page) === '₹59,000.00', 'the total');
-    await page.click('Save bill');
+    await page.click('Save bill again');
     await page.waitText('Stock updated');
     assert.equal((await owner.get('/api/invoices?book=ng')).body.invoices.length, 1);
   } finally { page?.close(); await srv.close(); }
@@ -429,3 +429,117 @@ test('check B and C: a serial typed for a product the page hasn\'t listed yet ne
     void fan;
   } finally { page?.close(); await srv.close(); }
 });
+
+// ---- Save with no answer, redone as one thing (27 Dec 2026): the bill as sent is kept with its key before it goes,
+// locked while it waits, sent again exactly, and an answer touches only its own bill while its page is open. -------
+
+/** The next Save: `slow` answers after ms; `late` gets no answer now and reaches the server after ms. */
+const nextSave = (page, how, ms) => {
+  const real = globalThis.__realFetch && globalThis.fetch; let done = false;
+  const f = async (url, opts) => {
+    if (!done && /api\/invoices$/.test(String(url)) && opts?.method === 'POST') {
+      done = true;
+      if (how === 'slow') { await new Promise((r) => setTimeout(r, ms)); return real(url, opts); }
+      setTimeout(() => real(url, opts).catch(() => {}), ms);
+      throw new TypeError('fetch failed');
+    }
+    return real(url, opts);
+  };
+  globalThis.fetch = f; page.w.fetch = f;
+};
+const kinds = [['an ordinary product', 'Atta Chakki', null], ['a serial number', 'Solo Mill', true]];
+const startBill = async (page, name, serial) => {
+  await page.go('#new?book=ng');
+  await page.waitText('Add product line');
+  await page.select('Line 1 product', name);
+  if (serial) { const box = await page.waitFor(() => [...page.doc.querySelectorAll('.serials input[type="checkbox"]')].find((x) => !x.disabled && !x.checked), 'a piece'); box.click(); await page.sleep(30); }
+  await page.waitFor(() => total(page) !== '₹0.00', 'a total');
+};
+const billsNg = async (owner) => (await owner.get('/api/invoices?book=ng')).body.invoices.length;
+
+for (const [kind, name, serial] of kinds) {
+  test(`waiting Save, ${kind}: leaving or reloading while "Saving…" shows finds the saved bill; the piece stays on it; one bill`, async () => {
+    const { srv, owner } = await shop();
+    let page;
+    try {
+      if (serial) await addProduct(owner, { name, trackSerials: true, designs: [], stock: 2, price: '15000' });
+      page = await ownerIn(srv);
+      await startBill(page, name, serial);
+      nextSave(page, 'slow', 700);
+      await page.click('Save bill');
+      await page.waitText('Saving…');
+      assert.ok(page.doc.querySelector('fieldset.bill-form').disabled, 'locked while it waits');
+      await page.go('#bills'); await page.waitText('Bills');
+      await page.sleep(900); // the answer comes while the page is closed: it opens nothing and clears nothing
+      assert.match(page.w.location.hash, /#bills/);
+      await page.go('#new?book=ng');
+      await page.waitText(`was saved after you left the page`);
+      assert.equal(await billsNg(owner), 1);
+      // A reload in the middle: the kept bill comes back locked, and the server's answer opens it.
+      await startBill(page, name, serial);
+      nextSave(page, 'late', 400);
+      await page.click('Save bill');
+      await page.waitText('The bill may already be saved.');
+      await page.sleep(600);
+      await page.go('#stock'); await page.waitText('Add stock received');
+      await page.go('#new?book=ng');
+      await page.waitText('Stock updated');
+      assert.equal(await billsNg(owner), 2);
+    } finally { page?.close(); await srv.close(); }
+  });
+
+  test(`waiting Save, ${kind}: a first Save that arrives late, after "not saved yet": the bill stays locked, Save sends the same bill, one bill; switching apps changes nothing`, async () => {
+    const { srv, owner } = await shop();
+    let page;
+    try {
+      if (serial) await addProduct(owner, { name, trackSerials: true, designs: [], stock: 2, price: '15000' });
+      page = await ownerIn(srv);
+      await startBill(page, name, serial);
+      nextSave(page, 'late', 500);
+      await page.click('Save bill');
+      await page.waitText('The bill may already be saved.');
+      page.doc.dispatchEvent(new page.w.Event('visibilitychange')); // another app and back: the server has nothing yet
+      await page.sleep(100);
+      assert.equal(await billsNg(owner), 0);
+      assert.ok(page.doc.querySelector('fieldset.bill-form').disabled, 'still locked: the first Save may still arrive');
+      await page.sleep(700); // it arrives
+      assert.equal(await billsNg(owner), 1);
+      await page.click('Save bill again');
+      await page.waitText('Stock updated');
+      assert.ok(!page.text().includes('before your change'));
+      assert.equal(await billsNg(owner), 1, 'the same bill, saved once');
+    } finally { page?.close(); await srv.close(); }
+  });
+
+  test(`waiting Save, ${kind}: "Start a new bill" while waiting, or a delivery typed in Stock: the late answer touches neither`, async () => {
+    const { srv, owner } = await shop();
+    let page;
+    try {
+      if (serial) await addProduct(owner, { name, trackSerials: true, designs: [], stock: 2, price: '15000' });
+      page = await ownerIn(srv);
+      await startBill(page, name, serial);
+      nextSave(page, 'slow', 600);
+      await page.click('Save bill');
+      await page.waitText('Saving…');
+      await page.click('Start a new bill');
+      assert.match(page.dialogText(), /check Bills first/);
+      await page.answer('Start a new bill');
+      await page.select('Line 1 product', 'Kept Inside');
+      await page.sleep(900); // the old bill's answer comes: this new bill stays as it is
+      assert.match(page.w.location.hash, /#new/);
+      assert.equal(page.value('Line 1 product'), 'Kept Inside');
+      assert.ok(!page.doc.querySelector('fieldset.bill-form').disabled);
+      assert.equal(await billsNg(owner), 1, 'the old bill was saved, once');
+      // Leaving for Stock and typing a delivery there while a Save waits: its answer doesn't close that form.
+      await startBill(page, name, serial);
+      nextSave(page, 'slow', 600);
+      await page.click('Save bill');
+      await page.go('#stock'); await page.click('Add stock received');
+      await page.fill('Supplier (optional)', 'Typed Meanwhile');
+      await page.sleep(900);
+      assert.match(page.w.location.hash, /#stock/);
+      assert.equal(page.value('Supplier (optional)'), 'Typed Meanwhile');
+      assert.equal(await billsNg(owner), 2);
+    } finally { page?.close(); await srv.close(); }
+  });
+}

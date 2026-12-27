@@ -134,7 +134,7 @@ function Shell() {
     const unsaved = guardActive();
     const kept = keptDrafts();
     const billNote = !kept.length ? ''
-      : kept.some((d) => d.unanswered)
+      : kept.some((d) => d.sent || d.unanswered)
         ? ' Your half-made bill will be deleted. Its last Save got no answer, so it may already be saved: check Bills before typing it again, so it isn\'t billed twice.'
         : ' Your half-made bill will be deleted.';
     let fileNote = '';

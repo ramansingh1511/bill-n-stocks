@@ -69,11 +69,19 @@ export default function NewBill({ ctx }) {
   const [busy, setBusy] = useState(false);
   const clientKey = useRef(draft?.clientKey || newClientKey()); // the same key for every retry of this bill
   const running = useRef(false); // a second press before the page redraws sends nothing more
-  // The last Save got no answer (the connection dropped): it may have been saved. Until a real answer comes, the page
-  // doesn't judge the stock itself, because this bill's own sale may already be counted, and it sends the very same
-  // bill again, which the server answers with the saved bill or a real refusal.
-  const unanswered = useRef(Boolean(draft?.unanswered));
-  const [waiting, setWaiting] = useState(Boolean(draft?.unanswered)); // the same, for what the page shows
+  // A Save waiting for its answer. The exact bill as sent, with its key, is kept on this device before it goes. While it
+  // waits, the bill is locked: nothing on it can change, and Save bill sends exactly that bill again, which the server
+  // answers with the saved bill or saves once, however late the first Save arrives. Only a definite answer to that Save
+  // ends the wait: saved, or refused with a reason. An answer touches only its own bill, and only while this page is open.
+  const sent = useRef(draft?.sent || null);
+  const [waiting, setWaiting] = useState(Boolean(draft?.sent));
+  // A bill kept by an older version of the app, whose Save got no answer: asked about once, by its key.
+  const legacy = useRef(Boolean(draft?.unanswered && !draft?.sent));
+  const [noAnswers, setNoAnswers] = useState(0); // Saves in a row with no answer, to say plainly when it lasts
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  // The last bill was saved while this page was closed (its answer came late): said once, so it isn't typed again.
+  const [lateSaved] = useState(() => { try { const k = `${draftKey(ctx.me)}-saved`; const v = JSON.parse(window.sessionStorage.getItem(k) || 'null'); window.sessionStorage.removeItem(k); return v; } catch { return null; } });
   const waReady = Boolean(ctx.me.whatsapp?.ready);
   const waConnected = Boolean(ctx.me.whatsapp?.connected);
   // Who started this bill: if someone else signs in on this device (another tab) before it is saved, it isn't saved as theirs.
@@ -132,24 +140,27 @@ export default function NewBill({ ctx }) {
     if (finished.current) return;
     try {
       if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa, fpRow, priceMode,
-        lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, unanswered: unanswered.current, startedBy: startedBy.current }));
+        lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
       else window.sessionStorage.removeItem(draftKey(ctx.me));
     } catch { /* a full or blocked storage: the bill only isn't kept */ }
   }, [started, book, customer, buyerName, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const confirm = useConfirm();
   // "Start a new bill" clears everything on this bill: it asks first when there is something to lose.
   const startAgain = async () => {
-    if (started || unanswered.current || running.current) {
+    const open = Boolean(sent.current) || running.current || legacy.current;
+    if (started || open) {
       const ok = await confirm({
         title: 'Start a new bill?',
-        body: `The lines, customer and details of this bill are deleted.${unanswered.current || running.current
-          ? ' Its last Save got no answer, so it may already be saved: check Bills before typing it again, so it isn\'t billed twice.' : ''}`,
+        body: open
+          ? 'This bill is still waiting for an answer from the server, so it may already be saved. If it was, it is in Bills. If it wasn\'t, it must be typed again: check Bills first, so it isn\'t billed twice.'
+          : 'The lines, customer and details of this bill are deleted.',
         confirmLabel: 'Start a new bill', cancelLabel: 'Keep this bill', danger: true,
       });
       if (!ok) return;
     }
     try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
-    clientKey.current = newClientKey(); unanswered.current = false; setWaiting(false); startedBy.current = ctx.me.user?.id || '';
+    // The old bill's answer, if it still comes, finds another key here and touches nothing.
+    clientKey.current = newClientKey(); sent.current = null; legacy.current = false; setWaiting(false); setNoAnswers(0); startedBy.current = ctx.me.user?.id || '';
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
     setFpRow(fpOn); setPriceMode('final'); setModeNote('');
     setWa({ send: false, phone: '' });
@@ -199,48 +210,101 @@ export default function NewBill({ ctx }) {
     return null;
   }
 
-  /**
-   * A Save that got no answer may have gone through. Before anything else happens to such a bill (Save pressed again,
-   * coming back to the page or the tab, a reload or an app update that restores it), the server is asked whether a bill
-   * with this key was saved. If it was, that bill opens and the kept copy here is deleted, so it can't be billed twice
-   * whatever changed on the screen since (a piece unticked, a price or product changed). If it wasn't, the answer is
-   * definite and the bill on the screen is saved as usual. Returns 'saved', 'not_saved' or 'unknown'.
-   */
-  async function settleUnanswered() {
-    if (!unanswered.current) return 'not_saved';
-    let found;
-    try { found = (await get(`/invoices/by-key/${clientKey.current}`)).invoice; } catch { return 'unknown'; }
-    if (!found) { unanswered.current = false; setWaiting(false); return 'not_saved'; }
-    finished.current = true; unanswered.current = false; setWaiting(false);
-    try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
+  /** Keeps the bill on this device now, not at the next redraw: before a Save goes, and when its answer comes. */
+  const keepNow = () => {
+    try {
+      window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa, fpRow, priceMode,
+        lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
+    } catch { /* storage blocked */ }
+  };
+  /** The bill with key `key` is saved: it opens, if this page is still open with that very bill. */
+  function opened(invoice, key, whatsapp) {
+    const k = draftKey(ctx.me);
+    if (!alive.current || clientKey.current !== key) {
+      // The page was left, or another bill started: nothing on the screen changes. The kept copy of that bill goes,
+      // and New bill says once that it was saved, so it isn't typed again.
+      try {
+        const d = JSON.parse(window.sessionStorage.getItem(k) || 'null');
+        if (d?.clientKey === key) window.sessionStorage.removeItem(k);
+        if (!alive.current) window.sessionStorage.setItem(`${k}-saved`, JSON.stringify({ id: invoice.id, number: invoice.number }));
+      } catch { /* storage blocked */ }
+      return;
+    }
+    finished.current = true; sent.current = null; legacy.current = false; setWaiting(false);
+    try { window.sessionStorage.removeItem(k); } catch { /* nothing kept */ }
+    if (whatsapp?.error) window.sessionStorage.setItem(`wa-note-${invoice.id}`, whatsapp.error);
     clientKey.current = newClientKey();
     clearLeaveGuard();
-    go(`bill/${found.id}?saved=1`);
-    return 'saved';
+    go(`bill/${invoice.id}?saved=1`);
   }
-  useEffect(() => { // coming back to a bill whose Save got no answer (a reload, another page, the app updated, the tab)
-    const look = () => { if (unanswered.current && window.document.visibilityState === 'visible') settleUnanswered(); };
+  // Coming back to a bill that waits (a reload, another page, the app updated, the tab shown again): the server is
+  // asked whether it was saved. Saved: it opens. Not saved yet: it stays locked, because the first Save may still
+  // arrive; Save bill sends the same bill, which is saved once.
+  async function lookUp() {
+    const key = clientKey.current;
+    if (!sent.current && !legacy.current) return;
+    let found;
+    try { found = (await get(`/invoices/by-key/${key}`)).invoice; } catch { return; }
+    if (found) { opened(found, key); return; }
+    if (legacy.current && clientKey.current === key && alive.current) {
+      legacy.current = false; keepNow();
+      setError({ message: 'This bill\'s last Save got no answer, and the server has no bill from it. Check it, then press Save bill.' });
+    }
+  }
+  useEffect(() => {
+    const look = () => { if (window.document.visibilityState === 'visible') lookUp(); };
     look();
     window.document.addEventListener('visibilitychange', look);
     return () => window.document.removeEventListener('visibilitychange', look);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Sends the bill as kept, and acts on the answer only for that bill. */
+  async function send(body) {
+    const key = body.clientKey;
+    if (running.current) return;
+    running.current = true; setBusy(true);
+    try {
+      const { invoice, whatsapp } = await post('/invoices', body, { timeoutMs: 60_000 });
+      opened(invoice, key, whatsapp);
+    } catch (e) {
+      if (clientKey.current !== key || !alive.current) {
+        // Not this page's bill any more. A refusal unlocks the kept copy, if it is still that bill.
+        if (e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status)) {
+          try { const k = draftKey(ctx.me); const d = JSON.parse(window.sessionStorage.getItem(k) || 'null'); if (d?.clientKey === key) window.sessionStorage.setItem(k, JSON.stringify({ ...d, sent: null })); } catch { /* storage blocked */ }
+        }
+        return;
+      }
+      if (!e.status || e.status >= 500 || [408, 429].includes(e.status)) {
+        // No definite answer: the bill stays locked as it was sent.
+        const n = noAnswers + 1; setNoAnswers(n);
+        const why = e.status === 429 ? e.message
+            : e.status >= 500 ? 'The server had a problem and gave no clear answer.'
+              : e.code === 'timeout' ? 'No answer came from the server within a minute.' : 'No connection to the server.';
+        setError({ message: `${why} The bill may already be saved. Press Save bill again: the same bill is sent, and it is never saved twice.${n >= 3
+          ? ' No internet for a while? This bill stays here, locked, until an answer comes. For the next customer meanwhile, press Start a new bill: this one is in Bills if it was saved; if it wasn\'t, it must be typed again.' : ''}` });
+        return;
+      }
+      // A definite refusal: nothing was saved. The bill can be changed again.
+      sent.current = null; setWaiting(false); setNoAnswers(0); keepNow();
+      // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
+      const sold = e.extra?.soldUnitIds || [];
+      if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
+      if (e.code === 'repeat_changed') clientKey.current = newClientKey();
+      setError(e); products.reload(); setStockRound((r) => r + 1);
+    } finally { running.current = false; setBusy(false); }
+  }
+
   async function save() {
     setError(null);
-    if (unanswered.current) {
-      if (running.current) return;
-      running.current = true; setBusy(true);
-      const was = await settleUnanswered().finally(() => { running.current = false; setBusy(false); });
-      if (was === 'saved') return;
-      if (was === 'unknown') { setError({ message: 'Still no connection to the server, so it is not known whether the bill was saved. Press Save bill again when the connection is back: if it was saved, it opens; it is never saved twice.' }); return; }
-    }
+    if (sent.current) { await send(sent.current); return; } // exactly the bill that was sent, with its key
+    if (legacy.current) { await lookUp(); if (!alive.current || legacy.current) return; }
     // A bill kept on the device opens before the product list has loaded: its total can't be shown yet, so wait.
     const gone = products.data ? lines.findIndex((l) => l.productId && !byId.has(l.productId)) : -1;
-    if (gone >= 0 && !unanswered.current) { // switched off in Products, or removed, while the bill was open (F1)
+    if (gone >= 0) { // switched off in Products, or removed, while the bill was open (F1)
       setError({ message: `Line ${gone + 1}${lines[gone].productName ? ` (${lines[gone].productName})` : ''}: this product is no longer on sale, so it can't be billed. Remove the line, or ask the owner to switch the product on again in Products.` });
       return;
     }
-    if (!unanswered.current && lines.some((l) => l.productId && !byId.has(l.productId))) {
+    if (lines.some((l) => l.productId && !byId.has(l.productId))) {
       setError({ message: products.error ? `The products could not be loaded, so the total can't be worked out. ${products.error.message || ''} Press Save bill again in a moment.`
         : 'The products are still loading, so the total isn\'t ready yet. Press Save bill again in a moment.' });
       products.reload();
@@ -265,7 +329,7 @@ export default function NewBill({ ctx }) {
       return;
     }
     if (book === 'gst' && !customer) { setError({ message: 'Pick or add the customer with GSTIN for this bill.' }); return; }
-    const short = unanswered.current ? null : shortage();
+    const short = shortage();
     if (short) { setError({ message: short }); return; }
     for (const [k, label] of [['buyerOrderDate', "buyer's order date"], ['deliveryNoteDate', 'delivery note date']]) {
       const why = checkPastDate(meta[k], todayIso(), label);
@@ -279,8 +343,7 @@ export default function NewBill({ ctx }) {
     const body = {
       book, clientKey: clientKey.current, placeOfSupply, meta, note, startedBy: startedBy.current,
       // The total on the screen: the server refuses a bill that would come to another amount.
-      // (left out while a line's product isn't in the list: only a repeat of a Save with no answer gets that far)
-      ...(lines.every((l) => !l.productId || byId.has(l.productId)) ? { expectedTotalPaise: preview.sums.totalPaise } : {}),
+      expectedTotalPaise: preview.sums.totalPaise,
       ...(customer ? { customerId: customer.id } : { buyer: { name: buyerName, stateCode: placeOfSupply } }),
       ...(sendWa ? { whatsapp: { send: true, phone: wa.phone } } : {}),
       lines: lines.filter((l) => l.productId).map((l) => {
@@ -291,42 +354,14 @@ export default function NewBill({ ctx }) {
         // A typed price goes with the GST setting it was typed under: the bill's choice, or the product's when picked.
         const price = isTyped(l) ? { rate: l.rate, ...(rowActive ? { rateIncludesTax: priceMode === 'final' } : l.keptIncl != null ? { rateIncludesTax: Boolean(l.keptIncl) } : {}) }
           : l.keptPaise != null ? { rate: asBox(l.keptPaise), rateIncludesTax: Boolean(l.keptIncl) } : {};
-        // Built from the line itself, so a repeat of an unanswered Save goes even if the product left the list.
         return l.unitIds.length ? { designId: l.designId, unitIds: l.unitIds, ...price, discountPct }
           : { designId: l.designId, qty: l.qty, ...price, discountPct };
       }),
     };
     if (running.current) return;
-    running.current = true; setBusy(true);
-    try {
-      const { invoice, whatsapp } = await post('/invoices', body);
-      finished.current = true; unanswered.current = false; setWaiting(false);
-      try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
-      // The bill is saved either way; a WhatsApp problem is shown on the bill, where it can be sent again.
-      if (whatsapp?.error) window.sessionStorage.setItem(`wa-note-${invoice.id}`, whatsapp.error);
-      clientKey.current = newClientKey();
-      clearLeaveGuard();
-      go(`bill/${invoice.id}?saved=1`);
-    } catch (e) {
-      if (!e.status || e.status >= 500) {
-        // No answer: nothing on screen changes, so pressing Save bill again sends the same bill.
-        unanswered.current = true; setWaiting(true);
-        try { // kept at once (not only at the next redraw), so Sign out can say the bill may already be saved
-          const k = draftKey(ctx.me); const d = JSON.parse(window.sessionStorage.getItem(k) || 'null');
-          if (d) window.sessionStorage.setItem(k, JSON.stringify({ ...d, unanswered: true }));
-        } catch { /* storage blocked */ }
-        setError({ message: `${e.message} The bill may already be saved. Press Save bill again: if it was saved, it opens; it is never saved twice.` });
-        return;
-      }
-      unanswered.current = false; setWaiting(false);
-      // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
-      const sold = e.extra?.soldUnitIds || [];
-      if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
-      // The first Save went through before the connection dropped, and the bill was changed since: the next Save
-      // makes a new bill, as the message says.
-      if (e.code === 'repeat_changed') clientKey.current = newClientKey();
-      setError(e); products.reload(); setStockRound((r) => r + 1);
-    } finally { running.current = false; setBusy(false); }
+    // Kept, with its key and the waiting mark, before it goes: a reload or another page while "Saving…" shows finds it.
+    sent.current = body; setWaiting(true); setNoAnswers(0); keepNow();
+    await send(body);
   }
 
   if (!canGst && !canNg) {
@@ -347,17 +382,24 @@ export default function NewBill({ ctx }) {
     <div className="page">
       <div className="head">
         <h1>New bill</h1>
-        {canGst && canNg && (
+        {canGst && canNg && !waiting && (
           <Segmented label="Bill type" value={book} onChange={setBook}
             options={[['gst', 'Customer with GSTIN', 'gst-text'], ['ng', 'Customer without GSTIN', 'ng-text']]} />
         )}
         {!canGst && <span className="muted">No GST: the shop has no GSTIN</span>}
       </div>
-      {restored && (
+      {lateSaved && !started && (
+        <div className="ok" role="status">Your last bill{lateSaved.number ? `, ${lateSaved.number},` : ''} was saved after you left the page. <a href={`#bill/${lateSaved.id}`}>Open it</a></div>
+      )}
+      {waiting ? (
+        <div className="ok warn-box" role="status">This bill is waiting for an answer from the server, so it is locked: it is never billed twice. Press Save bill again.
+          {' '}<button type="button" className="link-btn" onClick={startAgain}>Start a new bill</button></div>
+      ) : restored && (
         <div className="ok" role="status">This is the bill you started earlier on this device. It is not saved yet.
           {' '}<button type="button" className="link-btn" onClick={startAgain}>Start a new bill</button></div>
       )}
       <ErrorBox error={error} />
+      <fieldset disabled={waiting} className="plain bill-form">
       <div className="card grid3">
         <CustomerPicker shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName}
           setPending={setCustomerPending} />
@@ -403,8 +445,9 @@ export default function NewBill({ ctx }) {
         {products.data && !list.length && <div className="empty"><p className="muted">No products yet, so there is nothing to bill. {ctx.isOwner ? 'Add a product and its stock first.' : 'Ask the owner to add products first.'}</p>{ctx.isOwner && <a className="btn primary" href="#products?do=add">Add product</a>}</div>}
       </section>
 
+      </fieldset>
       <div className="row">
-        <div className="card grow1">
+        <div className="card grow1"><fieldset disabled={waiting} className="plain">
           <BillDetails meta={meta} setMeta={setMeta} />
           {!waConnected && wa.send && (
             <p className="bad small" role="status">WhatsApp was disconnected for this shop, so this bill will be saved but not sent on WhatsApp. The bill page will say so.</p>
@@ -425,20 +468,20 @@ export default function NewBill({ ctx }) {
             </div>
           )}
           <Field label="Note on the bill (optional)" id="note" hint="Printed at the bottom of the bill, like a guarantee period or a thank-you."><input id="note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        </div>
+        </fieldset></div>
         <div className="card grow1 totals">
           <div className="t-row"><span>{taxMode === 'none' ? 'Subtotal' : 'Taxable value'}</span><span>{money(preview.sums.taxablePaise)}</span></div>
           {taxMode === 'intra' && <><div className="t-row muted"><span>CGST</span><span>{money(preview.sums.cgstPaise)}</span></div><div className="t-row muted"><span>SGST</span><span>{money(preview.sums.sgstPaise)}</span></div></>}
           {taxMode === 'inter' && <div className="t-row muted"><span>IGST</span><span>{money(preview.sums.igstPaise)}</span></div>}
           <div className="t-row muted"><span>Round off</span><span>{formatPaise(preview.sums.roundOffPaise)}</span></div>
           <div className="t-row total"><span>Total</span><span>{money(preview.sums.totalPaise)}</span></div>
-          <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save bill'}</button>
+          <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : waiting ? 'Save bill again' : 'Save bill'}</button>
           <p className="hint">Saving takes these items off stock. You can print the bill on the next screen.</p>
         </div>
       </div>
       <div className="phone-bar no-print" aria-hidden="false">
         <div><div className="small muted">Total</div><b>{money(preview.sums.totalPaise)}</b></div>
-        <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save bill'}</button>
+        <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : waiting ? 'Save bill again' : 'Save bill'}</button>
       </div>
     </div>
   );
