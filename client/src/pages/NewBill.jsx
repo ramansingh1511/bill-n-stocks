@@ -4,12 +4,26 @@ import { go, hashQuery } from '../App.jsx';
 import { ErrorBox, Field, Segmented, money, qty, selectOnTap, todayIso, useLoad } from '../ui.jsx';
 import { checkPastDate } from '../../../shared/dates.js';
 import { clearLeaveGuard, useLeaveGuard } from '../dialog.jsx';
-import { STATE_CODES, computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
+import { STATE_CODES, computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, splitIncluded, taxModeFor, withGst } from '../../../shared/gst.js';
 import { EXAMPLES, whatsappNumber } from '../../../shared/validate.js';
 import BillDetails from './BillDetails.jsx';
 import ProductPicker from '../ProductPicker.jsx';
 
-const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', discountPct: '', unitIds: [], typed: null });
+// typedRate: a person typed the price in the box. A price nobody typed is never sent: the server uses the product's
+// stored price with its own GST setting, and the box only shows it the way the bill's prices are.
+const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', typedRate: false, discountPct: '', unitIds: [], typed: null });
+// A line kept on the device before this change has its price filled in and was always sent: it counts as typed.
+const isTyped = (l) => (l.typedRate ?? l.rate !== '') && l.rate !== '';
+const asBox = (paise) => formatPaise(paise).replace(/,/g, '');
+
+/**
+ * The price shown in the box for a price nobody typed: the product's stored price, turned the way the bill's prices
+ * are (with GST inside, or GST extra) when the bill has the "Prices are" choice. `want` is true, false, or null (no choice).
+ */
+export function shownPrice(p, want, taxMode) {
+  if (want === null || taxMode === 'none' || !p.gstRateBp || want === Boolean(p.priceIncludesTax)) return p.pricePaise;
+  return want ? withGst(p.pricePaise, p.gstRateBp) : splitIncluded(p.pricePaise, p.gstRateBp, taxMode).taxable;
+}
 
 // A bill being made is kept on this device (this tab) until it is saved, so going to Stock to add a delivery and
 // coming back doesn't lose it.
@@ -34,6 +48,14 @@ export default function NewBill({ ctx }) {
   const [meta, setMeta] = useState(draft?.meta || {});
   const [note, setNote] = useState(draft?.note || '');
   const [restored, setRestored] = useState(Boolean(draft));
+  // Final price: a bill keeps the way it was started. A bill begun before the owner switched it on goes on without
+  // the choice; one begun with it keeps it, even if it is switched off meanwhile.
+  const fpOn = Boolean(flags.final_price_billing && shop.gstin);
+  const [fpRow, setFpRow] = useState(() => (draft ? Boolean(draft.fpRow) : fpOn));
+  const [priceMode, setPriceMode] = useState(draft?.priceMode || 'final');
+  const [modeNote, setModeNote] = useState('');
+  const introKey = `final-price-intro-${ctx.me.user?.id || ''}`;
+  const [introSeen, setIntroSeen] = useState(() => { try { return Boolean(window.localStorage.getItem(introKey)); } catch { return true; } });
   // Words typed in a customer box but not picked or saved: the bill is not saved for "Cash customer" over them.
   const [customerPending, setCustomerPending] = useState({ search: '', adding: false });
   const [error, setError] = useState(null);
@@ -64,40 +86,55 @@ export default function NewBill({ ctx }) {
   const list = products.data?.products || [];
   const byId = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
   const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopHasGstin: Boolean(shop.gstin), shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
+  const rowActive = fpRow && taxMode !== 'none'; // the "Prices are" choice is on this bill
+  const want = rowActive ? priceMode === 'final' : null;
 
   // The live preview uses the same maths as the server, which works the bill out again when it is saved.
-  const preview = useMemo(() => {
-    const ready = lines.map((l) => {
+  // As the server works it out: a typed price with the bill's choice (or the product's own setting), a price nobody
+  // typed as the product keeps it.
+  const work = (ls, w) => {
+    const ready = ls.map((l) => {
       const p = byId.get(l.productId);
       if (!p) return null;
       const q = p.trackSerials ? l.unitIds.length * 1000 : parseQty(l.qty);
-      const r = l.rate === '' ? p.pricePaise : parseRupees(l.rate);
+      const typed = isTyped(l);
+      const r = typed ? parseRupees(l.rate) : p.pricePaise;
       const discountBp = flags.line_discounts ? parseDiscount(l.discountPct) : 0;
       if (!q || r === null || discountBp === null) return null; // a wrong discount shows its message at the box, never an odd total
-      return { qtyMilli: q, ratePaise: r, discountBp, gstRateBp: p.gstRateBp, rateIncludesTax: p.priceIncludesTax, hsn: p.hsn };
+      return { qtyMilli: q, ratePaise: r, discountBp, gstRateBp: p.gstRateBp, rateIncludesTax: typed && w !== null ? w : p.priceIncludesTax, hsn: p.hsn };
     });
     const ok = ready.filter(Boolean);
     return { sums: computeInvoice(ok, taxMode), perLine: ready.map((x) => (x ? computeInvoice([x], taxMode).totalPaise - computeInvoice([x], taxMode).roundOffPaise : null)) };
-  }, [lines, byId, taxMode]);
+  };
+  const preview = useMemo(() => work(lines, want), [lines, byId, taxMode, want]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choosePrices = (mode) => {
+    if (mode === priceMode) return;
+    const before = preview.sums.totalPaise;
+    const after = work(lines, mode === 'final').sums.totalPaise;
+    setPriceMode(mode);
+    setModeNote(after !== before ? `Total is now ${money(after)}. It was ${money(before)}.`
+      : `Prices now show ${mode === 'final' ? 'GST included' : 'GST extra'}. The total is the same.`);
+  };
 
   const started = lines.some((l) => l.productId) || Boolean(customer) || Object.values(meta).some(Boolean) || Boolean(note);
   // Moving to another page keeps the bill (below), so it doesn't ask; closing the tab still warns.
   useLeaveGuard(started, 'This bill is not saved yet.', { kept: true });
   useEffect(() => { // keep the bill on this device until it is saved
     try {
-      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa,
+      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa, fpRow, priceMode,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, unanswered: unanswered.current, startedBy: startedBy.current }));
       else window.sessionStorage.removeItem(draftKey(ctx.me));
     } catch { /* a full or blocked storage: the bill only isn't kept */ }
-  }, [started, book, customer, buyerName, placeOfSupply, meta, note, wa, lines, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [started, book, customer, buyerName, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const startAgain = () => {
     try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
     clientKey.current = newClientKey(); unanswered.current = false; setWaiting(false); startedBy.current = ctx.me.user?.id || '';
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
+    setFpRow(fpOn); setPriceMode('final'); setModeNote('');
     setWa({ send: false, phone: '' });
   };
 
-  const update = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const update = (i, patch) => { setModeNote(''); setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l))); };
   const [stockRound, setStockRound] = useState(0); // reloads the serial lists after a refused save
 
   // What each line takes, so every other line shows only what is left and offers no piece twice.
@@ -141,6 +178,13 @@ export default function NewBill({ ctx }) {
 
   async function save() {
     setError(null);
+    // A bill kept on the device opens before the product list has loaded: its total can't be shown yet, so wait.
+    if (lines.some((l) => l.productId && !byId.has(l.productId))) {
+      setError({ message: products.error ? `The products could not be loaded, so the total can't be worked out. ${products.error.message || ''} Press Save bill again in a moment.`
+        : 'The products are still loading, so the total isn\'t ready yet. Press Save bill again in a moment.' });
+      products.reload();
+      return;
+    }
     // Words typed and never picked: the bill is not saved without them (or with the product picked before).
     const loose = lines.findIndex((l) => l.typed);
     if (loose >= 0) {
@@ -173,14 +217,17 @@ export default function NewBill({ ctx }) {
     }
     const body = {
       book, clientKey: clientKey.current, placeOfSupply, meta, note, startedBy: startedBy.current,
+      // The total on the screen: the server refuses a bill that would come to another amount.
+      expectedTotalPaise: preview.sums.totalPaise,
       ...(customer ? { customerId: customer.id } : { buyer: { name: buyerName, stateCode: placeOfSupply } }),
       ...(sendWa ? { whatsapp: { send: true, phone: wa.phone } } : {}),
       lines: lines.filter((l) => l.productId).map((l) => {
         const p = byId.get(l.productId);
         // Discounts switched off (maybe on another device while this bill was typed): none is sent, as the total shows.
         const discountPct = flags.line_discounts ? l.discountPct : '';
-        return p?.trackSerials ? { designId: l.designId, unitIds: l.unitIds, rate: l.rate, discountPct }
-          : { designId: l.designId, qty: l.qty, rate: l.rate, discountPct };
+        const price = isTyped(l) ? { rate: l.rate, ...(rowActive ? { rateIncludesTax: priceMode === 'final' } : {}) } : {};
+        return p?.trackSerials ? { designId: l.designId, unitIds: l.unitIds, ...price, discountPct }
+          : { designId: l.designId, qty: l.qty, ...price, discountPct };
       }),
     };
     if (running.current) return;
@@ -259,12 +306,28 @@ export default function NewBill({ ctx }) {
       </div>
 
       <section className="card scroll-x lines-card">
+        {rowActive && (
+          <div className="prices-are">
+            <div className="field">
+              <span className="small"><b>Prices are</b></span>
+              <Segmented label="Prices are" value={priceMode} onChange={choosePrices} options={[['final', 'Final price'], ['extra', 'GST extra']]} />
+              <span className="small muted">{priceMode === 'final' ? 'What the customer pays, GST included.' : 'GST is added on top.'}</span>
+              {modeNote && <span className="small" role="status">{modeNote}</span>}
+            </div>
+            {!introSeen && (
+              <div className="ok" role="note">New: the price you type is now what the customer pays, GST included. For the old way, tap GST extra.
+                {' '}<button type="button" className="btn small" onClick={() => { try { window.localStorage.setItem(introKey, '1'); } catch { /* not kept */ } setIntroSeen(true); }}>OK</button></div>
+            )}
+          </div>
+        )}
+        {!fpRow && fpOn && taxMode !== 'none' && <p className="small muted">Final price starts with your next bill.{' '}
+          <button type="button" className="link-btn" onClick={startAgain}>Start a new bill</button></p>}
         <table className="lines">
-          <thead><tr><th style={{ width: '34%' }}>Product and design</th><th>Qty</th><th>Rate (₹)</th>{flags.line_discounts && <th>Disc %</th>}{taxMode !== 'none' && <th>GST</th>}<th className="num">Amount (₹)</th><th /></tr></thead>
+          <thead><tr><th style={{ width: '34%' }}>Product and design</th><th>Qty</th><th>{rowActive && priceMode === 'final' ? 'Final price (₹)' : 'Rate (₹)'}</th>{flags.line_discounts && <th>Disc %</th>}{taxMode !== 'none' && <th>GST</th>}<th className="num">Amount (₹)</th><th /></tr></thead>
           <tbody>
             {lines.map((l, i) => (
               <BillLine key={l.key} line={l} i={i} products={list} product={byId.get(l.productId)} update={update} flags={flags} taxMode={taxMode}
-                others={elsewhere(i)} stockRound={stockRound} canAdd={ctx.isOwner} waiting={waiting}
+                others={elsewhere(i)} stockRound={stockRound} canAdd={ctx.isOwner} waiting={waiting} want={want}
                 productsLoading={products.loading && !products.data} productsError={products.data ? null : products.error} retryProducts={products.reload}
                 amount={preview.perLine[i]} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))} />
             ))}
@@ -374,16 +437,25 @@ function QuickCustomer({ shopState, book, onSaved, onCancel, onTyped }) {
   );
 }
 
-/** What the rate is: per which unit, and whether GST comes on top of it or is inside it. */
-export const rateNote = (p, taxMode) => {
+/**
+ * What the rate is: per which unit, and whether GST comes on top of it or is inside it. `want` is the bill's choice
+ * (true: GST included, false: GST extra, null: no choice, the product's own way); `filled`: the app filled the box in.
+ */
+export const rateNote = (p, taxMode, want = null, filled = false) => {
   const per = p.trackSerials ? 'per piece' : `per ${p.unit || 'unit'}`;
   if (taxMode === 'none') return `${per}, no GST on this bill`;
-  return p.priceIncludesTax ? `${per}, GST included` : `${per}, ${p.gstRateBp / 100}% GST extra`;
+  if (!p.gstRateBp) return `${per}, no GST on this item`;
+  const incl = want === null ? p.priceIncludesTax : want;
+  const words = incl ? `${per}, GST included` : `${per}, ${p.gstRateBp / 100}% GST extra`;
+  // The box shows a rounded price turned the other way: say how the product is really kept.
+  const kept = filled && want !== null && want !== Boolean(p.priceIncludesTax)
+    ? ` Kept as ${formatPaise(p.pricePaise, { symbol: true })}, ${p.priceIncludesTax ? 'GST included' : 'GST extra'}.` : '';
+  return `${words}.${kept}`.replace(/\.\./, '.');
 };
 
 const findSerial = async (serial) => (await get(`/units/find?serial=${encodeURIComponent(serial)}`)).unit;
 
-function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts }) {
+function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts, want }) {
   const units = useLoad(async () => ({ forProduct: product?.id, ...(product?.trackSerials ? await get(`/products/${product.id}/units`) : { units: [] }) }), [product?.id, stockRound]);
   // Only a list loaded for this very product may take pieces off the line (not the list of the product picked before).
   const inStockIds = units.data && !units.loading && product?.trackSerials && units.data.forProduct === product.id ? units.data.units.map((u) => u.id) : null;
@@ -404,11 +476,11 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
     const p = products.find((x) => x.id === id);
     if (serial) { // a serial number typed in full: that very piece, unless another line already has it
       const elsewhereLine = others.units.get(serial.unitId);
-      update(i, { typed: null, productId: id, designId: serial.designId, rate: p ? formatPaise(p.pricePaise).replace(/,/g, '') : '', unitIds: elsewhereLine ? [] : [serial.unitId] });
+      update(i, { typed: null, productId: id, designId: serial.designId, rate: '', typedRate: false, unitIds: elsewhereLine ? [] : [serial.unitId] });
       return;
     }
     if (id === line.productId) { update(i, { typed: null }); return; }
-    update(i, { typed: null, productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: p ? formatPaise(p.pricePaise).replace(/,/g, '') : '', unitIds: [] });
+    update(i, { typed: null, productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: '', typedRate: false, unitIds: [] });
   };
   const free = (units.data?.units || []).filter((u) => u.variantId === line.designId);
   const asked = parseQty(line.qty) || 0;
@@ -425,7 +497,9 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
             const why = !disabled ? undefined : others.product.has(p.id)
               ? `All of ${p.name} in stock is already on this bill (line ${(others.linesOf.get(p.id) || []).join(' and ')}). Raise the quantity there.`
               : `${p.name} is out of stock, so it can't go on a bill. Add the stock you received first; this bill stays here while you do.`;
-            return { note: stockNote(left, others.product.has(p.id), p.stockMilli), disabled, why };
+            // With the "Prices are" choice, the list shows the price that will land in the box, and which kind it is.
+            const price = want === null || !p.gstRateBp ? undefined : `${money(shownPrice(p, want, taxMode))} ${want ? 'GST included' : 'GST extra'}`;
+            return { note: stockNote(left, others.product.has(p.id), p.stockMilli), disabled, why, price };
           }} />
         {designs.length > 1 && (
           <select aria-label={`Line ${i + 1} design`} aria-invalid={!line.designId || undefined} value={line.designId} onChange={(e) => update(i, { designId: e.target.value, unitIds: [] })}>
@@ -460,8 +534,11 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
       </td>
       <td className="c-qty" data-label="Qty">{product?.trackSerials ? <span className="qty-fixed">{line.unitIds.length}</span>
         : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={line.qty} {...selectOnTap} onChange={(e) => update(i, { qty: e.target.value })} />}</td>
-      <td className="c-rate" data-label="Rate (₹)"><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" value={line.rate} {...selectOnTap} onChange={(e) => update(i, { rate: e.target.value })} />
-        {product && <div className="small muted rate-note">{rateNote(product, taxMode)}</div>}</td>
+      <td className="c-rate" data-label={want ? 'Final price (₹)' : 'Rate (₹)'}><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" {...selectOnTap}
+        value={(line.typedRate ?? line.rate !== '') || !product ? line.rate : asBox(shownPrice(product, want, taxMode))}
+        onChange={(e) => update(i, { rate: e.target.value, typedRate: true })}
+        onBlur={() => { if (line.rate.trim() === '' && line.typedRate) update(i, { rate: '', typedRate: false }); }} />
+        {product && <div className="small muted rate-note">{rateNote(product, taxMode, want, !isTyped(line))}</div>}</td>
       {flags.line_discounts && <td className="c-disc" data-label="Discount %"><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" {...selectOnTap} aria-invalid={parseDiscount(line.discountPct) === null || undefined} value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} />
         {parseDiscount(line.discountPct) === null && <div className="bad small">A percent from 0 to 100, like 2.5.</div>}</td>}
       {taxMode !== 'none' && <td className="pad c-gst" data-label="GST">{product ? `${product.gstRateBp / 100}%` : '—'}</td>}

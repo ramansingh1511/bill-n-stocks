@@ -2,7 +2,7 @@
 // list doesn't know yet is still written as words.
 export const FLAG_NAMES = {
   product_listing: 'Product listing', non_gst_billing: 'Bills to customers without GSTIN', allow_negative_stock: 'Allow negative stock',
-  line_discounts: 'Line discounts', staff_can_cancel: 'Staff can cancel bills', staff_see_costs: 'Staff see purchase costs', low_stock_alerts: 'Low-stock alerts',
+  line_discounts: 'Line discounts', final_price_billing: 'Final price on New bill', staff_can_cancel: 'Staff can cancel bills', staff_see_costs: 'Staff see purchase costs', low_stock_alerts: 'Low-stock alerts',
 };
 
 const ACTION = {

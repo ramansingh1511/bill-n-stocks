@@ -49,7 +49,7 @@ export default function Products({ ctx }) {
                 <thead><tr><th>Product</th><th>HSN</th><th>GST</th><th className="num">Price</th><th>Designs</th><th>Status</th><th /></tr></thead>
                 <tbody>{products.map((p) => (
                   <tr key={p.id}><td><b>{p.name}</b>{p.sku && <div className="small muted">{p.sku}</div>}</td><td>{p.hsn}</td><td>{p.gstRateBp / 100}%</td>
-                    <td className="num">{money(p.pricePaise)}{p.priceIncludesTax ? ' incl.' : ''}</td>
+                    <td className="num">{money(p.pricePaise)}{p.gstRateBp ? (p.priceIncludesTax ? ' GST included' : ' GST extra') : ''}</td>
                     <td className="small">{p.designs.filter((d) => d.active && d.design).map((d) => d.design).join(', ')}</td>
                     <td><span className={`tag ${p.active ? 'tag-ok' : 'tag-off'}`}>{p.active ? 'Active' : 'Inactive'}</span></td>
                     <td><div className="row-actions">
@@ -114,7 +114,7 @@ function ProductForm({ product, units, disabled, onSaved, onHide, conflict, onCo
           <Field label="Warn me below (optional)" id="p-low" error={f.errors.lowStock} hint="The dashboard warns when stock falls to this."><input id="p-low" inputMode="decimal" value={f.values.lowStock} onChange={f.set('lowStock')} /></Field>
         </div>
         <fieldset className="radios"><legend>The sale price is</legend>
-          <label><input type="radio" name="p-tax" checked={!f.values.priceIncludesTax} onChange={() => f.set('priceIncludesTax')(false)} /> Before GST: GST is added on the bill</label>
+          <label><input type="radio" name="p-tax" checked={!f.values.priceIncludesTax} onChange={() => f.set('priceIncludesTax')(false)} /> GST extra: added on the bill</label>
           <label><input type="radio" name="p-tax" checked={Boolean(f.values.priceIncludesTax)} onChange={() => f.set('priceIncludesTax')(true)} /> With GST included: the customer pays this price</label>
         </fieldset>
         <CustomerPays price={f.values.price} rateBp={f.values.gstRateBp} included={f.values.priceIncludesTax} unit={f.values.unit} />

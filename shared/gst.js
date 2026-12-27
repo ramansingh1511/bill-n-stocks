@@ -65,6 +65,20 @@ export const formatRate = (bp) => `${(bp / 100).toFixed(bp % 100 ? 2 : 0).replac
 const roundDiv = (num, den) => Math.round(num / den); // inputs are positive whole numbers
 
 /**
+ * Splits an amount that has GST inside it (paise) into the amount before GST and the tax. CGST and SGST are equal
+ * halves, each rounded to the paisa; the amount before GST is what remains, so the parts always add up exactly.
+ */
+export function splitIncluded(amountPaise, rateBp, taxMode) {
+  if (!rateBp || taxMode === 'none') return { taxable: amountPaise, cgst: 0, sgst: 0, igst: 0 };
+  if (taxMode === 'inter') { const igst = roundDiv(amountPaise * rateBp, 10000 + rateBp); return { taxable: amountPaise - igst, cgst: 0, sgst: 0, igst }; }
+  const half = roundDiv(amountPaise * rateBp, 2 * (10000 + rateBp));
+  return { taxable: amountPaise - 2 * half, cgst: half, sgst: half, igst: 0 };
+}
+
+/** A price before GST shown with GST added (the price the customer pays for one unit). */
+export const withGst = (paise, rateBp) => roundDiv(paise * (10000 + rateBp), 10000);
+
+/**
  * Works out one invoice from its lines. `taxMode` is 'intra' (CGST + SGST), 'inter' (IGST) or 'none' (bill of supply).
  * Each line: { qtyMilli, ratePaise, discountBp, gstRateBp, rateIncludesTax }.
  */
@@ -74,13 +88,20 @@ export function computeInvoice(lines, taxMode) {
     const discount = roundDiv(gross * (l.discountBp || 0), 10000);
     const after = gross - discount;
     const rate = taxMode === 'none' ? 0 : l.gstRateBp;
-    // A price that includes GST is split back into its taxable value and tax.
-    const taxable = l.rateIncludesTax && rate ? roundDiv(after * 10000, 10000 + rate) : after;
-    let cgst = 0; let sgst = 0; let igst = 0;
-    if (taxMode === 'intra') { cgst = roundDiv(taxable * rate, 20000); sgst = cgst; }
-    if (taxMode === 'inter') igst = roundDiv(taxable * rate, 10000);
+    let taxable; let cgst = 0; let sgst = 0; let igst = 0; let rateBeforeTax = l.ratePaise;
+    if (l.rateIncludesTax && rate) {
+      // A price with GST inside is split exactly: the tax is worked out of the price, and the amount before GST is
+      // what remains, so before GST + GST is always the price typed (less any discount), to the paisa.
+      ({ taxable, cgst, sgst, igst } = splitIncluded(after, rate, taxMode));
+      // The rate printed before GST: the same split of the price before discount, per unit, to the paisa.
+      rateBeforeTax = l.qtyMilli ? roundDiv(splitIncluded(gross, rate, taxMode).taxable * 1000, l.qtyMilli) : 0;
+    } else {
+      taxable = after;
+      if (taxMode === 'intra') { cgst = roundDiv(taxable * rate, 20000); sgst = cgst; }
+      if (taxMode === 'inter') igst = roundDiv(taxable * rate, 10000);
+    }
     return { ...l, grossPaise: gross, discountPaise: discount, taxablePaise: taxable, cgstPaise: cgst, sgstPaise: sgst, igstPaise: igst,
-      gstRateBp: rate, amountPaise: taxable + cgst + sgst + igst };
+      gstRateBp: rate, amountPaise: taxable + cgst + sgst + igst, rateBeforeTaxPaise: rateBeforeTax };
   });
   const sum = (k) => out.reduce((t, l) => t + l[k], 0);
   const taxable = sum('taxablePaise'); const cgst = sum('cgstPaise'); const sgst = sum('sgstPaise'); const igst = sum('igstPaise');
@@ -147,4 +168,22 @@ export function numberToWords(n) {
 export function rupeesInWords(paise) {
   const r = Math.floor(Math.abs(paise) / 100); const p = Math.abs(paise) % 100;
   return `Indian Rupees ${numberToWords(r)}${p ? ` and ${numberToWords(p)} paise` : ''} Only`;
+}
+
+/** The rate printed in the Rate column: before GST for lines saved since final price came in, else as saved. */
+export const printedRate = (it) => (it.rateBeforeTaxPaise == null ? it.ratePaise : it.rateBeforeTaxPaise);
+
+/**
+ * The line under a product on the paper, so the bill can be followed by hand: "₹50,000.00 each, GST included, less 10%"
+ * for a price with GST inside; with `discountToo` (the PDF, which has no discount column) "less 10%" on other lines.
+ * Nothing for lines saved before this change, so old bills print exactly as before.
+ */
+export function priceLine(it, { discountToo = false } = {}) {
+  if (it.rateBeforeTaxPaise == null) return '';
+  const less = it.discountBp ? `less ${formatRate(it.discountBp)}` : '';
+  if (it.rateIncludesTax && it.gstRateBp > 0) {
+    const per = ['No.', 'Pcs'].includes(it.unit) || it.serials?.length ? 'each' : `per ${it.unit}`;
+    return `${formatPaise(it.ratePaise, { symbol: true })} ${per}, GST included${less ? `, ${less}` : ''}`;
+  }
+  return discountToo ? less : '';
 }

@@ -5,7 +5,7 @@
 import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STATE_CODES, billTitle, formatPaise, formatQty, rupeesInWords } from '../../shared/gst.js';
+import { STATE_CODES, billTitle, formatPaise, formatQty, priceLine, printedRate, rupeesInWords } from '../../shared/gst.js';
 
 const FONTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'assets', 'fonts');
 const LATIN = { regular: path.join(FONTS, 'NotoSans-Regular.ttf'), bold: path.join(FONTS, 'NotoSans-Bold.ttf') };
@@ -104,10 +104,11 @@ export function renderBillPdf(inv, { compress = true } = {}) {
   const bottom = H - M - 20;
   head();
   for (const it of inv.items || []) {
-    const item = [it.description, it.design ? `(${it.design})` : '', it.serials?.length ? `Serial: ${it.serials.map((x) => x.serial).join(', ')}` : ''].filter(Boolean).join(' ');
+    const line = priceLine(it, { discountToo: true });
+    const item = [it.description, line ? `(${line})` : '', it.design ? `(${it.design})` : '', it.serials?.length ? `Serial: ${it.serials.map((x) => x.serial).join(', ')}` : ''].filter(Boolean).join(' ');
     const cells = taxed
-      ? [String(it.pos), item, it.hsn, `${formatQty(it.qtyMilli)} ${it.unit}`, money(it.ratePaise), money(it.taxablePaise), pct(it.gstRateBp), money(it.amountPaise)]
-      : [String(it.pos), item, it.hsn, `${formatQty(it.qtyMilli)} ${it.unit}`, money(it.ratePaise), money(it.amountPaise)];
+      ? [String(it.pos), item, it.hsn, `${formatQty(it.qtyMilli)} ${it.unit}`, money(printedRate(it)), money(it.taxablePaise), pct(it.gstRateBp), money(it.amountPaise)]
+      : [String(it.pos), item, it.hsn, `${formatQty(it.qtyMilli)} ${it.unit}`, money(printedRate(it)), money(it.amountPaise)];
     const h = Math.max(12, height(item, cols[1][1]));
     if (y + h > bottom) { doc.addPage(); y = M; head(); }
     cells.forEach((v, k) => write(v, xs[k], y, { width: cols[k][1], align: cols[k][2] }));

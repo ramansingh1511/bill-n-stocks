@@ -130,8 +130,14 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           qtyMilli = parseQty(l.qty);
           if (!qtyMilli) throw badRequest(`${at}: enter a quantity above zero.`);
         }
-        const ratePaise = l.rate === undefined || l.rate === '' ? v.pricePaise : parseRupees(l.rate);
+        const typed = !(l.rate === undefined || l.rate === '');
+        const ratePaise = typed ? parseRupees(l.rate) : v.pricePaise;
         if (ratePaise === null) throw badRequest(`${at}: enter the rate like 1250 or 1250.50.`);
+        // GST inside the price: a typed rate may say so (Final price on New bill); otherwise the product's own setting.
+        if (l.rateIncludesTax !== undefined && (typeof l.rateIncludesTax !== 'boolean' || !typed)) {
+          throw badRequest(`${at}: "rateIncludesTax" goes only with a typed rate, as true or false.`);
+        }
+        const rateIncludesTax = typeof l.rateIncludesTax === 'boolean' ? l.rateIncludesTax : v.priceIncludesTax;
         let discountBp = 0;
         if (l.discountPct !== undefined && l.discountPct !== '' && Number(l.discountPct) !== 0) {
           if (!flags.line_discounts) throw badRequest('Discounts are switched off for this shop.');
@@ -140,11 +146,20 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           discountBp = bp;
         }
         return { productRowId: v.rowId, variantRowId: v.variantRowId, description: v.name, design: v.design, hsn: v.hsn, unit: v.unit,
-          qtyMilli, ratePaise, discountBp, gstRateBp: v.gstRateBp, rateIncludesTax: v.priceIncludesTax,
+          qtyMilli, ratePaise, discountBp, gstRateBp: v.gstRateBp, rateIncludesTax,
           serials, name: v.name };
       });
 
       const sums = computeInvoice(prepared, taxMode);
+      // The page sends the total it showed: a price or GST rate changed meanwhile (or an older server's maths) never
+      // saves a bill for another amount than the one on the screen.
+      if (body.expectedTotalPaise !== undefined) {
+        const want = Number(body.expectedTotalPaise);
+        if (!Number.isInteger(want) || want < 0) throw badRequest('The total sent with the bill is not a whole number of paise.');
+        if (want !== sums.totalPaise) {
+          throw conflict('total_changed', `The total is now ${formatPaise(sums.totalPaise, { symbol: true })}, not ${formatPaise(want, { symbol: true })}: the price or GST rate changed a moment ago. Check the bill and save again.`, { totalPaise: sums.totalPaise });
+        }
+      }
       const now = clock.now();
       const date = dayOf(now);
       const inv = {

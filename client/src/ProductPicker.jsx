@@ -10,7 +10,7 @@ const SHOWN = 50; // rows listed at once; type more to narrow a longer list
 
 /**
  * label: the box's name for screen readers and tests ("Line 1 product").
- * describe(p): { note, disabled } shown on each row (stock left and so on).
+ * describe(p): { note, disabled, why, price } shown on each row (stock left and so on; price in place of the stored price).
  * findSerial(text): optional; resolves to { product, designId, unitId, serial } or null, for a serial typed in full.
  * onPick(productId, serialHit?): called with the picked product.
  * addHref: where to add a product when nothing matches (only for people allowed to).
@@ -124,7 +124,7 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
                 className={`${k === active ? 'active' : ''} ${d.disabled ? 'disabled' : ''}`}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => choose(o)}>
                 <span className="picker-name">{o.p.name}</span>
-                <span className="picker-note">{money(o.p.pricePaise)}{d.note ? ` · ${d.note}` : ''}</span>
+                <span className="picker-note">{d.price ?? money(o.p.pricePaise)}{d.note ? ` · ${d.note}` : ''}</span>
               </li>
             );
           })}

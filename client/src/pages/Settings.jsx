@@ -14,6 +14,7 @@ const FLAGS = [
   ['non_gst_billing', 'Bills to customers without GSTIN', 'Shows the "Customer without GSTIN" option on New bill'],
   ['allow_negative_stock', 'Allow negative stock', 'A sale saves even when stock shows zero'],
   ['line_discounts', 'Line discounts', 'A discount column on bill lines'],
+  ['final_price_billing', 'Final price on New bill', 'You type what the customer pays. The app works out the GST in it. Starts with the next bill.'],
   ['staff_can_cancel', 'Staff can cancel bills', 'Off means only owners can cancel'],
   ['staff_see_costs', 'Staff see purchase costs', 'Off means only owners see what stock cost in product history'],
   ['low_stock_alerts', 'Low-stock alerts', 'Running-low products on the dashboard'],
@@ -50,7 +51,7 @@ function Flags({ ctx }) {
     <section className="card grow1">
       <h2>Switches</h2>
       <ErrorBox error={err} />
-      {FLAGS.map(([k, name, desc]) => (
+      {FLAGS.filter(([k]) => k !== 'final_price_billing' || ctx.me.shop?.gstin).map(([k, name, desc]) => (
         <div key={k} className="flag"><div><b>{name}</b><div className="small muted">{desc}</div></div><Toggle on={flags[k]} label={name} onChange={(on) => flip(k, on)} /></div>
       ))}
       <p className="hint">Other devices pick up a change within half a minute.</p>
