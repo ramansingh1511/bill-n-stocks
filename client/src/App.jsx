@@ -47,6 +47,19 @@ const SHOP_NAV = [
 ];
 const OWNER_NAV = [['products', 'Products'], ['settings', 'Settings']];
 
+/** The half-made bills kept in this tab, as New bill keeps them. */
+export function keptDrafts() {
+  const out = [];
+  try {
+    const store = window.sessionStorage;
+    for (let i = 0; i < store.length; i += 1) {
+      const k = store.key(i);
+      if (k?.startsWith('new-bill-')) { try { out.push(JSON.parse(store.getItem(k)) || {}); } catch { out.push({}); } }
+    }
+  } catch { /* storage blocked */ }
+  return out;
+}
+
 /** Removes every half-made bill kept in this tab (New bill keeps one until it is saved). */
 export function forgetDrafts() {
   try {
@@ -116,11 +129,15 @@ function Shell() {
 
   const signOut = async () => {
     const unsaved = guardActive();
+    const kept = keptDrafts();
+    const billNote = !kept.length ? ''
+      : kept.some((d) => d.unanswered)
+        ? ' Your half-made bill will be deleted. Its last Save got no answer, so it may already be saved: check Bills before typing it again, so it isn\'t billed twice.'
+        : ' Your half-made bill will be deleted.';
     const ok = await confirm({
       title: 'Sign out?',
-      body: unsaved ? 'What you typed on this page is not saved and will be lost. You will need your username and password to sign in again.'
-        : 'You will need your username and password to sign in again on this device.',
-      confirmLabel: 'Sign out', danger: unsaved,
+      body: `${unsaved ? 'What you typed on this page is not saved and will be lost.' : ''}${billNote} You will need your username and password to sign in again${unsaved || kept.length ? '' : ' on this device'}.`.trim(),
+      confirmLabel: 'Sign out', danger: unsaved || kept.length > 0,
     });
     if (!ok) return;
     clearLeaveGuard(); forgetDrafts(); // a half-made bill, with a customer's name and phone, doesn't stay in the tab
@@ -173,7 +190,7 @@ function Shell() {
       </main>
       {again && (
         <KeepFocus key={pending ? 'password' : 'sign-in'}>
-          {pending ? <ChangePassword forced inBox user={pending.user} onDone={passwordChosen} /> : <Login again onDone={signedInAgain} />}
+          {pending ? <ChangePassword forced inBox user={pending.user} onDone={passwordChosen} /> : <Login again who={me.user.name} onDone={signedInAgain} />}
         </KeepFocus>
       )}
     </div>

@@ -109,7 +109,7 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       if (inv.status === 'cancelled') { await fail('The bill was cancelled before it went, so it was not sent.'); return; }
       const wamid = await deliver(s, { ...inv, seller: inv.seller }, m.to);
       await whatsapp.accepted(shopId, id, wamid, clock.now());
-      await repaired(shopId).catch(() => {});
+      await repaired(shopId, m.claimedAt ?? clock.now()).catch(() => {});
     } catch (err) {
       if (err instanceof MetaError) {
         await fail(err.reason, err.code, err.maybeSent ? 'unknown' : 'failed');
@@ -130,17 +130,21 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
   async function recheckTemplate(shopId) {
     const s = await settings.get(shopId);
     if (!s?.wabaId) return;
+    const asked = { name: s.templateName, lang: s.templateLang, wabaId: s.wabaId, startedAt: clock.now() };
     try {
-      await settings.setTemplateStatus(shopId, await meta.templateStatus({ wabaId: s.wabaId, token: tokenOf(s), name: s.templateName, lang: s.templateLang }), clock.now());
+      await settings.setTemplateStatus(shopId, await meta.templateStatus({ wabaId: s.wabaId, token: tokenOf(s), name: s.templateName, lang: s.templateLang }), clock.now(), '', asked);
     } catch (err) {
       if (!(err instanceof MetaError)) throw err;
-      await settings.setTemplateStatus(shopId, null, clock.now(), err.reason);
+      await settings.setTemplateStatus(shopId, null, clock.now(), err.reason, asked);
     }
   }
-  /** A bill went through again: a shop-wide problem recorded before (a key, the balance) is over. */
-  async function repaired(shopId) {
+  /**
+   * A bill went through again: a shop-wide problem recorded before (a key, the balance) is over. Only a bill sent after
+   * the problem was recorded proves that; a late report about an older bill doesn't.
+   */
+  async function repaired(shopId, sentAt) {
     const s = await settings.get(shopId);
-    if (s?.lastError) await settings.setLastError(shopId, '', clock.now());
+    if (s?.lastError && (!s.lastErrorAt || sentAt >= s.lastErrorAt)) await settings.setLastError(shopId, '', clock.now());
   }
 
   return {
@@ -241,12 +245,13 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       const s = await ownSettings(user);
       if (!s) throw badRequest('Connect WhatsApp first.');
       if (!s.wabaId) throw badRequest('Add the WhatsApp Business Account ID first, so the app can look up the template.');
+      const asked = { name: s.templateName, lang: s.templateLang, wabaId: s.wabaId, startedAt: clock.now() };
       try {
         const status = await meta.templateStatus({ wabaId: s.wabaId, token: tokenOf(s), name: s.templateName, lang: s.templateLang });
-        await settings.setTemplateStatus(user.shopId, status, clock.now());
+        await settings.setTemplateStatus(user.shopId, status, clock.now(), '', asked);
       } catch (err) {
         if (!(err instanceof MetaError)) throw err;
-        await settings.setTemplateStatus(user.shopId, null, clock.now(), err.reason);
+        await settings.setTemplateStatus(user.shopId, null, clock.now(), err.reason, asked);
         throw badRequest(`The template couldn't be checked: ${err.reason}`);
       }
       return view(await ownSettings(user));
@@ -379,14 +384,15 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
         await settings.markHook(s.shopId, 'hook_bad_at', clock.now()).catch(() => {}); // shown in Settings: the app secret is likely wrong
         return 401;
       }
-      await settings.markHook(s.shopId, 'hook_ok_at', clock.now()).catch(() => {});
       let body;
       try { body = JSON.parse(raw.toString('utf8')); } catch { return 400; }
       const { whatsapp } = await shopRepos(s.shopId);
+      let ours = false; // a report about this shop's present number: only that shows the reports working
       for (const entry of Array.isArray(body?.entry) ? body.entry : []) {
         for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
           const v = change?.value;
           if (String(v?.metadata?.phone_number_id) !== s.phoneNumberId) continue; // another number's report: not this shop's
+          ours = true;
           for (const st of Array.isArray(v?.statuses) ? v.statuses : []) {
             const m = st?.id ? await whatsapp.byWamid(s.shopId, st.id) : null;
             if (!m) continue;
@@ -405,11 +411,12 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
               if (['auth', 'permission', 'payment', 'account', 'template'].includes(ex.kind)) await settings.setLastError(s.shopId, ex.reason, clock.now()).catch(() => {});
             }
             await whatsapp.setStatus(s.shopId, m.rowId, m.status, to, { code: e?.code ?? null, text }, at, clock.now());
-            if (to !== 'failed') await repaired(s.shopId).catch(() => {});
+            if (to !== 'failed') await repaired(s.shopId, m.claimedAt ?? m.createdAt).catch(() => {});
             else if (e?.code >= 132000 && e?.code < 133000) await recheckTemplate(s.shopId).catch(() => {});
           }
         }
       }
+      if (ours) await settings.markHook(s.shopId, 'hook_ok_at', clock.now()).catch(() => {});
       return 200;
     },
 

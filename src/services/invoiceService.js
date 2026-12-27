@@ -58,7 +58,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       if (book === 'gst' && !shop.gstin) throw badRequest('Add the shop\'s GSTIN (ask the administrator) before making GST bills.');
       const clientKey = String(body.clientKey || '');
       if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientKey)) throw badRequest('Reload the page and try again (bill key missing).');
-      const requestHash = bodyHash(body, ['clientKey', 'whatsapp']);
+      const requestHash = bodyHash(body, ['clientKey', 'whatsapp', 'startedBy']); // who started it is not part of the bill
       // The same Save sent again (a retry) gets the first bill back. If the bill was changed in between, the first
       // one stands and the change is not taken: say so, never "saved".
       const replay = async (inv) => {
@@ -69,7 +69,11 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         return { invoice: full, replayed: true };
       };
       const earlier = await invoices.findByClientKey(user.shopId, clientKey);
-      if (earlier) return replay(earlier);
+      if (earlier) return replay(earlier); // already saved by its first Save: that answer stands, whoever asks again
+      // A bill started by one person and saved after someone else signed in on this device (another tab) is refused.
+      if (typeof body.startedBy === 'string' && body.startedBy && body.startedBy !== user.publicId) {
+        throw conflict('user_changed', 'Someone else is signed in on this device now, so this bill, started by another person, was not saved. Start a new bill.');
+      }
 
       // The buyer: a saved customer of this book, or (non-GST only) a name typed in.
       let customer = null;

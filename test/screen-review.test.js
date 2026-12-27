@@ -89,11 +89,11 @@ test('review 3: after Save stock the message says what was added and the new sto
     await page.fill('Line 1 quantity', '10');
     await page.click('Save stock');
     await page.waitText('Saved. Added 10 No. Rice Bag, now 23 in stock. The form is empty again for the next delivery.');
-    assert.ok(scrolled > 0, 'the message is brought into view');
+    await page.waitFor(() => scrolled > 0, 'the message is brought into view');
+    await page.sleep(50);
     const before = scrolled;
     await page.click('Add stock received');
-    await page.sleep(50);
-    assert.ok(scrolled > before, 'the open form is brought into view again');
+    await page.waitFor(() => scrolled > before, 'the open form is brought into view again');
     assert.equal((await owner.get(`/api/products/${p.id}`)).body.stockMilli, 23000);
   } finally { page?.close(); await srv.close(); }
 });

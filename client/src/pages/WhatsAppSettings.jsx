@@ -26,13 +26,16 @@ export default function WhatsAppSettings({ ctx }) {
     setErr(null); setOk('');
     try { const v = await p; setView(v); setOk(typeof message === 'function' ? message(v) : message); await ctx.reloadMe(); return v; } catch (e) { setErr(e); return null; }
   };
-  if (error) return <section className="card"><h2>WhatsApp</h2><ErrorBox error={error} /></section>;
+  // A failed read before anything loaded is the whole box; a failed background read keeps the page and what is typed
+  // in it (keys, PIN), with one quiet line.
+  if (error && !w) return <section className="card"><h2>WhatsApp</h2><ErrorBox error={error} /></section>;
   if (!w) return <section className="card"><h2>WhatsApp</h2><p className="muted">Loading…</p></section>;
   const tpl = TEMPLATE_STATUS[w.templateStatus];
   return (
     <section className="card wa-settings" aria-label="WhatsApp">
       <h2>WhatsApp</h2>
       <p className="muted">Send bills as a PDF to customers' WhatsApp from this shop's own WhatsApp Business number. Optional: billing works the same without it.</p>
+      {error && <p className="small muted" role="status">Couldn't refresh this page just now ({error.message}). What you typed is kept; it tries again by itself.</p>}
       <ErrorBox error={err} showFields />{ok && <div className="ok" role="status">{ok}</div>}
       {w.connected && !editing ? (
         <>
