@@ -206,8 +206,14 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const status = ['saved', 'cancelled'].includes(q.status) ? q.status : '';
       const search = typeof q.q === 'string' ? q.q.trim().slice(0, 60) : '';
       const before = typeof q.before === 'string' && /^\d{4}-\d{2}-\d{2}\d{8}$/.test(q.before) ? q.before : null;
-      const ids = waProblem ? await whatsapp.problemInvoiceIds(user.shopId) : null;
-      const rows = ids && !ids.length ? [] : await invoices.list(user.shopId, book, { from, to, status, q: search, before, ids });
+      if (waProblem) { // both lists at once, newest first, every one of them (no pages)
+        const ids = await whatsapp.problemInvoiceIds(user.shopId);
+        if (!ids.length) return { invoices: [], next: null, from, to };
+        const both = (await Promise.all(['gst', 'ng'].map((b) => invoices.list(user.shopId, b, { from, to, status, q: search, ids, limit: 1000 })))).flat()
+          .sort((x, y) => (y.date + String(y.seq).padStart(8, '0')).localeCompare(x.date + String(x.seq).padStart(8, '0')));
+        return { invoices: both.map(publicInvoice), next: null, from, to };
+      }
+      const rows = await invoices.list(user.shopId, book, { from, to, status, q: search, before });
       const last = rows[rows.length - 1];
       return { invoices: rows.map(publicInvoice), next: rows.length === 50 && last ? `${last.date}${String(last.seq).padStart(8, '0')}` : null, from, to };
     },

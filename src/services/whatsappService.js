@@ -33,7 +33,7 @@ const NOT_SURE = "The app stopped while sending, so it can't tell whether the bi
 const show = (to) => (to?.length === 12 ? `+91 ${to.slice(2, 7)} ${to.slice(7)}` : to);
 export const publicMessage = (m) => m && ({
   id: m.id, to: show(m.to), status: m.status, label: LABEL[m.status], error: m.errorText || '', errorCode: m.errorCode,
-  createdAt: m.createdAt, createdByName: m.createdByName, updatedAt: m.updatedAt, done: !['queued', 'sending'].includes(m.status),
+  createdAt: m.createdAt, createdByName: m.createdByName, updatedAt: m.updatedAt, dismissed: Boolean(m.dismissedAt), done: !['queued', 'sending'].includes(m.status),
 });
 /** One line of text for a template field: Meta refuses new lines, tabs and long runs of spaces. */
 const field = (s, max = 60) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, max) || '-';
@@ -49,11 +49,14 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
     const out = [];
     if (!s.registeredAt) out.push('The number is not registered for sending yet. Press Change keys, type the 6-digit PIN and save.');
     const t = s.templateStatus;
-    if (t === 'PENDING') out.push(`Meta hasn't approved the bill template "${s.templateName}" yet. Press Check again once Meta shows it as Approved.`);
+    if (t === 'APPROVED') return out;
+    if (!t) out.push(`The app couldn't confirm with Meta that the bill template "${s.templateName}" is approved${s.templateError ? `: ${s.templateError}` : '.'} It checks again by itself every few minutes, or the owner can press Check again.`);
+    else if (t === 'PENDING') out.push(`Meta hasn't approved the bill template "${s.templateName}" yet. Press Check again once Meta shows it as Approved.`);
     else if (t === 'REJECTED') out.push(`Meta rejected the bill template "${s.templateName}". Submit it again exactly as the steps say, then press Check again.`);
     else if (t === 'PAUSED') out.push(`Meta has paused the bill template "${s.templateName}". Press Check again once Meta lifts the pause.`);
     else if (t === 'DISABLED') out.push(`Meta has switched off the bill template "${s.templateName}". Submit a new one and enter its name under Change keys.`);
     else if (t === 'MISSING') out.push(`Meta has no template "${s.templateName}" (${s.templateLang}) for this account. Create it as the steps say, then press Check again.`);
+    else out.push(`Meta shows the bill template "${s.templateName}" as "${t}", not Approved. Bills go once Meta approves it; the app checks again by itself every few minutes.`);
     return out;
   };
   const ready = (s) => Boolean(s && s.enabled && !blockers(s).length);
@@ -106,10 +109,12 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       if (inv.status === 'cancelled') { await fail('The bill was cancelled before it went, so it was not sent.'); return; }
       const wamid = await deliver(s, { ...inv, seller: inv.seller }, m.to);
       await whatsapp.accepted(shopId, id, wamid, clock.now());
+      await repaired(shopId).catch(() => {});
     } catch (err) {
       if (err instanceof MetaError) {
         await fail(err.reason, err.code, err.maybeSent ? 'unknown' : 'failed');
         if (['auth', 'permission', 'payment', 'account', 'template'].includes(err.kind)) await settings.setLastError(shopId, err.reason, clock.now()).catch(() => {});
+        if (err.kind === 'template') await recheckTemplate(shopId).catch(() => {}); // a paused or missing template stops the next bills
         if (err.code === 133010) await settings.setRegistered(shopId, null, clock.now()).catch(() => {}); // Meta says the number isn't registered
       } else {
         log.error(`WhatsApp send for a bill of shop ${shopId} failed: ${String(err?.message || err).slice(0, 200)}`);
@@ -120,6 +125,23 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
   const schedule = (shopId, id) => track(new Promise((resolve) => setImmediate(resolve)).then(() => process(shopId, id)).catch((err) => log.error(`WhatsApp: ${String(err?.message || err).slice(0, 200)}`)));
 
   async function ownSettings(user) { return settings.get(user.shopId); }
+
+  /** Asks Meta for the template's status again (by itself while it isn't approved, and after a bill failed over it). */
+  async function recheckTemplate(shopId) {
+    const s = await settings.get(shopId);
+    if (!s?.wabaId) return;
+    try {
+      await settings.setTemplateStatus(shopId, await meta.templateStatus({ wabaId: s.wabaId, token: tokenOf(s), name: s.templateName, lang: s.templateLang }), clock.now());
+    } catch (err) {
+      if (!(err instanceof MetaError)) throw err;
+      await settings.setTemplateStatus(shopId, null, clock.now(), err.reason);
+    }
+  }
+  /** A bill went through again: a shop-wide problem recorded before (a key, the balance) is over. */
+  async function repaired(shopId) {
+    const s = await settings.get(shopId);
+    if (s?.lastError) await settings.setLastError(shopId, '', clock.now());
+  }
 
   return {
     BILL_TEMPLATE,
@@ -180,15 +202,20 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
         if (!(err instanceof MetaError)) throw err;
         subscribeError = `The app couldn't ask Meta for delivery reports: ${err.reason}`;
       }
-      let templateStatus = '';
-      if (wabaId) templateStatus = await meta.templateStatus({ wabaId, token: useToken, name: templateName, lang: templateLang }).catch(() => '');
+      let templateStatus = ''; let templateError = '';
+      try { templateStatus = await meta.templateStatus({ wabaId, token: useToken, name: templateName, lang: templateLang }); } catch (err) {
+        if (!(err instanceof MetaError)) throw err;
+        templateError = err.code === 100 ? 'Meta has no WhatsApp Business Account with this ID that this access key can use. Check the ID in WhatsApp > API Setup.' : err.reason;
+        // A short outage while changing keys doesn't stop a shop whose template was already approved.
+        if (old && old.templateStatus === 'APPROVED' && old.templateName === templateName && old.templateLang === templateLang && old.wabaId === wabaId) templateStatus = 'APPROVED';
+      }
       const now = clock.now();
       await settings.save({
         shopId: user.shopId, phoneNumberId, wabaId, displayNumber: info.displayNumber, verifiedName: info.verifiedName, tokenEnc,
         appSecretEnc: secret ? box.seal(secret) : (old?.appSecretEnc || ''), hookId: old?.hookId || randomId(18), verifyToken: old?.verifyToken || randomId(18),
         // The owner's own choice of on or off stays as it was when the keys change.
         templateName, templateLang, templateStatus, enabled: old ? old.enabled : true, sendByDefault: old?.sendByDefault || false, connectedBy: user.name,
-        registeredAt, subscribedAt, subscribeError,
+        registeredAt, subscribedAt, subscribeError, templateCheckedAt: now, templateError,
       }, now);
       await audit.add({ shopId: user.shopId, userId: user.id, userName: user.name, action: old ? 'whatsapp_updated' : 'whatsapp_connected', target: info.displayNumber, now });
       const v = view(await ownSettings(user));
@@ -217,7 +244,11 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       try {
         const status = await meta.templateStatus({ wabaId: s.wabaId, token: tokenOf(s), name: s.templateName, lang: s.templateLang });
         await settings.setTemplateStatus(user.shopId, status, clock.now());
-      } catch (err) { if (err instanceof MetaError) throw badRequest(err.reason); throw err; }
+      } catch (err) {
+        if (!(err instanceof MetaError)) throw err;
+        await settings.setTemplateStatus(user.shopId, null, clock.now(), err.reason);
+        throw badRequest(`The template couldn't be checked: ${err.reason}`);
+      }
       return view(await ownSettings(user));
     },
 
@@ -298,6 +329,25 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
         shopProblem: s.enabled ? (blockers(s)[0] || s.lastError || '') : '', shopProblemAt: s.enabled ? (blockers(s).length ? null : s.lastErrorAt) : null,
       };
     },
+    /** "Done, don't show again" on a bill whose send didn't go: the owner dealt with it another way. */
+    async dismiss(user, invoiceId) {
+      const { invoices, whatsapp } = await shopRepos(user.shopId);
+      const inv = await invoices.get(user.shopId, String(invoiceId));
+      if (!inv) throw notFound('That bill does not exist.');
+      await whatsapp.dismiss(user.shopId, inv.id, clock.now());
+      return { messages: (await whatsapp.forInvoice(user.shopId, inv.id)).map(publicMessage) };
+    },
+    /**
+     * A bill saved with "Send on WhatsApp" ticked that couldn't be queued (setup waiting for the owner, sending off):
+     * kept as a send that didn't go, so the bill shows it and the owner's dashboard counts it.
+     */
+    async recordNotSent(user, invoiceId, { phone, requestKey, reason }) {
+      const { whatsapp } = await shopRepos(user.shopId);
+      const n = whatsappNumber(phone);
+      const added = await whatsapp.add({ id: randomId(12), shopId: user.shopId, invoiceId, requestKey, to: n.to || String(phone || '').slice(0, 30) || '-',
+        createdBy: user.id, createdByName: user.name, now: clock.now() });
+      if (added?.created) await whatsapp.finish(user.shopId, added.message.id, 'failed', { text: reason }, clock.now());
+    },
     /** Bills whose newest send failed or may not have gone (for the Bills filter). */
     async problemInvoiceIds(shopId) { const { whatsapp } = await shopRepos(shopId); return whatsapp.problemInvoiceIds(shopId); },
 
@@ -355,6 +405,8 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
               if (['auth', 'permission', 'payment', 'account', 'template'].includes(ex.kind)) await settings.setLastError(s.shopId, ex.reason, clock.now()).catch(() => {});
             }
             await whatsapp.setStatus(s.shopId, m.rowId, m.status, to, { code: e?.code ?? null, text }, at, clock.now());
+            if (to !== 'failed') await repaired(s.shopId).catch(() => {});
+            else if (e?.code >= 132000 && e?.code < 133000) await recheckTemplate(s.shopId).catch(() => {});
           }
         }
       }
@@ -371,6 +423,11 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
           }
           for (const m of await whatsapp.waiting(shopId)) schedule(shopId, m.id);
         } catch (err) { log.error(`WhatsApp sweep, shop ${shopId}: ${String(err?.message || err).slice(0, 200)}`); }
+      }
+      // A template that isn't approved yet (or couldn't be checked) is asked about again every 5 minutes, so bills
+      // start going once Meta approves it, without anyone pressing Check again.
+      for (const shopId of await settings.templateToCheck(clock.now() - 5 * 60_000)) {
+        await recheckTemplate(shopId).catch((err) => log.error(`WhatsApp template check, shop ${shopId}: ${String(err?.message || err).slice(0, 200)}`));
       }
       await this.drain();
     },

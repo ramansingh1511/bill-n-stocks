@@ -1,7 +1,7 @@
 // Settings > WhatsApp: the owner connects the shop's own WhatsApp Business number (Meta's Cloud API), tries it with a
 // test message, switches sending on or off, and disconnects. The access key and app secret are typed here once and
 // never shown again: the server keeps them encrypted.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { get, patch, post, put } from '../api.js';
 import { ErrorBox, Field, Toggle, useLoad, when } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
@@ -13,8 +13,10 @@ const TEMPLATE_STATUS = {
 };
 
 export default function WhatsAppSettings({ ctx }) {
-  const { data, error, reload } = useLoad(() => get('/shop/whatsapp'), []);
+  // Read again while the page is open, so a step finished in Meta (the report address, a template approved) shows here.
+  const { data, error, reload } = useLoad(() => get('/shop/whatsapp'), [], { pollMs: 15000 });
   const [view, setView] = useState(null);
+  useEffect(() => { setView(null); }, [data]); // a fresher reading replaces the answer of the last action
   const [editing, setEditing] = useState(false);
   const [err, setErr] = useState(null);
   const [ok, setOk] = useState('');

@@ -195,15 +195,18 @@ test('Meta refuses: wrong or expired key, template missing, waiting, rejected, p
       await srv.whatsapp.drain();
       return (await t.messages(r.body.invoice.id))[0];
     };
-    const expect = async (prep, re, label = 'Failed') => { const undo = prep(); const m = await run(); undo?.(); assert.equal(m.label, label, re.toString()); assert.match(m.error, re); return m; };
-    const tpl = (status) => () => { const old = meta.state.templates[0].status; meta.state.templates[0].status = status; return () => { meta.state.templates[0].status = old; }; };
+    const expect = async (prep, re, label = 'Failed') => { const undo = prep(); const m = await run(); await undo?.(); assert.equal(m.label, label, re.toString()); assert.match(m.error, re); return m; };
+    // A template failure makes the app look at the template again, which stops the next bills (check point 7) until
+    // Meta approves it again: Check again after putting it back.
+    const recheck = async () => assert.equal((await t.owner.post('/api/shop/whatsapp/template-check')).body.canSend, true);
+    const tpl = (status) => () => { const old = meta.state.templates[0].status; meta.state.templates[0].status = status; return async () => { meta.state.templates[0].status = old; await recheck(); }; };
     const once = (x) => () => { meta.state.next.push({ on: 'messages', ...x }); };
 
     await expect(() => { meta.state.tokens.delete(FAKE.token); return () => meta.state.tokens.set(FAKE.token, [FAKE.phoneNumberId]); }, /wrong or has expired/);
     assert.match((await t.owner.get('/api/shop/whatsapp')).body.lastError, /wrong or has expired/, 'the owner sees it in Settings');
     await expect(tpl('PENDING'), /no approved template "bill_document" \(en\)/);
     await expect(tpl('REJECTED'), /no approved template/);
-    await expect(() => { const old = meta.state.templates; meta.state.templates = []; return () => { meta.state.templates = old; }; }, /no approved template/);
+    await expect(() => { const old = meta.state.templates; meta.state.templates = []; return async () => { meta.state.templates = old; await recheck(); }; }, /no approved template/);
     await expect(tpl('PAUSED'), /paused the template/);
     await expect(tpl('DISABLED'), /switched off the template "bill_document" \(en\) for good/);
     await expect(once({ error: 131042 }), /couldn't charge the shop's WhatsApp account.*prepaid balance/);

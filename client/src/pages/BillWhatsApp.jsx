@@ -10,6 +10,7 @@ const TONE = { Sending: 'muted', 'Given to WhatsApp, not confirmed yet': 'muted'
 
 export default function BillWhatsApp({ ctx, inv }) {
   const ready = Boolean(ctx.me.whatsapp?.ready);
+  const connected = Boolean(ctx.me.whatsapp?.connected);
   const { data, reload } = useLoad(() => get(`/invoices/${inv.id}/whatsapp`), [inv.id]);
   const list = data?.messages || [];
   const last = list[0];
@@ -30,7 +31,7 @@ export default function BillWhatsApp({ ctx, inv }) {
     return () => clearInterval(t);
   }, [last?.id, last?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!ready && !list.length && !note) return null;
+  if (!ready && !connected && !list.length && !note) return null;
   async function send(again = false, requestKey = newClientKey()) {
     setErr(null);
     const n = whatsappNumber(phone);
@@ -74,7 +75,13 @@ export default function BillWhatsApp({ ctx, inv }) {
           </button>
         </div>
       )}
-      {!ready && list.length > 0 && <p className="small muted">Sending on WhatsApp is off or not connected for this shop.</p>}
+      {last && ['failed', 'unknown'].includes(last.status) && ctx.isOwner && inv.status === 'saved' && (last.dismissed
+        ? <p className="small muted">Marked done: this bill no longer shows in the WhatsApp notice.</p>
+        : <button type="button" className="link-btn" onClick={async () => {
+          try { await post(`/invoices/${inv.id}/whatsapp/dismiss`, {}); reload(); } catch (e) { setErr(e); }
+        }}>Done, don't show again</button>)}
+      {!ready && connected && <p className="small muted">Bills aren't sent on WhatsApp right now: it is waiting for the shop owner{ctx.isOwner ? ' (see Settings > WhatsApp)' : ''}.</p>}
+      {!ready && !connected && list.length > 0 && <p className="small muted">WhatsApp is not connected for this shop.</p>}
       {inv.status === 'cancelled' && list.length > 0 && <p className="small muted">This bill is cancelled. A bill already sent can't be taken back from the customer's WhatsApp.</p>}
     </section>
   );

@@ -1,5 +1,5 @@
 import { get } from '../api.js';
-import { BookTag, ErrorBox, money, plural, qty, useLoad } from '../ui.jsx';
+import { BookTag, ErrorBox, money, plural, qty, useLoad, when } from '../ui.jsx';
 
 export default function Dashboard({ ctx }) {
   const { data, error } = useLoad(() => get('/dashboard'), [], { pollMs: 15000 });
@@ -63,7 +63,8 @@ function WhatsAppNotice() {
   return (
     <div className="error wa-notice" role="alert">
       <b>WhatsApp: {data.count ? `${plural(data.count, 'bill')} in the last 30 days didn't go${data.notSure ? ` or may not have gone (${data.notSure} not sure)` : ''}.` : 'bills can\'t go right now.'}</b>
-      {' '}{data.shopProblem || data.lastReason}
+      {' '}{data.shopProblem || data.lastReason}{data.shopProblem && data.shopProblemAt ? ` (since ${when(data.shopProblemAt)})` : ''}
+      {data.shopProblem && <div className="small">This goes by itself once a bill goes through again.</div>}
       <div className="actions">
         {data.count > 0 && <a className="btn small" href="#bills?wa=problem">See those bills</a>}
         <a className="btn small" href="#settings">Open WhatsApp settings</a>
