@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { countMove, useStackedTables } from './ui.jsx';
-import { DialogProvider, clearLeaveGuard, guardActive, okToLeave, useConfirm } from './dialog.jsx';
+import { DialogProvider, anyUnsaved, clearLeaveGuard, guardActive, okToLeave, useConfirm } from './dialog.jsx';
 import { get, post, setSignedOutHandler } from './api.js';
 import Login, { ChangePassword } from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -66,7 +66,7 @@ function Shell() {
     try { setMe(await get('/me')); } catch { setMe(null); }
   }
   useEffect(() => {
-    setSignedOutHandler(() => { if (guardActive()) setAgain(true); else setMe(null); });
+    setSignedOutHandler(() => { if (anyUnsaved()) setAgain(true); else setMe(null); });
     loadMe();
   }, []);
   // The shop's switches and details, read again every half minute while the page is open, so a change made on

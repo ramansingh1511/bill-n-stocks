@@ -37,6 +37,10 @@ export function explainMetaError(code, title = '', { template } = {}) {
   if (c === 131047) return e('other', 'WhatsApp only lets this message go as an approved template. Check the template in Settings > WhatsApp.');
   if (c === 131049) return e('limit', "WhatsApp held this message back to avoid too many business messages to this customer. Try again after a day.", true);
   if (c === 368 || c === 131031 || c === 130497) return e('account', "Meta has restricted the shop's WhatsApp account. The owner can see why in WhatsApp Manager > Account health.");
+  if (c === 133005) return e('pin', "Meta says the 6-digit PIN doesn't match this number's two-step verification PIN. Type the PIN set for this number, or change the PIN in WhatsApp Manager > Phone numbers > Two-step verification.");
+  if (c === 133008 || c === 133009) return e('pin', 'Too many wrong PINs or tries for this number. Wait as long as Meta asks, then try once more with the right PIN.', true);
+  if (c === 133016) return e('limit', 'Meta allows only 10 registrations of a number in 3 days, and this number has reached it. Try again after 72 hours.');
+  if (c === 133006) return e('number', 'Meta wants the number confirmed again. In WhatsApp Manager > Phone numbers, confirm it with the code Meta sends, then connect again.');
   if (c === 133010) return e('account', "This business number isn't registered for the WhatsApp Cloud API yet. Finish registering it in Meta, then press Send again.");
   if (c === 131053) return e('other', "WhatsApp couldn't take the bill's PDF. Press Send again; if it keeps happening, tell the administrator.", true);
   if (c === 1 || c === 2 || c === 131000 || c === 131016 || c === 131005) return e('down', "WhatsApp's service had a problem just now. Press Send again in a few minutes.", true);
@@ -89,6 +93,20 @@ export function createMetaClient({ base = 'https://graph.facebook.com/v26.0', fe
       const r = await call('GET', `/${wabaId}/message_templates?name=${encodeURIComponent(name)}&fields=name,language,status`, { token });
       const t = (r.data || []).find((x) => x.name === name && x.language === lang);
       return t ? String(t.status || '').toUpperCase() : 'MISSING';
+    },
+    /**
+     * Registers the number for sending (Meta: POST /{phone-number-id}/register). Only a program can do this; adding and
+     * confirming a number in Meta doesn't. The PIN becomes the number's two-step verification PIN, or must match it
+     * when one is already set. Meta allows 10 registrations of a number in 72 hours.
+     */
+    async register({ phoneNumberId, token, pin }) {
+      if (!/^\d{6}$/.test(String(pin))) throw new MetaError({ kind: 'pin', reason: 'The PIN is 6 digits.' });
+      await call('POST', `/${phoneNumberId}/register`, { token, json: { messaging_product: 'whatsapp', pin: String(pin) } });
+    },
+    /** Asks Meta to send this WhatsApp account's reports to the app (POST /{waba-id}/subscribed_apps). */
+    async subscribe({ wabaId, token }) {
+      const r = await call('POST', `/${wabaId}/subscribed_apps`, { token });
+      if (r.success === false) throw new MetaError({ kind: 'other', reason: "Meta didn't take the request for delivery reports." });
     },
     /** Uploads a PDF; returns its media id. Safe to retry: nothing reaches the customer. */
     async uploadPdf({ phoneNumberId, token, pdf, filename }) {

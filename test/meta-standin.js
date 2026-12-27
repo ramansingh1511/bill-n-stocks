@@ -16,6 +16,10 @@ export async function startMeta() {
     templates: [{ name: 'bill_document', language: 'en', status: 'APPROVED' }],
     next: [], // one-off behaviours for the next calls to /messages or /media: { on: 'messages'|'media', error?, status?, hangMs?, drop? }
     n: 0,
+    registered: new Set(), // numbers registered for sending (POST /{id}/register)
+    pins: new Map(), // a number's two-step PIN, once set
+    subscribed: new Set(), // WhatsApp accounts the app asked for reports from (POST /{waba}/subscribed_apps)
+    failSubscribe: false,
   };
   const server = http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
@@ -38,11 +42,25 @@ export async function startMeta() {
     if (special?.status && !special.error) return send(special.status, { error: { message: 'Service unavailable' } });
     if (special?.error) return err(special.status || 400, special.error, special.title || 'error');
     if (!allowed) return err(401, 190, 'Invalid OAuth access token');
+    if (second === 'subscribed_apps') {
+      if (first !== FAKE.wabaId) return err(400, 100, 'Unsupported post request');
+      if (state.failSubscribe) return err(403, 200, 'Permissions error');
+      if (req.method === 'POST') { state.subscribed.add(first); return send(200, { success: true }); }
+      return send(200, { data: state.subscribed.has(first) ? [{ whatsapp_business_api_data: { id: '1', name: 'Bill app' } }] : [] });
+    }
     if (second === 'message_templates') {
       if (first !== FAKE.wabaId) return err(400, 100, 'Unsupported get request');
       return send(200, { data: state.templates.filter((t) => t.name === url.searchParams.get('name')) });
     }
     if (!allowed.includes(first)) return err(400, 100, 'Unsupported request: object does not exist or no permission');
+    if (second === 'register' && req.method === 'POST') {
+      const j = call.json;
+      if (j?.messaging_product !== 'whatsapp' || !/^\d{6}$/.test(String(j?.pin || ''))) return err(400, 100, 'Invalid parameter');
+      const set = state.pins.get(first);
+      if (set && set !== j.pin) return err(400, 133005, 'Two step verification PIN Mismatch');
+      state.pins.set(first, j.pin); state.registered.add(first);
+      return send(200, { success: true });
+    }
     if (!second && req.method === 'GET') return send(200, { display_phone_number: FAKE.displayNumber, verified_name: 'Test Traders', id: first });
     if (kind === 'media' && req.method === 'POST') {
       const text = body.toString('latin1');
@@ -52,6 +70,7 @@ export async function startMeta() {
     }
     if (kind === 'messages' && req.method === 'POST') {
       const j = call.json;
+      if (!state.registered.has(first)) return err(400, 133010, 'Account not registered');
       const t = j?.template;
       const hdr = t?.components?.find((c) => c.type === 'header')?.parameters?.[0];
       const bodyParams = t?.components?.find((c) => c.type === 'body')?.parameters || [];

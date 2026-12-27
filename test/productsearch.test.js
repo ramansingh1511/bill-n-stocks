@@ -114,7 +114,7 @@ test('screens: staff see no "Add product" when nothing matches; Add stock and Co
     assert.equal(page.value('Line 1 product'), 'Ceiling Fan Deluxe');
     await page.fill('Line 1 quantity', '3');
     await page.click('Save stock');
-    await page.waitText('Stock saved.');
+    await page.waitText('Saved. Added');
     await page.go('#stock?do=fix');
     await page.waitText('Correct stock');
     const rows = await page.matches('Product', 'chak');

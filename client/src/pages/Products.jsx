@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { get, patch, post } from '../api.js';
-import { ErrorBox, Field, PanelHead, money, qty, useForm, useLoad } from '../ui.jsx';
+import { ErrorBox, Field, OkBox, PanelHead, money, qty, useForm, useLoad } from '../ui.jsx';
 import { hashQuery } from '../App.jsx';
 import { HINTS } from '../../../shared/validate.js';
 import { PRODUCT_CHECKS } from '../idFields.js';
 import { clearLeaveGuard, okToLeave, useLeaveGuard } from '../dialog.jsx';
-import { GST_RATES_BP, formatPaise, formatQty } from '../../../shared/gst.js';
+import { GST_RATES_BP, formatPaise, formatQty, parseRupees } from '../../../shared/gst.js';
 
 export default function Products({ ctx }) {
   const { data, error, reload } = useLoad(() => get('/products?all=1'), []);
@@ -29,11 +29,11 @@ export default function Products({ ctx }) {
       {off && <div className="error">Adding and changing products is switched off. Turn on "Product listing" in Settings to change products.</div>}
       <ErrorBox error={error} />
       {saved && (
-        <div className="ok" role="status">
+        <OkBox id={`${saved.id}-${saved.name}-${saved.at || ''}`}>
           <span>{saved.name} is saved{saved.isNew ? ' and shows in New bill' : ''}.</span>
           {saved.isNew && <a className="btn small primary" href={`#stock?do=add&product=${saved.id}`}>Add its stock now</a>}
           <button type="button" className="link-btn" onClick={() => setSaved(null)}>Dismiss</button>
-        </div>
+        </OkBox>
       )}
       {data && !products.length && !editing ? (
         <section className="card empty">
@@ -62,7 +62,7 @@ export default function Products({ ctx }) {
           {editing && (
             <ProductForm key={editing === 'new' ? `new${round}` : `${editing.id}-${editing.version}`} conflict={conflict}
               onConflict={(cur, e) => { clearLeaveGuard(); setConflict(e); setEditing(cur); reload(); }} product={editing === 'new' ? null : editing} units={data?.units || ['No.']} disabled={off}
-              onSaved={(p, isNew) => { clearLeaveGuard(); setConflict(null); setSaved({ ...p, isNew }); setEditing(null); setRound((r) => r + 1); reload(); }}
+              onSaved={(p, isNew) => { clearLeaveGuard(); setConflict(null); setSaved({ ...p, isNew, at: Date.now() }); setEditing(null); setRound((r) => r + 1); reload(); }}
               onHide={async () => { if (await okToLeave()) { setConflict(null); setEditing(null); } }} />
           )}
         </div>
@@ -71,18 +71,28 @@ export default function Products({ ctx }) {
   );
 }
 
+/** What the customer pays for one unit, worked out as on a bill, so "price before GST" can't be mistaken. */
+function CustomerPays({ price, rateBp, included, unit }) {
+  const paise = parseRupees(price);
+  if (paise === null || price === '' || rateBp === '') return <p className="hint">Pick the GST rate and type the price to see what the customer pays.</p>;
+  const r = Number(rateBp);
+  const total = included ? paise : Math.round(paise * (10000 + r) / 10000);
+  const base = included ? Math.round(paise * 10000 / (10000 + r)) : paise;
+  return <p className="customer-pays" role="status">Customer pays <b>{money(total)}</b> for each {unit}: {money(base)} + {r / 100}% GST {money(total - base)}.</p>;
+}
+
 function ProductForm({ product, units, disabled, onSaved, onHide, conflict, onConflict }) {
   const f = useForm(product
     ? { name: product.name, sku: product.sku || '', hsn: product.hsn, unit: product.unit, gstRateBp: product.gstRateBp, price: formatPaise(product.pricePaise).replace(/,/g, ''),
       priceIncludesTax: product.priceIncludesTax, trackSerials: product.trackSerials, lowStock: product.lowStockMilli ? formatQty(product.lowStockMilli) : '', active: product.active, newDesigns: '' }
-    : { name: '', sku: '', hsn: '', unit: 'No.', gstRateBp: 1800, price: '', priceIncludesTax: false, trackSerials: false, lowStock: '', active: true, newDesigns: '' }, PRODUCT_CHECKS, { onConflict });
+    : { name: '', sku: '', hsn: '', unit: 'No.', gstRateBp: '', price: '', priceIncludesTax: false, trackSerials: false, lowStock: '', active: true, newDesigns: '' }, PRODUCT_CHECKS, { onConflict });
   useLeaveGuard(f.dirty, product ? `Changes to ${product.name} are not saved yet.` : 'The new product is not saved yet.');
   const [designsActive, setDesignsActive] = useState({});
   const save = (e) => {
     e.preventDefault();
     f.submit(async (v) => {
       const designs = v.newDesigns.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
-      const body = { name: v.name, sku: v.sku, hsn: v.hsn, unit: v.unit, gstRateBp: Number(v.gstRateBp), price: v.price, priceIncludesTax: v.priceIncludesTax,
+      const body = { name: v.name, sku: v.sku, hsn: v.hsn, unit: v.unit, gstRateBp: v.gstRateBp === '' ? null : Number(v.gstRateBp), price: v.price, priceIncludesTax: v.priceIncludesTax,
         trackSerials: v.trackSerials, lowStock: v.lowStock, active: v.active };
       const saved = product ? await patch(`/products/${product.id}`, { ...body, version: product.version, addDesigns: designs, designsActive })
         : await post('/products', { ...body, designs });
@@ -98,12 +108,16 @@ function ProductForm({ product, units, disabled, onSaved, onHide, conflict, onCo
         <div className="grid2">
           <Field label="SKU (optional)" id="p-sku" error={f.errors.sku}><input id="p-sku" value={f.values.sku} onChange={f.set('sku')} /></Field>
           <Field label="HSN code" id="p-hsn" error={f.errors.hsn} hint={HINTS.hsn}><input id="p-hsn" inputMode="numeric" maxLength={8} value={f.values.hsn} onChange={f.set('hsn')} onBlur={f.blur('hsn')} /></Field>
-          <Field label="GST rate" id="p-rate" error={f.errors.gstRateBp}><select id="p-rate" value={f.values.gstRateBp} onChange={f.set('gstRateBp')}>{GST_RATES_BP.map((r) => <option key={r} value={r}>{r / 100}%</option>)}</select></Field>
+          <Field label="GST rate" id="p-rate" error={f.errors.gstRateBp}><select id="p-rate" value={f.values.gstRateBp} onChange={f.set('gstRateBp')}>{f.values.gstRateBp === '' && <option value="">Pick the GST rate…</option>}{GST_RATES_BP.map((r) => <option key={r} value={r}>{r / 100}%</option>)}</select></Field>
           <Field label="Unit" id="p-unit" error={f.errors.unit}><select id="p-unit" value={f.values.unit} onChange={f.set('unit')}>{units.map((u) => <option key={u}>{u}</option>)}</select></Field>
           <Field label="Sale price (₹)" id="p-price" error={f.errors.price} hint="Per unit, like 1250 or 1250.50."><input id="p-price" inputMode="decimal" value={f.values.price} onChange={f.set('price')} /></Field>
           <Field label="Warn me below (optional)" id="p-low" error={f.errors.lowStock} hint="The dashboard warns when stock falls to this."><input id="p-low" inputMode="decimal" value={f.values.lowStock} onChange={f.set('lowStock')} /></Field>
         </div>
-        <label className="check"><input type="checkbox" checked={f.values.priceIncludesTax} onChange={f.set('priceIncludesTax')} /> Price includes GST</label>
+        <fieldset className="radios"><legend>The sale price is</legend>
+          <label><input type="radio" name="p-tax" checked={!f.values.priceIncludesTax} onChange={() => f.set('priceIncludesTax')(false)} /> Before GST: GST is added on the bill</label>
+          <label><input type="radio" name="p-tax" checked={Boolean(f.values.priceIncludesTax)} onChange={() => f.set('priceIncludesTax')(true)} /> With GST included: the customer pays this price</label>
+        </fieldset>
+        <CustomerPays price={f.values.price} rateBp={f.values.gstRateBp} included={f.values.priceIncludesTax} unit={f.values.unit} />
         <label className="check"><input type="checkbox" checked={f.values.trackSerials} onChange={f.set('trackSerials')} disabled={Boolean(product && product.stockMilli !== 0)} /> Track each piece by its serial number</label>
         <p className="hint">For machines and appliances with a serial number on each piece, like flour mills: you type each piece's number when stock comes in, and pick the exact pieces on the bill. Leave it off for things sold by count or weight.{product && product.stockMilli !== 0 ? ' It can change only when this product\'s stock is 0.' : ' It can be changed later only while the stock is 0.'}</p>
         {f.errors.trackSerials && <div className="field-error">{f.errors.trackSerials}</div>}

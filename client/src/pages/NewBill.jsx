@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, newClientKey, post } from '../api.js';
 import { go, hashQuery } from '../App.jsx';
-import { ErrorBox, Field, Segmented, money, qty, todayIso, useLoad } from '../ui.jsx';
+import { ErrorBox, Field, Segmented, money, qty, selectOnTap, todayIso, useLoad } from '../ui.jsx';
 import { checkPastDate } from '../../../shared/dates.js';
 import { clearLeaveGuard, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES, computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, taxModeFor } from '../../../shared/gst.js';
@@ -9,35 +9,54 @@ import { EXAMPLES, whatsappNumber } from '../../../shared/validate.js';
 import BillDetails from './BillDetails.jsx';
 import ProductPicker from '../ProductPicker.jsx';
 
-const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', discountPct: '', unitIds: [] });
+const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', discountPct: '', unitIds: [], typed: null });
+
+// A bill being made is kept on this device (this tab) until it is saved, so going to Stock to add a delivery and
+// coming back doesn't lose it.
+const draftKey = (me) => `new-bill-${me.shop?.id || me.shop?.code || ''}-${me.user?.id || ''}`;
+const readDraft = (me) => { try { return JSON.parse(window.sessionStorage.getItem(draftKey(me)) || 'null'); } catch { return null; } };
 
 export default function NewBill({ ctx }) {
   const { shop, flags } = ctx.me;
   // A shop without a GSTIN can't charge GST, so all its bills are to customers without GSTIN.
   const canGst = Boolean(shop.gstin);
   const canNg = Boolean(flags.non_gst_billing);
-  const [book, setBook] = useState(!canGst || (hashQuery().get('book') === 'ng' && canNg) ? 'ng' : 'gst');
+  const [draft] = useState(() => {
+    const d = readDraft(ctx.me);
+    return d && (d.book === 'gst' ? canGst : canNg) && Array.isArray(d.lines) && d.lines.length ? d : null;
+  });
+  const [book, setBook] = useState(draft?.book || (!canGst || (hashQuery().get('book') === 'ng' && canNg) ? 'ng' : 'gst'));
   const products = useLoad(() => get('/products'), [], { pollMs: 20000 });
-  const [customer, setCustomer] = useState(null);
-  const [buyerName, setBuyerName] = useState('Cash customer');
-  const [placeOfSupply, setPlaceOfSupply] = useState(shop.stateCode);
-  const [lines, setLines] = useState([emptyLine()]);
-  const [meta, setMeta] = useState({});
-  const [note, setNote] = useState('');
+  const [customer, setCustomer] = useState(draft?.customer || null);
+  const [buyerName, setBuyerName] = useState(draft?.buyerName ?? 'Cash customer');
+  const [placeOfSupply, setPlaceOfSupply] = useState(draft?.placeOfSupply || shop.stateCode);
+  const [lines, setLines] = useState(() => (draft ? draft.lines.map((l) => ({ ...emptyLine(), ...l, typed: null })) : [emptyLine()]));
+  const [meta, setMeta] = useState(draft?.meta || {});
+  const [note, setNote] = useState(draft?.note || '');
+  const [restored, setRestored] = useState(Boolean(draft));
+  // Words typed in a customer box but not picked or saved: the bill is not saved for "Cash customer" over them.
+  const [customerPending, setCustomerPending] = useState({ search: '', adding: false });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const clientKey = useRef(newClientKey()); // the same key for every retry of this bill
+  const clientKey = useRef(draft?.clientKey || newClientKey()); // the same key for every retry of this bill
   const running = useRef(false); // a second press before the page redraws sends nothing more
   // The last Save got no answer (the connection dropped): it may have been saved. Until a real answer comes, the page
   // doesn't judge the stock itself, because this bill's own sale may already be counted, and it sends the very same
   // bill again, which the server answers with the saved bill or a real refusal.
-  const unanswered = useRef(false);
+  const unanswered = useRef(Boolean(draft?.unanswered));
+  const [waiting, setWaiting] = useState(Boolean(draft?.unanswered)); // the same, for what the page shows
   const waReady = Boolean(ctx.me.whatsapp?.ready);
-  const [wa, setWa] = useState({ send: Boolean(ctx.me.whatsapp?.sendByDefault), phone: '' });
+  // "Send on WhatsApp" starts ticked (when the owner chose that) only for a customer with a saved mobile number.
+  const tickFor = (c) => Boolean(ctx.me.whatsapp?.sendByDefault && c?.phone && !whatsappNumber(c.phone).error);
+  const [wa, setWa] = useState(draft?.wa || { send: false, phone: '' });
 
-  useEffect(() => { setCustomer(null); }, [book]);
-  useEffect(() => { setPlaceOfSupply(customer?.stateCode || shop.stateCode); }, [customer, shop.stateCode]);
-  useEffect(() => { if (customer?.phone) setWa((w) => ({ ...w, phone: customer.phone })); }, [customer]);
+  // These follow the customer, but not on the first draw, so a bill kept from before comes back as it was.
+  const firstDraw = useRef(true);
+  useEffect(() => { if (!firstDraw.current) setCustomer(null); }, [book]);
+  useEffect(() => { if (!firstDraw.current) setPlaceOfSupply(customer?.stateCode || shop.stateCode); }, [customer, shop.stateCode]);
+  // The WhatsApp number is the customer's: another customer (or none) never keeps the one before's number.
+  useEffect(() => { if (!firstDraw.current) setWa({ send: tickFor(customer), phone: customer?.phone || '' }); }, [customer]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { firstDraw.current = false; }, []);
 
   const list = products.data?.products || [];
   const byId = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
@@ -59,7 +78,21 @@ export default function NewBill({ ctx }) {
   }, [lines, byId, taxMode]);
 
   const started = lines.some((l) => l.productId) || Boolean(customer) || Object.values(meta).some(Boolean) || Boolean(note);
-  useLeaveGuard(started, 'This bill is not saved yet. If you leave, its lines are lost and no stock is taken.');
+  // Moving to another page keeps the bill (below), so it doesn't ask; closing the tab still warns.
+  useLeaveGuard(started, 'This bill is not saved yet.', { kept: true });
+  useEffect(() => { // keep the bill on this device until it is saved
+    try {
+      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa,
+        lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, unanswered: unanswered.current }));
+      else window.sessionStorage.removeItem(draftKey(ctx.me));
+    } catch { /* a full or blocked storage: the bill only isn't kept */ }
+  }, [started, book, customer, buyerName, placeOfSupply, meta, note, wa, lines, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  const startAgain = () => {
+    try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
+    clientKey.current = newClientKey(); unanswered.current = false; setWaiting(false);
+    setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
+    setWa({ send: false, phone: '' });
+  };
 
   const update = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const [stockRound, setStockRound] = useState(0); // reloads the serial lists after a refused save
@@ -97,7 +130,7 @@ export default function NewBill({ ctx }) {
       if (d && n.milli > d.stockMilli) {
         const name = `${p.name}${p.designs.length > 1 ? ` (${d.design || 'Default'})` : ''}`;
         const where = n.lines.length > 1 ? `lines ${n.lines.join(' and ')} together ask for ${qty(n.milli)}` : `line ${n.lines[0]} asks for ${qty(n.milli)}`;
-        return `${name}: ${where}, but only ${qty(d.stockMilli)} is in stock. Lower the quantity, or add the stock you received first.`;
+        return `${name}: ${where}, but only ${qty(d.stockMilli)} is in stock. Lower the quantity, or add the stock you received first. This bill stays here while you do.`;
       }
     }
     return null;
@@ -105,6 +138,24 @@ export default function NewBill({ ctx }) {
 
   async function save() {
     setError(null);
+    // Words typed and never picked: the bill is not saved without them (or with the product picked before).
+    const loose = lines.findIndex((l) => l.typed);
+    if (loose >= 0) {
+      setError({ message: `Line ${loose + 1}: "${lines[loose].typed.trim()}" is not picked. Pick a product from the list, or remove this line.` });
+      window.document.querySelector(`[aria-label="Line ${loose + 1} product"]`)?.focus();
+      return;
+    }
+    const noDesign = lines.findIndex((l) => l.productId && !l.designId);
+    if (noDesign >= 0) {
+      setError({ message: `Line ${noDesign + 1}: pick the design of ${byId.get(lines[noDesign].productId)?.name || 'the product'}.` });
+      window.document.querySelector(`[aria-label="Line ${noDesign + 1} design"]`)?.focus();
+      return;
+    }
+    if (!customer && customerPending.adding) { setError({ message: 'The new customer is not saved yet. Press Save customer, or Cancel to make the bill without them.' }); return; }
+    if (!customer && customerPending.search.trim()) {
+      setError({ message: `"${customerPending.search.trim()}" in the customer search is not picked. Pick the customer from the list, or clear the search box.` });
+      return;
+    }
     if (book === 'gst' && !customer) { setError({ message: 'Pick or add the customer with GSTIN for this bill.' }); return; }
     const short = unanswered.current ? null : shortage();
     if (short) { setError({ message: short }); return; }
@@ -132,7 +183,8 @@ export default function NewBill({ ctx }) {
     running.current = true; setBusy(true);
     try {
       const { invoice, whatsapp } = await post('/invoices', body);
-      unanswered.current = false;
+      unanswered.current = false; setWaiting(false);
+      try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
       // The bill is saved either way; a WhatsApp problem is shown on the bill, where it can be sent again.
       if (whatsapp?.error) window.sessionStorage.setItem(`wa-note-${invoice.id}`, whatsapp.error);
       clientKey.current = newClientKey();
@@ -141,11 +193,11 @@ export default function NewBill({ ctx }) {
     } catch (e) {
       if (!e.status || e.status >= 500) {
         // No answer: nothing on screen changes, so pressing Save bill again sends the same bill.
-        unanswered.current = true;
+        unanswered.current = true; setWaiting(true);
         setError({ message: `${e.message} The bill may already be saved. Press Save bill again: if it was saved, it opens; it is never saved twice.` });
         return;
       }
-      unanswered.current = false;
+      unanswered.current = false; setWaiting(false);
       // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
@@ -180,9 +232,14 @@ export default function NewBill({ ctx }) {
         )}
         {!canGst && <span className="muted">No GST: the shop has no GSTIN</span>}
       </div>
+      {restored && (
+        <div className="ok" role="status">This is the bill you started earlier on this device. It is not saved yet.
+          {' '}<button type="button" className="link-btn" onClick={startAgain}>Start a new bill</button></div>
+      )}
       <ErrorBox error={error} />
       <div className="card grid3">
-        <CustomerPicker shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName} />
+        <CustomerPicker shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName}
+          setPending={setCustomerPending} />
         <Field label="Place of supply" id="pos" hint={taxMode === 'inter' ? 'Another state: IGST' : taxMode === 'intra' ? 'Same state: CGST + SGST' : (shop.gstin ? 'Bill of supply: no GST (set in Settings)' : 'No GST: the shop has no GSTIN')}>
           <select id="pos" value={placeOfSupply} onChange={(e) => setPlaceOfSupply(e.target.value)}>
             {Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}
@@ -199,7 +256,8 @@ export default function NewBill({ ctx }) {
           <tbody>
             {lines.map((l, i) => (
               <BillLine key={l.key} line={l} i={i} products={list} product={byId.get(l.productId)} update={update} flags={flags} taxMode={taxMode}
-                others={elsewhere(i)} stockRound={stockRound} canAdd={ctx.isOwner}
+                others={elsewhere(i)} stockRound={stockRound} canAdd={ctx.isOwner} waiting={waiting}
+                productsLoading={products.loading && !products.data} productsError={products.data ? null : products.error} retryProducts={products.reload}
                 amount={preview.perLine[i]} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))} />
             ))}
           </tbody>
@@ -241,37 +299,42 @@ export default function NewBill({ ctx }) {
   );
 }
 
-function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, setBuyerName }) {
+function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, setBuyerName, setPending }) {
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
+  const [addingText, setAddingText] = useState(false); // something typed in "Add new customer"
+  useEffect(() => { setPending({ search: customer ? '' : q, adding: !customer && adding && addingText }); }, [q, adding, addingText, customer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (c) => { setCustomer(c); setQ(''); setAdding(false); setAddingText(false); };
   const found = useLoad(() => get(`/customers?book=${book}&q=${encodeURIComponent(q)}`), [book, q]);
   if (customer) {
     return (
       <Field label={book === 'gst' ? 'Customer with GSTIN' : 'Customer without GSTIN'} id="cust">
         <div className="picked"><b>{customer.name}</b>{customer.gstin && <span className="muted"> · {customer.gstin}</span>}
           <button type="button" className="link-btn" onClick={() => setCustomer(null)}>Change</button></div>
+        {customer.phone && <div className="small muted">Phone {customer.phone}</div>}
       </Field>
     );
   }
   return (
     <div className="field">
       <label htmlFor="cust">{book === 'gst' ? 'Customer with GSTIN' : 'Customer (optional)'}</label>
-      {book === 'ng' && <input aria-label="Buyer name" value={buyerName} onChange={(e) => setBuyerName(e.target.value)} placeholder="Cash customer" />}
+      {book === 'ng' && <input aria-label="Buyer name" value={buyerName} {...selectOnTap} onChange={(e) => setBuyerName(e.target.value)} placeholder="Cash customer" />}
       <input id="cust" placeholder={book === 'gst' ? 'Search name or GSTIN' : 'Or search saved customers'} value={q} onChange={(e) => setQ(e.target.value)} />
       {q && found.data && (
         <ul className="pick-list">
-          {found.data.customers.slice(0, 8).map((c) => <li key={c.id}><button type="button" onClick={() => setCustomer(c)}>{c.name}{c.gstin ? ` · ${c.gstin}` : ''}</button></li>)}
+          {found.data.customers.slice(0, 8).map((c) => <li key={c.id}><button type="button" onClick={() => pick(c)}>{c.name}{c.gstin ? ` · ${c.gstin}` : ''}</button></li>)}
           {!found.data.customers.length && <li className="muted">No match.</li>}
         </ul>
       )}
       {!adding ? <button type="button" className="link-btn" onClick={() => setAdding(true)}>Add new customer</button>
-        : <QuickCustomer shopState={shopState} book={book} onSaved={(c) => { setCustomer(c); setAdding(false); }} onCancel={() => setAdding(false)} />}
+        : <QuickCustomer shopState={shopState} book={book} onTyped={setAddingText} onSaved={pick} onCancel={() => { setAdding(false); setAddingText(false); }} />}
     </div>
   );
 }
 
-function QuickCustomer({ shopState, book, onSaved, onCancel }) {
+function QuickCustomer({ shopState, book, onSaved, onCancel, onTyped }) {
   const [v, setV] = useState({ name: '', gstin: '', stateCode: shopState, address: '', city: '', phone: '' });
+  useEffect(() => { onTyped(Boolean(v.name || v.gstin || v.address || v.city || v.phone)); }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -289,14 +352,22 @@ function QuickCustomer({ shopState, book, onSaved, onCancel }) {
         : <select aria-label="State" value={v.stateCode} onChange={(e) => setV({ ...v, stateCode: e.target.value })}>{Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>}
       <input aria-label="Address" placeholder="Address" value={v.address} onChange={(e) => setV({ ...v, address: e.target.value })} />
       <input aria-label="City" placeholder="City" value={v.city} onChange={(e) => setV({ ...v, city: e.target.value })} />
+      <input aria-label="Phone" placeholder={`Phone (optional), like ${EXAMPLES.mobile}`} inputMode="tel" autoComplete="off" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />
       <div className="actions"><button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save customer'}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
     </div>
   );
 }
 
+/** What the rate is: per which unit, and whether GST comes on top of it or is inside it. */
+export const rateNote = (p, taxMode) => {
+  const per = p.trackSerials ? 'per piece' : `per ${p.unit || 'unit'}`;
+  if (taxMode === 'none') return `${per}, no GST on this bill`;
+  return p.priceIncludesTax ? `${per}, GST included` : `${per}, ${p.gstRateBp / 100}% GST extra`;
+};
+
 const findSerial = async (serial) => (await get(`/units/find?serial=${encodeURIComponent(serial)}`)).unit;
 
-function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound, canAdd }) {
+function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts }) {
   const units = useLoad(async () => ({ forProduct: product?.id, ...(product?.trackSerials ? await get(`/products/${product.id}/units`) : { units: [] }) }), [product?.id, stockRound]);
   // Only a list loaded for this very product may take pieces off the line (not the list of the product picked before).
   const inStockIds = units.data && !units.loading && product?.trackSerials && units.data.forProduct === product.id ? units.data.units.map((u) => u.id) : null;
@@ -317,11 +388,11 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
     const p = products.find((x) => x.id === id);
     if (serial) { // a serial number typed in full: that very piece, unless another line already has it
       const elsewhereLine = others.units.get(serial.unitId);
-      update(i, { productId: id, designId: serial.designId, rate: p ? formatPaise(p.pricePaise).replace(/,/g, '') : '', unitIds: elsewhereLine ? [] : [serial.unitId] });
+      update(i, { typed: null, productId: id, designId: serial.designId, rate: p ? formatPaise(p.pricePaise).replace(/,/g, '') : '', unitIds: elsewhereLine ? [] : [serial.unitId] });
       return;
     }
-    if (id === line.productId) return;
-    update(i, { productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: p ? formatPaise(p.pricePaise).replace(/,/g, '') : '', unitIds: [] });
+    if (id === line.productId) { update(i, { typed: null }); return; }
+    update(i, { typed: null, productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: p ? formatPaise(p.pricePaise).replace(/,/g, '') : '', unitIds: [] });
   };
   const free = (units.data?.units || []).filter((u) => u.variantId === line.designId);
   const asked = parseQty(line.qty) || 0;
@@ -330,12 +401,18 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
       <td className="c-product" data-label={`Product ${i + 1}`}>
         <ProductPicker label={`Line ${i + 1} product`} products={products} value={line.productId} onPick={pickProduct}
           findSerial={findSerial} addHref={canAdd ? '#products?do=add' : undefined} placeholder="Type a name, design or serial"
+          onTyped={(t) => { if (t !== line.typed) update(i, { typed: t }); }} unsettled="Pick a product from the list, or remove this line."
+          loading={productsLoading} loadError={productsError} onRetry={retryProducts}
           describe={(p) => {
             const left = productLeft(p);
-            return { note: stockNote(left, others.product.has(p.id), p.stockMilli), disabled: !negativeOk && left <= 0 && p.id !== line.productId };
+            const disabled = !negativeOk && left <= 0 && p.id !== line.productId;
+            const why = !disabled ? undefined : others.product.has(p.id)
+              ? `All of ${p.name} in stock is already on this bill (line ${(others.linesOf.get(p.id) || []).join(' and ')}). Raise the quantity there.`
+              : `${p.name} is out of stock, so it can't go on a bill. Add the stock you received first; this bill stays here while you do.`;
+            return { note: stockNote(left, others.product.has(p.id), p.stockMilli), disabled, why };
           }} />
         {designs.length > 1 && (
-          <select aria-label={`Line ${i + 1} design`} value={line.designId} onChange={(e) => update(i, { designId: e.target.value, unitIds: [] })}>
+          <select aria-label={`Line ${i + 1} design`} aria-invalid={!line.designId || undefined} value={line.designId} onChange={(e) => update(i, { designId: e.target.value, unitIds: [] })}>
             <option value="">Pick the design…</option>
             {designs.map((d) => {
               const left = designLeft(d);
@@ -352,21 +429,24 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
                   onChange={(e) => update(i, { unitIds: e.target.checked ? [...line.unitIds, u.id] : line.unitIds.filter((x) => x !== u.id) })} /> {u.serial}{onLine ? ` (already on line ${onLine})` : ''}</label>
               );
             })}
-            {!free.length && <span className="bad">None in stock.</span>}
+            {units.loading && !units.data && <span className="muted">Loading the serial numbers…</span>}
+            {units.error && <span className="bad">Could not load the serial numbers. {units.error.message} <button type="button" className="btn small" onClick={units.reload}>Try again</button></span>}
+            {!free.length && units.data && !units.error && units.data.forProduct === product.id && <span className="bad">None in stock.</span>}
             {free.length > 0 && free.every((u) => others.units.has(u.id)) && <span className="bad small">Every piece of this design is already on this bill.</span>}
           </fieldset>
         )}
-        {design && !product.trackSerials && asked > designLeft(design) && (
+        {design && !product.trackSerials && !waiting && asked > designLeft(design) && (
           <div className="bad small">{others.design.has(design.id)
             ? `Only ${qty(Math.max(0, designLeft(design)))} left after line ${(others.linesOf.get(product.id) || []).join(' and ')}.`
-            : `Only ${qty(design.stockMilli)} in stock.`} {negativeOk ? 'Stock will go below zero.' : 'Lower the quantity, or add the stock you received first.'}</div>
+            : `Only ${qty(design.stockMilli)} in stock.`} {negativeOk ? 'Stock will go below zero.' : 'Lower the quantity, or add the stock you received first. This bill stays here while you do.'}</div>
         )}
         {product && !product.trackSerials && others.linesOf.has(product.id) && <div className="small muted">Also on line {others.linesOf.get(product.id).join(' and ')} of this bill.</div>}
       </td>
       <td className="c-qty" data-label="Qty">{product?.trackSerials ? <span className="qty-fixed">{line.unitIds.length}</span>
-        : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={line.qty} onChange={(e) => update(i, { qty: e.target.value })} />}</td>
-      <td className="c-rate" data-label="Rate (₹)"><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" value={line.rate} onChange={(e) => update(i, { rate: e.target.value })} /></td>
-      {flags.line_discounts && <td className="c-disc" data-label="Discount %"><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" aria-invalid={parseDiscount(line.discountPct) === null || undefined} value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} />
+        : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={line.qty} {...selectOnTap} onChange={(e) => update(i, { qty: e.target.value })} />}</td>
+      <td className="c-rate" data-label="Rate (₹)"><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" value={line.rate} {...selectOnTap} onChange={(e) => update(i, { rate: e.target.value })} />
+        {product && <div className="small muted rate-note">{rateNote(product, taxMode)}</div>}</td>
+      {flags.line_discounts && <td className="c-disc" data-label="Discount %"><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" {...selectOnTap} aria-invalid={parseDiscount(line.discountPct) === null || undefined} value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} />
         {parseDiscount(line.discountPct) === null && <div className="bad small">A percent from 0 to 100, like 2.5.</div>}</td>}
       {taxMode !== 'none' && <td className="pad c-gst" data-label="GST">{product ? `${product.gstRateBp / 100}%` : '—'}</td>}
       <td className="num pad c-amt" data-label="Amount (₹)">{amount == null ? '—' : formatPaise(amount)}</td>

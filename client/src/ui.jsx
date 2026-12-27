@@ -194,3 +194,21 @@ export function useStackedTables(root) {
 
 /** "1 bill", "2 bills". */
 export const plural = (n, one, many = `${one}s`) => `${n} ${Number(n) === 1 ? one : many}`;
+
+/**
+ * For a box that starts with a value (a quantity of 1, a rate, "Cash customer"): tapping it selects the whole value,
+ * so what is typed replaces it ("5", not "15" or "51"). The mouse-up right after a tap would undo the selection.
+ */
+export const selectOnTap = {
+  onFocus: (e) => { e.target.select?.(); e.target.dataset.tapped = '1'; },
+  onMouseUp: (e) => { if (e.target.dataset.tapped) { e.preventDefault(); delete e.target.dataset.tapped; } },
+};
+
+/** A "saved" message, brought into view each time it changes, so a save never looks like a press that did nothing. */
+export function OkBox({ children, show = true, id }) {
+  const ref = useRef(null);
+  const key = show ? String(id ?? (typeof children === 'string' ? children : 'shown')) : '';
+  useEffect(() => { if (show) ref.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!show) return null;
+  return <div className="ok" role="status" ref={ref}>{children}</div>;
+}

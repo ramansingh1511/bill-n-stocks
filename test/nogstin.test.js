@@ -73,15 +73,12 @@ test('the address decides the page: a link to the same page with other choices, 
     await page.go('#new?book=ng');
     await page.waitFor(() => page.text().includes('Customer (optional)'), 'the bill without GSTIN opens');
 
-    // With an unsaved line, the side menu's New bill asks first; staying keeps the line.
+    // With an unsaved line, the side menu's New bill keeps the bill (screen review 10); "Start a new bill" empties it.
     await page.select('Line 1 product', 'Plain Item');
     page.w.location.hash = '#new'; // the side menu's New bill
-    await page.waitFor(() => page.dialogText().includes('This bill is not saved yet'), 'asks before leaving');
-    await page.answer('Stay on this page');
-    assert.ok(page.value('Line 1 product'), 'the line is kept');
-    page.w.location.hash = '#new';
-    await page.waitFor(() => page.dialogText().includes('This bill is not saved yet'), 'asks again');
-    await page.answer('Leave and discard');
+    await page.sleep(100);
+    assert.equal(page.value('Line 1 product'), 'Plain Item', 'the line is kept');
+    await page.click('Start a new bill');
     await page.waitFor(() => page.value('Line 1 product') === '', 'a fresh bill');
 
     // Stock: a link to add stock for one product opens that panel even when Stock is already open.

@@ -17,6 +17,7 @@ export default function Dashboard({ ctx }) {
         </div>
       </div>
       <ErrorBox error={error} />
+      {ctx.isOwner && <WhatsAppNotice />}
       <div className="stats">
         {(hasGstin || gst.invoices > 0) && <div className="stat"><div className="label">Sales, customers with GSTIN</div><div className="value">{money(gst.totalPaise)}</div><div className="sub gst-text">{plural(gst.invoices, 'bill')}</div></div>}
         <div className="stat"><div className="label">Sales, customers without GSTIN</div><div className="value">{money(ng.totalPaise)}</div><div className="sub ng-text">{plural(ng.invoices, 'bill')}</div></div>
@@ -50,6 +51,22 @@ export default function Dashboard({ ctx }) {
             <p className="hint">Refreshes every few seconds on every signed-in device.</p>
           </section>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** For the owner: WhatsApp bills that didn't go, and a shop-wide problem (key, balance, template), with where to look. */
+function WhatsAppNotice() {
+  const { data } = useLoad(() => get('/shop/whatsapp/problems'), [], { pollMs: 60000 });
+  if (!data?.connected || (!data.count && !data.shopProblem)) return null;
+  return (
+    <div className="error wa-notice" role="alert">
+      <b>WhatsApp: {data.count ? `${plural(data.count, 'bill')} in the last 30 days didn't go${data.notSure ? ` or may not have gone (${data.notSure} not sure)` : ''}.` : 'bills can\'t go right now.'}</b>
+      {' '}{data.shopProblem || data.lastReason}
+      <div className="actions">
+        {data.count > 0 && <a className="btn small" href="#bills?wa=problem">See those bills</a>}
+        <a className="btn small" href="#settings">Open WhatsApp settings</a>
       </div>
     </div>
   );

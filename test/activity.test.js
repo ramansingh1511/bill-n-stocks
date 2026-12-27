@@ -43,7 +43,7 @@ test('screens: the Activity list in Settings shows WhatsApp and switch changes i
   try {
     const { owner } = await openShop(srv);
     await addProduct(owner, { name: 'Plain Item', designs: [], stock: 2 });
-    await owner.put('/api/shop/whatsapp', { phoneNumberId: FAKE.phoneNumberId, accessToken: FAKE.token, appSecret: FAKE.appSecret });
+    await owner.put('/api/shop/whatsapp', { phoneNumberId: FAKE.phoneNumberId, wabaId: FAKE.wabaId, accessToken: FAKE.token, appSecret: FAKE.appSecret, pin: '123456' });
     await owner.patch('/api/shop/whatsapp', { sendByDefault: true });
     await owner.put('/api/shop/flags/staff_see_costs', { on: true });
     await owner.post('/api/shop/whatsapp/disconnect', {});

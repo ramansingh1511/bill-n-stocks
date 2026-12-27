@@ -24,7 +24,8 @@ export const BILL_TEMPLATE = Object.freeze({
   example: ['Ravi', 'Gwalior Traders', 'GST/26-27/0001', '₹12,200.00'],
 });
 
-const LABEL = { queued: 'Sending', sending: 'Sending', accepted: 'Sent', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Failed', unknown: 'Not sure it went' };
+// "accepted": Meta took the request, but no report has said it was sent yet, so it is not shown as Sent.
+const LABEL = { queued: 'Sending', sending: 'Sending', accepted: 'Given to WhatsApp, not confirmed yet', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Failed', unknown: 'Not sure it went' };
 const RANK = { queued: 0, sending: 1, accepted: 2, sent: 3, delivered: 4, read: 5 };
 const STUCK_MS = 2 * 60_000;
 const NOT_SURE = "The app stopped while sending, so it can't tell whether the bill went. Ask the customer before pressing Send again, so they don't get it twice.";
@@ -42,7 +43,20 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
   const jobs = new Set();
   const track = (p) => { jobs.add(p); p.finally(() => jobs.delete(p)); return p; };
 
-  const ready = (s) => Boolean(s && s.enabled);
+  /** Why bills can't go now, even with sending switched on: the number isn't registered, or the template isn't usable. */
+  const blockers = (s) => {
+    if (!s) return [];
+    const out = [];
+    if (!s.registeredAt) out.push('The number is not registered for sending yet. Press Change keys, type the 6-digit PIN and save.');
+    const t = s.templateStatus;
+    if (t === 'PENDING') out.push(`Meta hasn't approved the bill template "${s.templateName}" yet. Press Check again once Meta shows it as Approved.`);
+    else if (t === 'REJECTED') out.push(`Meta rejected the bill template "${s.templateName}". Submit it again exactly as the steps say, then press Check again.`);
+    else if (t === 'PAUSED') out.push(`Meta has paused the bill template "${s.templateName}". Press Check again once Meta lifts the pause.`);
+    else if (t === 'DISABLED') out.push(`Meta has switched off the bill template "${s.templateName}". Submit a new one and enter its name under Change keys.`);
+    else if (t === 'MISSING') out.push(`Meta has no template "${s.templateName}" (${s.templateLang}) for this account. Create it as the steps say, then press Check again.`);
+    return out;
+  };
+  const ready = (s) => Boolean(s && s.enabled && !blockers(s).length);
   const tokenOf = (s) => box.open(s.tokenEnc);
 
   function view(s) {
@@ -50,7 +64,9 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
     return {
       connected: true, phoneNumberId: s.phoneNumberId, wabaId: s.wabaId, displayNumber: s.displayNumber, verifiedName: s.verifiedName,
       templateName: s.templateName, templateLang: s.templateLang, templateStatus: s.templateStatus, enabled: s.enabled,
-      sendByDefault: s.sendByDefault, lastError: s.lastError, connectedAt: s.connectedAt, connectedBy: s.connectedBy,
+      sendByDefault: s.sendByDefault, lastError: s.lastError, lastErrorAt: s.lastErrorAt, connectedAt: s.connectedAt, connectedBy: s.connectedBy,
+      registeredAt: s.registeredAt, subscribedAt: s.subscribedAt, subscribeError: s.subscribeError,
+      hookVerifiedAt: s.hookVerifiedAt, hookOkAt: s.hookOkAt, hookBadAt: s.hookBadAt, blockers: blockers(s), canSend: ready(s),
       hasAccessKey: Boolean(s.tokenEnc), hasAppSecret: Boolean(s.appSecretEnc),
       webhookUrl: `${appOrigin()}/api/whatsapp/hook/${s.hookId}`, verifyToken: s.verifyToken, template: BILL_TEMPLATE,
     };
@@ -80,7 +96,11 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
     const fail = (text, code = null, status = 'failed') => whatsapp.finish(shopId, id, status, { code, text }, clock.now());
     try {
       const s = await settings.get(shopId);
-      if (!ready(s)) { await fail(s ? 'Sending on WhatsApp is switched off in Settings, so the bill was not sent.' : 'WhatsApp is not connected for this shop any more, so the bill was not sent.'); return; }
+      if (!ready(s)) {
+        await fail(!s ? 'WhatsApp is not connected for this shop any more, so the bill was not sent.'
+          : !s.enabled ? 'Sending on WhatsApp is switched off in Settings, so the bill was not sent.' : `The bill was not sent. ${blockers(s)[0]}`);
+        return;
+      }
       const inv = await invoices.get(shopId, m.invoiceId);
       if (!inv) { await fail('The bill was not found.'); return; }
       if (inv.status === 'cancelled') { await fail('The bill was cancelled before it went, so it was not sent.'); return; }
@@ -90,6 +110,7 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       if (err instanceof MetaError) {
         await fail(err.reason, err.code, err.maybeSent ? 'unknown' : 'failed');
         if (['auth', 'permission', 'payment', 'account', 'template'].includes(err.kind)) await settings.setLastError(shopId, err.reason, clock.now()).catch(() => {});
+        if (err.code === 133010) await settings.setRegistered(shopId, null, clock.now()).catch(() => {}); // Meta says the number isn't registered
       } else {
         log.error(`WhatsApp send for a bill of shop ${shopId} failed: ${String(err?.message || err).slice(0, 200)}`);
         await fail("The bill couldn't be prepared for sending. Press Send again; if it keeps happening, tell the administrator.").catch(() => {});
@@ -105,7 +126,7 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
     /** For the page: is sending possible, and is "Send on WhatsApp" ticked on new bills? */
     async status(user) {
       const s = await ownSettings(user);
-      return { ready: ready(s), sendByDefault: Boolean(s?.enabled && s?.sendByDefault) };
+      return { connected: Boolean(s), ready: ready(s), sendByDefault: Boolean(s?.enabled && s?.sendByDefault) };
     },
     async get(user) { return view(await ownSettings(user)); },
 
@@ -116,8 +137,13 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       const wabaId = String(b.wabaId ?? '').replace(/\s/g, '');
       const fields = {};
       if (!/^\d{5,25}$/.test(phoneNumberId)) fields.phoneNumberId = 'Copy the "Phone number ID" from Meta: a long number, only digits.';
-      if (wabaId && !/^\d{5,25}$/.test(wabaId)) fields.wabaId = 'Copy the "WhatsApp Business Account ID" from Meta: a long number, only digits.';
+      if (!wabaId) fields.wabaId = 'Copy the "WhatsApp Business Account ID" from Meta (WhatsApp > API Setup). It is needed for the template and the delivery reports.';
+      else if (!/^\d{5,25}$/.test(wabaId)) fields.wabaId = 'Copy the "WhatsApp Business Account ID" from Meta: a long number, only digits.';
       const old = await ownSettings(user);
+      // The number is registered for sending when it is new to this app, changed, never registered here, or on request.
+      const pin = String(b.pin ?? '').replace(/\s/g, '');
+      const mustRegister = !old || old.phoneNumberId !== phoneNumberId || !old.registeredAt || b.registerAgain === true;
+      if (mustRegister && !/^\d{6}$/.test(pin)) fields.pin = pin ? 'The PIN is 6 digits.' : 'Type a 6-digit PIN. The app uses it to register the number for sending. Keep it safe: it is the number\'s two-step verification PIN.';
       const token = String(b.accessToken ?? '').trim();
       const secret = String(b.appSecret ?? '').trim();
       if (!token && !old) fields.accessToken = 'Paste the access key (a long code) from Meta.';
@@ -138,16 +164,39 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
         const f = err.kind === 'auth' || err.kind === 'permission' ? { accessToken: err.reason } : err.code === 100 ? { phoneNumberId: 'Meta has no number with this id for this access key.' } : {};
         throw badRequest(err.code === 100 ? "Meta has no WhatsApp number with this phone number id that this access key can use. Check both in Meta's WhatsApp > API Setup page." : err.reason, { fields: f });
       }
+      let registeredAt = old?.phoneNumberId === phoneNumberId ? old.registeredAt : null;
+      if (mustRegister) {
+        try {
+          await meta.register({ phoneNumberId, token: useToken, pin });
+          registeredAt = clock.now();
+        } catch (err) {
+          if (!(err instanceof MetaError)) throw err;
+          throw badRequest(`The number could not be registered for sending, so nothing was changed. ${err.reason}`, { fields: { pin: err.reason } });
+        }
+      }
+      // Delivery reports: Meta sends them only to apps subscribed to the WhatsApp account.
+      let subscribedAt = null; let subscribeError = '';
+      try { await meta.subscribe({ wabaId, token: useToken }); subscribedAt = clock.now(); } catch (err) {
+        if (!(err instanceof MetaError)) throw err;
+        subscribeError = `The app couldn't ask Meta for delivery reports: ${err.reason}`;
+      }
       let templateStatus = '';
       if (wabaId) templateStatus = await meta.templateStatus({ wabaId, token: useToken, name: templateName, lang: templateLang }).catch(() => '');
       const now = clock.now();
       await settings.save({
         shopId: user.shopId, phoneNumberId, wabaId, displayNumber: info.displayNumber, verifiedName: info.verifiedName, tokenEnc,
         appSecretEnc: secret ? box.seal(secret) : (old?.appSecretEnc || ''), hookId: old?.hookId || randomId(18), verifyToken: old?.verifyToken || randomId(18),
-        templateName, templateLang, templateStatus, enabled: true, sendByDefault: old?.sendByDefault || false, connectedBy: user.name,
+        // The owner's own choice of on or off stays as it was when the keys change.
+        templateName, templateLang, templateStatus, enabled: old ? old.enabled : true, sendByDefault: old?.sendByDefault || false, connectedBy: user.name,
+        registeredAt, subscribedAt, subscribeError,
       }, now);
       await audit.add({ shopId: user.shopId, userId: user.id, userName: user.name, action: old ? 'whatsapp_updated' : 'whatsapp_connected', target: info.displayNumber, now });
-      return view(await ownSettings(user));
+      const v = view(await ownSettings(user));
+      // What is true now, in one line for the owner.
+      v.notice = old && !old.enabled ? 'Keys saved. Sending on WhatsApp is still off: switch it on when you are ready.'
+        : v.canSend ? `${old ? 'Keys saved' : 'WhatsApp is connected'}. Send a test message to check it.`
+          : `${old ? 'Keys saved' : 'The number is connected'}, but bills can't go yet. ${v.blockers[0]}`;
+      return v;
     },
 
     async setOptions(user, body) {
@@ -211,6 +260,7 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       const s = await ownSettings(user);
       if (!s) throw badRequest('WhatsApp is not connected for this shop. The owner can connect it in Settings > WhatsApp.');
       if (!s.enabled) throw badRequest('Sending on WhatsApp is switched off in Settings.');
+      if (blockers(s).length) throw badRequest(`Bills can't go on WhatsApp yet. ${blockers(s)[0]}`);
       const n = whatsappNumber(body?.phone);
       if (n.error) throw badRequest(n.error, { fields: { phone: n.error } });
       const requestKey = String(body?.requestKey || '');
@@ -236,6 +286,21 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       return { message: publicMessage(added.message), messages: all.map(publicMessage) };
     },
 
+    /** For the owner's dashboard: bills whose WhatsApp send didn't go (or may not have) in the last 30 days, and why. */
+    async problems(user) {
+      const s = await ownSettings(user);
+      if (!s) return { connected: false, count: 0 };
+      const { whatsapp } = await shopRepos(user.shopId);
+      const list = await whatsapp.problems(user.shopId, clock.now() - 30 * 86_400_000);
+      return {
+        connected: true, enabled: s.enabled, count: list.length, notSure: list.filter((m) => m.status === 'unknown').length,
+        lastReason: list[0]?.errorText || '', lastAt: list[0]?.updatedAt || null,
+        shopProblem: s.enabled ? (blockers(s)[0] || s.lastError || '') : '', shopProblemAt: s.enabled ? (blockers(s).length ? null : s.lastErrorAt) : null,
+      };
+    },
+    /** Bills whose newest send failed or may not have gone (for the Bills filter). */
+    async problemInvoiceIds(shopId) { const { whatsapp } = await shopRepos(shopId); return whatsapp.problemInvoiceIds(shopId); },
+
     async list(user, invoiceId) {
       const { invoices, whatsapp } = await shopRepos(user.shopId);
       const inv = await invoices.get(user.shopId, String(invoiceId));
@@ -250,6 +315,7 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       if (!s || q['hub.mode'] !== 'subscribe' || typeof q['hub.verify_token'] !== 'string') return null;
       const a = Buffer.from(q['hub.verify_token']); const b = Buffer.from(s.verifyToken);
       if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+      await settings.markHook(s.shopId, 'hook_verified_at', clock.now()).catch(() => {});
       return String(q['hub.challenge'] ?? '').slice(0, 200);
     },
 
@@ -259,7 +325,11 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
       if (!s || !s.appSecretEnc) return 404;
       const want = crypto.createHmac('sha256', box.open(s.appSecretEnc)).update(raw).digest();
       const got = Buffer.from(String(signature || '').replace(/^sha256=/, ''), 'hex');
-      if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return 401;
+      if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) {
+        await settings.markHook(s.shopId, 'hook_bad_at', clock.now()).catch(() => {}); // shown in Settings: the app secret is likely wrong
+        return 401;
+      }
+      await settings.markHook(s.shopId, 'hook_ok_at', clock.now()).catch(() => {});
       let body;
       try { body = JSON.parse(raw.toString('utf8')); } catch { return 400; }
       const { whatsapp } = await shopRepos(s.shopId);
@@ -279,7 +349,10 @@ export function createWhatsappService({ settings, shopRepos, cache, box, clock, 
             const e = Array.isArray(st.errors) ? st.errors[0] : null;
             let text = '';
             if (to === 'failed') {
-              text = explainMetaError(e?.code, e?.title || e?.message, { template: { name: s.templateName, lang: s.templateLang } }).reason;
+              const ex = explainMetaError(e?.code, e?.title || e?.message, { template: { name: s.templateName, lang: s.templateLang } });
+              text = ex.reason;
+              // A shop-wide problem reported later (key, payment, account, template) reaches Settings and the dashboard too.
+              if (['auth', 'permission', 'payment', 'account', 'template'].includes(ex.kind)) await settings.setLastError(s.shopId, ex.reason, clock.now()).catch(() => {});
             }
             await whatsapp.setStatus(s.shopId, m.rowId, m.status, to, { code: e?.code ?? null, text }, at, clock.now());
           }

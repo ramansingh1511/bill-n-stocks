@@ -66,10 +66,11 @@ export function invoicesRepo(db) {
       return { ...toInvoice(r), items: items.map(toItem) };
     },
     /** One page of a book, newest first, through the (shop_id, book, date, seq) index. */
-    async list(shopId, book, { from, to, status = '', q = '', before = null, limit = 50 }) {
+    async list(shopId, book, { from, to, status = '', q = '', before = null, limit = 50, ids = null }) {
+      const only = ids ? ` AND id IN (${ids.slice(0, 500).map(() => '?').join(',')})` : '';
       const rows = await db.all(`SELECT * FROM invoices WHERE shop_id = ? AND book = ? AND date BETWEEN ? AND ?
-        AND (? = '' OR status = ?) AND (? IS NULL OR (date || printf('%08d', seq)) < ?)
-        ORDER BY date DESC, seq DESC LIMIT ?`, shopId, book, from, to, status, status, before, before, q ? 2000 : limit);
+        AND (? = '' OR status = ?) AND (? IS NULL OR (date || printf('%08d', seq)) < ?)${only}
+        ORDER BY date DESC, seq DESC LIMIT ?`, shopId, book, from, to, status, status, before, before, ...(ids ? ids.slice(0, 500) : []), q ? 2000 : limit);
       let out = rows.map(toInvoice);
       if (q) { // number or buyer name, within the dates asked for
         const k = q.toLowerCase();

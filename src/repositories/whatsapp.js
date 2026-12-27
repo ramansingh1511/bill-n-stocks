@@ -6,6 +6,10 @@ const toSettings = (r) => r && ({
   templateName: r.template_name, templateLang: r.template_lang, templateStatus: r.template_status, enabled: Number(r.enabled) === 1,
   sendByDefault: Number(r.send_by_default) === 1, lastError: r.last_error, connectedAt: Number(r.connected_at), connectedBy: r.connected_by,
   updatedAt: Number(r.updated_at),
+  registeredAt: r.registered_at == null ? null : Number(r.registered_at), subscribedAt: r.subscribed_at == null ? null : Number(r.subscribed_at),
+  subscribeError: r.subscribe_error || '', hookVerifiedAt: r.hook_verified_at == null ? null : Number(r.hook_verified_at),
+  hookOkAt: r.hook_ok_at == null ? null : Number(r.hook_ok_at), hookBadAt: r.hook_bad_at == null ? null : Number(r.hook_bad_at),
+  lastErrorAt: r.last_error_at == null ? null : Number(r.last_error_at),
 });
 
 export function whatsappSettingsRepo(db) {
@@ -17,21 +21,34 @@ export function whatsappSettingsRepo(db) {
       WHERE w.enabled = 1 AND s.active = 1`)).map((r) => Number(r.shop_id)),
     async save(s, now) {
       await db.run(`INSERT INTO whatsapp_settings (shop_id, phone_number_id, waba_id, display_number, verified_name, token_enc, app_secret_enc,
-          hook_id, verify_token, template_name, template_lang, template_status, enabled, send_by_default, last_error, connected_at, connected_by, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
+          hook_id, verify_token, template_name, template_lang, template_status, enabled, send_by_default, last_error, connected_at, connected_by, updated_at,
+          registered_at, subscribed_at, subscribe_error)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)
         ON CONFLICT (shop_id) DO UPDATE SET phone_number_id = excluded.phone_number_id, waba_id = excluded.waba_id,
           display_number = excluded.display_number, verified_name = excluded.verified_name, token_enc = excluded.token_enc,
           app_secret_enc = excluded.app_secret_enc, template_name = excluded.template_name, template_lang = excluded.template_lang,
           template_status = excluded.template_status, enabled = excluded.enabled, last_error = '', connected_at = excluded.connected_at,
-          connected_by = excluded.connected_by, updated_at = excluded.updated_at`,
+          connected_by = excluded.connected_by, updated_at = excluded.updated_at, registered_at = excluded.registered_at,
+          subscribed_at = excluded.subscribed_at, subscribe_error = excluded.subscribe_error,
+          hook_bad_at = CASE WHEN excluded.app_secret_enc = whatsapp_settings.app_secret_enc THEN whatsapp_settings.hook_bad_at END`,
       s.shopId, s.phoneNumberId, s.wabaId, s.displayNumber, s.verifiedName, s.tokenEnc, s.appSecretEnc, s.hookId, s.verifyToken,
-      s.templateName, s.templateLang, s.templateStatus, s.enabled ? 1 : 0, s.sendByDefault ? 1 : 0, now, s.connectedBy, now);
+      s.templateName, s.templateLang, s.templateStatus, s.enabled ? 1 : 0, s.sendByDefault ? 1 : 0, now, s.connectedBy, now,
+      s.registeredAt ?? null, s.subscribedAt ?? null, s.subscribeError || '');
     },
     setOptions: (shopId, { enabled, sendByDefault }, now) => db.run(`UPDATE whatsapp_settings SET enabled = COALESCE(?, enabled),
       send_by_default = COALESCE(?, send_by_default), updated_at = ? WHERE shop_id = ?`,
     enabled === undefined ? null : (enabled ? 1 : 0), sendByDefault === undefined ? null : (sendByDefault ? 1 : 0), now, shopId),
     setTemplateStatus: (shopId, status, now) => db.run('UPDATE whatsapp_settings SET template_status = ?, updated_at = ? WHERE shop_id = ?', status, now, shopId),
-    setLastError: (shopId, text, now) => db.run('UPDATE whatsapp_settings SET last_error = ?, updated_at = ? WHERE shop_id = ?', String(text || '').slice(0, 300), now, shopId),
+    setLastError: (shopId, text, now) => db.run('UPDATE whatsapp_settings SET last_error = ?, last_error_at = ?, updated_at = ? WHERE shop_id = ?',
+      String(text || '').slice(0, 300), text ? now : null, now, shopId),
+    /** Marks of Meta's report address at work: 'hook_verified_at', 'hook_ok_at' or 'hook_bad_at'. */
+    markHook: (shopId, column, now) => {
+      if (!['hook_verified_at', 'hook_ok_at', 'hook_bad_at'].includes(column)) throw new Error('bad column');
+      return db.run(`UPDATE whatsapp_settings SET ${column} = ? WHERE shop_id = ?`, now, shopId);
+    },
+    setRegistered: (shopId, at, now) => db.run('UPDATE whatsapp_settings SET registered_at = ?, updated_at = ? WHERE shop_id = ?', at, now, shopId),
+    setSubscribed: (shopId, at, error, now) => db.run('UPDATE whatsapp_settings SET subscribed_at = ?, subscribe_error = ?, updated_at = ? WHERE shop_id = ?',
+      at, String(error || '').slice(0, 300), now, shopId),
     remove: (shopId) => db.run('DELETE FROM whatsapp_settings WHERE shop_id = ?', shopId),
   };
 }
@@ -75,6 +92,13 @@ export function whatsappMessagesRepo(db) {
       status_at = ?, updated_at = ? WHERE shop_id = ? AND id = ? AND status = ?`, to, code, String(text).slice(0, 400), at, now, shopId, rowId, from),
     waiting: async (shopId, limit = 50) => (await db.all(`SELECT * FROM whatsapp_messages WHERE shop_id = ? AND status = 'queued' ORDER BY id LIMIT ?`,
       shopId, limit)).map(toMessage),
+    /** Sends since `since` that didn't go (failed) or may not have (not sure), newest first. */
+    problems: async (shopId, since, limit = 200) => (await db.all(`SELECT * FROM whatsapp_messages m WHERE shop_id = ? AND status IN ('failed', 'unknown')
+      AND updated_at >= ? AND NOT EXISTS (SELECT 1 FROM whatsapp_messages n WHERE n.shop_id = m.shop_id AND n.invoice_id = m.invoice_id AND n.id > m.id)
+      ORDER BY id DESC LIMIT ?`, shopId, since, limit)).map(toMessage),
+    /** The bills whose newest send failed or may not have gone. */
+    problemInvoiceIds: async (shopId) => (await db.all(`SELECT DISTINCT invoice_id FROM whatsapp_messages m WHERE shop_id = ? AND status IN ('failed', 'unknown')
+      AND NOT EXISTS (SELECT 1 FROM whatsapp_messages n WHERE n.shop_id = m.shop_id AND n.invoice_id = m.invoice_id AND n.id > m.id)`, shopId)).map((r) => r.invoice_id),
     /** Sends a worker took but never finished (the server stopped): they may or may not have gone. */
     stuck: async (shopId, before) => (await db.all(`SELECT * FROM whatsapp_messages WHERE shop_id = ? AND status = 'sending' AND claimed_at < ?`,
       shopId, before)).map(toMessage),

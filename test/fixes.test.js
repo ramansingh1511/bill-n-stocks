@@ -54,7 +54,7 @@ test('screens: a stock line without its design is not saved silently, and a prod
     assert.equal(before, 0, 'nothing was saved');
     await page.select('Line 1 design', 'Red');
     await page.click('Save stock');
-    await page.waitText('Stock saved.');
+    await page.waitText('Saved. Added');
 
     // Someone else renames the product while it is open here.
     await page.go('#products');

@@ -14,14 +14,20 @@ const SHOWN = 50; // rows listed at once; type more to narrow a longer list
  * findSerial(text): optional; resolves to { product, designId, unitId, serial } or null, for a serial typed in full.
  * onPick(productId, serialHit?): called with the picked product.
  * addHref: where to add a product when nothing matches (only for people allowed to).
+ * onTyped(text | null): optional. When given, words typed but not picked stay in the box after leaving it (they are
+ *   not quietly dropped or swapped for the product picked before), and the page hears of them so it can stop a save.
+ * loading, loadError, onRetry: the product list is still loading, or failed to load (with a way to try again).
  */
-export default function ProductPicker({ label, id, products, value, onPick, describe, findSerial, addHref, placeholder = 'Type to find a product' }) {
+export default function ProductPicker({ label, id, products, value, onPick, describe, findSerial, addHref, placeholder = 'Type to find a product',
+  onTyped, unsettled = 'Pick a product from the list.', loading = false, loadError = null, onRetry }) {
   const listId = useId();
   const box = useRef(null);
   const [text, setText] = useState(null); // null: not typing, so the box shows the picked product
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [serialHit, setSerialHit] = useState(null);
+  const [why, setWhy] = useState(''); // why the row just tapped can't be picked
+  const [place, setPlace] = useState(null); // where the list opens: over the page, so no box around the lines cuts it off
   const index = useMemo(() => buildIndex(products), [products]);
   const picked = products.find((p) => p.id === value);
   const query = text ?? '';
@@ -39,20 +45,42 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
 
   const options = [...(serialHit ? [{ serial: serialHit }] : []), ...rows.map((p) => ({ p }))];
   const info = (p) => (describe ? describe(p) : {});
+  const typed = (t) => onTyped?.(t != null && t.trim() && t !== picked?.name ? t : null);
   const choose = (o) => {
     if (!o) return;
     if (o.serial) { onPick(o.serial.productId, o.serial); } else {
-      if (info(o.p).disabled) return;
+      const d = info(o.p);
+      if (d.disabled) { setWhy(d.why || `${o.p.name} can't be picked: ${d.note || 'none in stock'}.`); return; }
       onPick(o.p.id);
     }
-    setText(null); setOpen(false);
+    setText(null); setOpen(false); setWhy(''); onTyped?.(null);
   };
-  const show = () => { setOpen(true); setActive(0); box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }; // keep the list above a phone's keyboard
+  const show = () => { setOpen(true); setActive(0); setWhy(''); box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }; // keep the list above a phone's keyboard
+
+  // The list is laid over the page at the box's place, and follows it while the page scrolls.
+  useEffect(() => {
+    if (!open) return undefined;
+    const input = box.current?.querySelector('input');
+    const measure = () => {
+      const r = input?.getBoundingClientRect?.();
+      if (!r || !r.width) { setPlace(null); return; }
+      const below = window.innerHeight - r.bottom - 12; const above = r.top - 12;
+      const up = below < 200 && above > below;
+      setPlace({ left: r.left, width: Math.max(r.width, Math.min(320, window.innerWidth - r.left - 8)),
+        ...(up ? { bottom: window.innerHeight - r.top + 4, maxHeight: Math.min(360, above) } : { top: r.bottom + 4, maxHeight: Math.min(360, Math.max(below, 120)) }) });
+    };
+    measure();
+    window.addEventListener('scroll', measure, true); window.addEventListener('resize', measure);
+    return () => { window.removeEventListener('scroll', measure, true); window.removeEventListener('resize', measure); };
+  }, [open]);
+  useEffect(() => { // the highlighted row stays in sight while the arrow keys move it
+    if (open) window.document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, open, listId]);
   const onKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) show(); else setActive((a) => Math.min(a + 1, options.length - 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
     else if (e.key === 'Enter') { if (open) { e.preventDefault(); choose(options[active]); } }
-    else if (e.key === 'Escape') { if (open) { e.preventDefault(); setOpen(false); setText(null); } }
+    else if (e.key === 'Escape') { if (open) { e.preventDefault(); setOpen(false); setText(null); onTyped?.(null); } }
   };
 
   return (
@@ -62,11 +90,18 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
         autoComplete="off" spellCheck={false} placeholder={placeholder}
         value={text ?? (picked ? picked.name : '')}
         onFocus={show} onClick={() => { if (!open) show(); }}
-        onChange={(e) => { setText(e.target.value); setOpen(true); setActive(0); }}
+        aria-invalid={onTyped && text != null && text.trim() !== '' && text !== picked?.name && !open ? true : undefined}
+        onChange={(e) => { setText(e.target.value); setOpen(true); setActive(0); setWhy(''); typed(e.target.value); }}
         onKeyDown={onKey}
-        onBlur={() => setTimeout(() => { setOpen(false); setText(null); }, 150)} />
+        onBlur={() => setTimeout(() => {
+          setOpen(false); setWhy('');
+          // Words typed and not picked stay (where the page asks for that), so nothing is dropped without a word.
+          setText((t) => (onTyped && t != null && t.trim() && t !== picked?.name ? t : null));
+        }, 150)} />
+      {onTyped && !open && text != null && text.trim() !== '' && text !== picked?.name && <div className="bad small" role="alert">{unsettled}</div>}
       {open && (
-        <ul className="picker-list" role="listbox" id={listId} aria-label={`${label}: matches`}>
+        <ul className="picker-list" role="listbox" id={listId} aria-label={`${label}: matches`} style={place ? { position: 'fixed', right: 'auto', ...place } : undefined}>
+          {why && <li className="picker-why bad" role="presentation">{why}</li>}
           {options.map((o, k) => {
             if (o.serial) {
               return (
@@ -86,7 +121,13 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
               </li>
             );
           })}
-          {!options.length && (
+          {!options.length && (loading || loadError) && (
+            <li className="picker-empty" role="presentation">
+              {loading ? 'Loading the products…' : <>Could not load the products. {loadError.message || ''}
+                {onRetry && <> <button type="button" className="btn small" onMouseDown={(e) => e.preventDefault()} onClick={onRetry}>Try again</button></>}</>}
+            </li>
+          )}
+          {!options.length && !loading && !loadError && (
             <li className="picker-empty" role="presentation">
               {query.trim() ? `No product matches "${query.trim()}".` : 'No products yet.'}
               {addHref && <> <a className="btn small" href={addHref}>Add product</a></>}

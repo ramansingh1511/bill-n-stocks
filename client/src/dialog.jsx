@@ -77,20 +77,26 @@ function Dialog({ ask, onAnswer }) {
 // Each form with unsaved work registers here; leaving the page asks once for all of them.
 const guards = new Map();
 let nextId = 0;
-const onUnload = (e) => { if (guardActive()) { e.preventDefault(); e.returnValue = ''; } };
+const onUnload = (e) => { if (guards.size) { e.preventDefault(); e.returnValue = ''; } };
 
-/** While `dirty`, moving to another page asks first, and closing the tab gets the browser's own warning. */
-export function useLeaveGuard(dirty, message) {
+/**
+ * While `dirty`, moving to another page asks first, and closing the tab gets the browser's own warning.
+ * kept: the page keeps its work itself when left (New bill keeps the bill on this device), so moving to another page
+ * doesn't ask; only closing the tab warns.
+ */
+export function useLeaveGuard(dirty, message, { kept = false } = {}) {
   const id = useRef(null);
   if (id.current === null) id.current = ++nextId;
   useEffect(() => {
-    if (dirty) guards.set(id.current, message); else guards.delete(id.current);
+    if (dirty) guards.set(id.current, { message, kept }); else guards.delete(id.current);
     if (guards.size) window.addEventListener('beforeunload', onUnload); else window.removeEventListener('beforeunload', onUnload);
-  }, [dirty, message]);
+  }, [dirty, message, kept]);
   useEffect(() => () => { guards.delete(id.current); if (!guards.size) window.removeEventListener('beforeunload', onUnload); }, []);
 }
 
-export const guardActive = () => guards.size > 0;
+export const guardActive = () => [...guards.values()].some((g) => !g.kept);
+/** Any unsaved work on the page, also work the page keeps by itself. */
+export const anyUnsaved = () => guards.size > 0;
 
 /** After a save, before moving on: nothing on the page is unsaved any more. */
 export const clearLeaveGuard = () => { guards.clear(); window.removeEventListener('beforeunload', onUnload); };
@@ -98,12 +104,12 @@ export const clearLeaveGuard = () => { guards.clear(); window.removeEventListene
 /** Asks before leaving when the page has unsaved work. Resolves true when it is fine to go. */
 export async function okToLeave() {
   if (!guardActive() || !current) return true;
-  const messages = [...new Set(guards.values())];
+  const messages = [...new Set([...guards.values()].filter((g) => !g.kept).map((g) => g.message))];
   const ok = await current({
     title: 'Leave without saving?',
     body: messages.length === 1 ? messages[0] : messages.join(' '),
     confirmLabel: 'Leave and discard', cancelLabel: 'Stay on this page', danger: true,
   });
-  if (ok) clearLeaveGuard();
+  if (ok) { for (const [k, g] of guards) if (!g.kept) guards.delete(k); if (!guards.size) window.removeEventListener('beforeunload', onUnload); }
   return ok;
 }

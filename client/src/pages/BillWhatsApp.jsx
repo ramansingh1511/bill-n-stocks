@@ -6,7 +6,7 @@ import { ErrorBox, Field, useLoad, when } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
 import { EXAMPLES, whatsappNumber } from '../../../shared/validate.js';
 
-const TONE = { Sending: 'muted', Sent: 'ok-text', Delivered: 'ok-text', Read: 'ok-text', Failed: 'bad', 'Not sure it went': 'warn' };
+const TONE = { Sending: 'muted', 'Given to WhatsApp, not confirmed yet': 'muted', Sent: 'ok-text', Delivered: 'ok-text', Read: 'ok-text', Failed: 'bad', 'Not sure it went': 'warn' };
 
 export default function BillWhatsApp({ ctx, inv }) {
   const ready = Boolean(ctx.me.whatsapp?.ready);
