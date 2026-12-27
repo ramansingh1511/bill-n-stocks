@@ -14,7 +14,7 @@
   "expected": "The dashboard opens with the shop's name.",
   "status": "Pass",
   "actual": "Signed in as owner1, role owner.",
-  "ms": 295
+  "ms": 221
  },
  {
   "id": "AUTH-02",
@@ -30,7 +30,7 @@
   "expected": "\"Username or password is incorrect.\" and no sign-in.",
   "status": "Pass",
   "actual": "Refused: \"Username or password is incorrect.\"",
-  "ms": 11
+  "ms": 7
  },
  {
   "id": "AUTH-03",
@@ -46,7 +46,7 @@
   "expected": "Exactly the same message as for a wrong password: \"Username or password is incorrect.\"",
   "status": "Pass",
   "actual": "Refused: \"Username or password is incorrect.\"",
-  "ms": 11
+  "ms": 6
  },
  {
   "id": "AUTH-04",
@@ -62,7 +62,7 @@
   "expected": "\"Enter your username.\", then \"Enter your password.\"",
   "status": "Pass",
   "actual": "\"Enter your username.\" and \"Enter your password.\"",
-  "ms": 4
+  "ms": 3
  },
  {
   "id": "AUTH-05",
@@ -78,7 +78,7 @@
   "expected": "Signs in.",
   "status": "Pass",
   "actual": "Signed in.",
-  "ms": 10
+  "ms": 7
  },
  {
   "id": "AUTH-06",
@@ -94,7 +94,7 @@
   "expected": "Refused.",
   "status": "Pass",
   "actual": "Refused.",
-  "ms": 9
+  "ms": 6
  },
  {
   "id": "AUTH-07",
@@ -110,7 +110,7 @@
   "expected": "Refused, and the message says how many minutes to wait and who can help.",
   "status": "Pass",
   "actual": "Refused: \"Too many wrong passwords for this username, so it is paused for 15 more minute(s). Try again then. To get in sooner, ask your shop owner (or, for an owner, the administrator) to set a temporary password for you: that ends the pause at once.\"",
-  "ms": 234
+  "ms": 155
  },
  {
   "id": "AUTH-08",
@@ -126,7 +126,7 @@
   "expected": "Refused at 14 minutes, signs in at 15.",
   "status": "Pass",
   "actual": "Refused at 14 minutes, signed in at 15 (the test moved the clock).",
-  "ms": 229
+  "ms": 147
  },
  {
   "id": "AUTH-09",
@@ -142,7 +142,7 @@
   "expected": "Signs in both times.",
   "status": "Pass",
   "actual": "Signed in both times.",
-  "ms": 309
+  "ms": 193
  },
  {
   "id": "AUTH-10",
@@ -158,7 +158,7 @@
   "expected": "Signs in and asks for a new password.",
   "status": "Pass",
   "actual": "Signed in at once, new password asked for.",
-  "ms": 237
+  "ms": 149
  },
  {
   "id": "AUTH-11",
@@ -174,7 +174,7 @@
   "expected": "The 51st try is refused with \"Too many log-in attempts from your network\".",
   "status": "Pass",
   "actual": "Stopped at try 48 (the set-up had used 3): \"Too many log-in attempts from your network. Please wait a few minutes.\"",
-  "ms": 510
+  "ms": 323
  },
  {
   "id": "AUTH-12",
@@ -190,7 +190,7 @@
   "expected": "Only the \"Choose your own password\" page works until a new password is saved.",
   "status": "Pass",
   "actual": "Refused with \"Please choose a new password first.\", then everything opened.",
-  "ms": 46
+  "ms": 27
  },
  {
   "id": "AUTH-13",
@@ -205,7 +205,7 @@
   "expected": "Each is refused and the message says why; the old password still works.",
   "status": "Pass",
   "actual": "Use at least 8 characters. / That password is too common. Pick something harder to guess. / A password cannot be only spaces. / That password is too easy to guess. / Pick a password different from your current one.",
-  "ms": 50
+  "ms": 35
  },
  {
   "id": "AUTH-14",
@@ -222,7 +222,7 @@
   "expected": "First two saved, third refused with the limit named.",
   "status": "Pass",
   "actual": "8 and 128 accepted; 129: \"Use at most 128 characters.\"",
-  "ms": 81
+  "ms": 61
  },
  {
   "id": "AUTH-15",
@@ -239,7 +239,7 @@
   "expected": "\"Your current password is not right.\" and nothing changes.",
   "status": "Pass",
   "actual": "\"Your current password is not right.\"",
-  "ms": 16
+  "ms": 10
  },
  {
   "id": "AUTH-16",
@@ -255,7 +255,7 @@
   "expected": "The laptop goes on working; the phone must sign in again.",
   "status": "Pass",
   "actual": "Laptop still signed in, phone signed out.",
-  "ms": 60
+  "ms": 39
  },
  {
   "id": "AUTH-17",
@@ -272,7 +272,7 @@
   "expected": "The old cookie no longer opens anything.",
   "status": "Pass",
   "actual": "Refused (sign in again).",
-  "ms": 12
+  "ms": 8
  },
  {
   "id": "AUTH-18",
@@ -288,7 +288,7 @@
   "expected": "Still signed in after 29 days; must sign in after 31.",
   "status": "Pass",
   "actual": "As expected (the test moved the clock).",
-  "ms": 107
+  "ms": 158
  },
  {
   "id": "AUTH-19",
@@ -303,7 +303,7 @@
   "expected": "Never asked to sign in again.",
   "status": "Pass",
   "actual": "Signed in all 20 weeks (the test moved the clock).",
-  "ms": 140
+  "ms": 94
  },
  {
   "id": "AUTH-20",
@@ -319,7 +319,7 @@
   "expected": "The cookie is marked HttpOnly and SameSite=Lax; the answer has no password or its hash.",
   "status": "Pass",
   "actual": "HttpOnly, SameSite=Lax; no password in the answer.",
-  "ms": 9
+  "ms": 6
  },
  {
   "id": "AUTH-21",
@@ -335,7 +335,7 @@
   "expected": "Refused like any wrong sign-in, and the app still works.",
   "status": "Pass",
   "actual": "All refused; normal sign-in works.",
-  "ms": 43
+  "ms": 27
  },
  {
   "id": "AUTH-22",
@@ -351,7 +351,7 @@
   "expected": "Both refused; nothing is added.",
   "status": "Pass",
   "actual": "Refused: \"This request came from another site and was refused.\" and \"Send the request as JSON.\"",
-  "ms": 4
+  "ms": 3
  },
  {
   "id": "AUTH-23",
@@ -367,7 +367,7 @@
   "expected": "Works exactly as typed; without the space it is refused.",
   "status": "Pass",
   "actual": "Works as typed.",
-  "ms": 63
+  "ms": 39
  },
  {
   "id": "AUTH-24",
@@ -384,7 +384,7 @@
   "expected": "Refused like any wrong password; normal sign-in works.",
   "status": "Pass",
   "actual": "Refused: \"Username or password is incorrect.\"",
-  "ms": 17
+  "ms": 11
  },
  {
   "id": "AUTH-25",
@@ -399,7 +399,7 @@
   "expected": "Refused with \"Username or password is incorrect.\"",
   "status": "Pass",
   "actual": "Refused: \"Username or password is incorrect.\"",
-  "ms": 44
+  "ms": 27
  },
  {
   "id": "ADM-01",
@@ -415,8 +415,8 @@
   ],
   "expected": "The shop gets a Shop ID, its state is taken from the GSTIN (Maharashtra), the database shows Working, and the owner can sign in.",
   "status": "Pass",
-  "actual": "SH-CVPS8B, Maharashtra (27), database Working, owner signed in.",
-  "ms": 167
+  "actual": "SH-6FRE89, Maharashtra (27), database Working, owner signed in.",
+  "ms": 108
  },
  {
   "id": "ADM-02",
@@ -432,7 +432,7 @@
   "expected": "Saved without a GSTIN.",
   "status": "Pass",
   "actual": "Saved, no GSTIN.",
-  "ms": 25
+  "ms": 19
  },
  {
   "id": "ADM-03",
@@ -448,7 +448,7 @@
   "expected": "First the shop name is asked for; then the owner's name, username and password.",
   "status": "Pass",
   "actual": "\"Enter a name.\"; then \"Enter a username.\", \"Enter a name.\", \"Enter a password.\"",
-  "ms": 3
+  "ms": 2
  },
  {
   "id": "ADM-04",
@@ -463,7 +463,7 @@
   "expected": "Each refused with its own reason.",
   "status": "Pass",
   "actual": "A GSTIN has 15 characters; this has 14. Example: 23ABCDE1234F1Z8. / It starts with 99, which is not a state code. The first two digits are the state, like 23 for Madhya Pradesh. / The last character should be N for this GSTIN, not A. Check the other characters against the GST certificate: one of them may be mistyped.",
-  "ms": 5
+  "ms": 4
  },
  {
   "id": "ADM-05",
@@ -510,7 +510,7 @@
   "expected": "Each refused with how the address should look.",
   "status": "Pass",
   "actual": "All refused: \"It starts with libsql:// and ends with .turso.io\"",
-  "ms": 35
+  "ms": 22
  },
  {
   "id": "ADM-08",
@@ -525,7 +525,7 @@
   "expected": "Refused: \"Another shop already uses this database.\"",
   "status": "Pass",
   "actual": "\"Another shop already uses this database. Each shop needs its own.\"",
-  "ms": 9
+  "ms": 5
  },
  {
   "id": "ADM-09",
@@ -540,7 +540,7 @@
   "expected": "\"Paste the database token from Turso.\"",
   "status": "Pass",
   "actual": "\"Paste the database token from Turso. | Paste the token.\"",
-  "ms": 9
+  "ms": 6
  },
  {
   "id": "ADM-10",
@@ -557,7 +557,7 @@
   "expected": "The old bill keeps the old name; the new one has the new name.",
   "status": "Pass",
   "actual": "Old bill: Gwalior Traders. New bill: New Name Traders.",
-  "ms": 156
+  "ms": 102
  },
  {
   "id": "ADM-11",
@@ -573,7 +573,7 @@
   "expected": "The second save is refused and shows the newest details.",
   "status": "Pass",
   "actual": "\"Someone else saved these details a moment ago. The newest values are shown; check them and save again.\"",
-  "ms": 35
+  "ms": 21
  },
  {
   "id": "ADM-12",
@@ -590,7 +590,7 @@
   "expected": "All refused while closed; after reopening the bill and stock are as before.",
   "status": "Pass",
   "actual": "Signed out and refused while closed; 3 in stock and 1 bill after reopening.",
-  "ms": 166
+  "ms": 127
  },
  {
   "id": "ADM-13",
@@ -606,7 +606,7 @@
   "expected": "The phone is signed out, the old password is refused, the temporary one works and must be changed.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 127
+  "ms": 76
  },
  {
   "id": "ADM-14",
@@ -621,7 +621,7 @@
   "expected": "Refused; only the Shops page opens.",
   "status": "Pass",
   "actual": "All six kinds of page refused.",
-  "ms": 8
+  "ms": 6
  },
  {
   "id": "ADM-15",
@@ -636,7 +636,7 @@
   "expected": "Only \"has a token\" is known, never the token.",
   "status": "Pass",
   "actual": "Not in any answer; stored encrypted.",
-  "ms": 26
+  "ms": 18
  },
  {
   "id": "ADM-16",
@@ -653,7 +653,7 @@
   "expected": "First bill ₹1,000 with no GST. Second: CGST 90 + SGST 90, total ₹1,180.",
   "status": "Pass",
   "actual": "First: taxable 1000.00, CGST 0.00, SGST 0.00, IGST 0.00, round off 0.00, total 1000.00. Second: taxable 1000.00, CGST 90.00, SGST 90.00, IGST 0.00, round off 0.00, total 1180.00.",
-  "ms": 158
+  "ms": 110
  },
  {
   "id": "ADM-17",
@@ -669,7 +669,7 @@
   "expected": "No GST on the bill (₹1,000).",
   "status": "Pass",
   "actual": "taxable 1000.00, CGST 0.00, SGST 0.00, IGST 0.00, round off 0.00, total 1000.00. GST bill refused: \"Add the shop's GSTIN (ask the administrator) before making GST bills.\"",
-  "ms": 153
+  "ms": 104
  },
  {
   "id": "ADM-18",
@@ -684,7 +684,7 @@
   "expected": "First two saved as typed, the third refused.",
   "status": "Pass",
   "actual": "Saved: शर्मा ट्रेडर्स, R & D's Store. Refused: \"The name has characters that are not allowed.\"",
-  "ms": 53
+  "ms": 82
  },
  {
   "id": "ADM-19",
@@ -699,7 +699,7 @@
   "expected": "First saved whole, second refused.",
   "status": "Pass",
   "actual": "80 saved. 81: \"Keep the name to 80 letters or fewer.\"",
-  "ms": 33
+  "ms": 18
  },
  {
   "id": "ADM-20",
@@ -730,7 +730,7 @@
   "expected": "All of it works, and the bill shows the staff member's name.",
   "status": "Pass",
   "actual": "Bill NG/26-27/0001 by ravi name.",
-  "ms": 164
+  "ms": 122
  },
  {
   "id": "ROLE-02",
@@ -745,7 +745,7 @@
   "expected": "Every one is refused.",
   "status": "Pass",
   "actual": "All 12 refused.",
-  "ms": 28
+  "ms": 17
  },
  {
   "id": "ROLE-03",
@@ -762,7 +762,7 @@
   "expected": "Refused first, then cancelled.",
   "status": "Pass",
   "actual": "First \"Only the shop owner can cancel bills.\", then cancelled.",
-  "ms": 24
+  "ms": 16
  },
  {
   "id": "ROLE-04",
@@ -778,7 +778,7 @@
   "expected": "No cost first, then \"cost ₹9,000.00\". The owner always sees it.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 26
+  "ms": 14
  },
  {
   "id": "ROLE-05",
@@ -793,7 +793,7 @@
   "expected": "Every one asks to sign in.",
   "status": "Pass",
   "actual": "All 16 refused.",
-  "ms": 14
+  "ms": 20
  },
  {
   "id": "ROLE-06",
@@ -809,7 +809,7 @@
   "expected": "All \"does not exist\"; the serial is not found.",
   "status": "Pass",
   "actual": "All five addresses \"does not exist\"; serial not found.",
-  "ms": 211
+  "ms": 215
  },
  {
   "id": "ROLE-07",
@@ -826,7 +826,7 @@
   "expected": "All empty in the second shop.",
   "status": "Pass",
   "actual": "All empty; the file has only its headings.",
-  "ms": 19
+  "ms": 7
  },
  {
   "id": "ROLE-08",
@@ -842,7 +842,7 @@
   "expected": "All refused; the first shop's stock and bill stay as they were.",
   "status": "Pass",
   "actual": "All seven refused (400, 400, 404, 404, 400, 400, 404); first shop unchanged.",
-  "ms": 18
+  "ms": 15
  },
  {
   "id": "ROLE-09",
@@ -857,7 +857,7 @@
   "expected": "\"That person is not in your shop.\" each time.",
   "status": "Pass",
   "actual": "\"That person is not in your shop.\" three times.",
-  "ms": 6
+  "ms": 4
  },
  {
   "id": "ROLE-10",
@@ -872,7 +872,7 @@
   "expected": "The customer lands in the sender's own shop.",
   "status": "Pass",
   "actual": "Saved only in the sender's own shop.",
-  "ms": 6
+  "ms": 5
  },
  {
   "id": "ROLE-11",
@@ -889,7 +889,7 @@
   "expected": "The device is signed out at once; later sign-in works with the same password.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 46
+  "ms": 28
  },
  {
   "id": "ROLE-12",
@@ -904,7 +904,7 @@
   "expected": "Both refused, so a shop is never left without its owner.",
   "status": "Pass",
   "actual": "\"You cannot switch off or demote your own account.\"",
-  "ms": 5
+  "ms": 3
  },
  {
   "id": "ROLE-13",
@@ -920,7 +920,7 @@
   "expected": "Settings, Products and GST files open.",
   "status": "Pass",
   "actual": "All opened.",
-  "ms": 37
+  "ms": 23
  },
  {
   "id": "ROLE-14",
@@ -935,7 +935,7 @@
   "expected": "The person is only staff.",
   "status": "Pass",
   "actual": "Saved as staff.",
-  "ms": 10
+  "ms": 6
  },
  {
   "id": "ROLE-15",
@@ -950,7 +950,7 @@
   "expected": "Each refused at the Username box.",
   "status": "Pass",
   "actual": "\"That username is taken.\", \"Use 3 to 40 characters.\", \"Use letters, digits, dots, dashes or underscores, starting with a letter or digit.\", \"Use letters, digits, dots, dashes or underscores, starting with a letter or digit.\"",
-  "ms": 5
+  "ms": 4
  },
  {
   "id": "ROLE-16",
@@ -966,7 +966,7 @@
   "expected": "Both signed out; the same password signs in again.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 53
+  "ms": 32
  },
  {
   "id": "PROD-01",
@@ -982,7 +982,7 @@
   "expected": "The product is listed at ₹1,250.50, 12%, with both designs and 0 stock.",
   "status": "Pass",
   "actual": "₹1,250.50, 12%, Red and Steel, 0 in stock.",
-  "ms": 105
+  "ms": 64
  },
  {
   "id": "PROD-02",
@@ -997,7 +997,7 @@
   "expected": "All eight saved with their rate.",
   "status": "Pass",
   "actual": "All eight saved.",
-  "ms": 27
+  "ms": 23
  },
  {
   "id": "PROD-03",
@@ -1012,7 +1012,7 @@
   "expected": "\"Pick a GST rate.\"",
   "status": "Pass",
   "actual": "\"Pick a GST rate.\"",
-  "ms": 2
+  "ms": 1
  },
  {
   "id": "PROD-04",
@@ -1029,7 +1029,7 @@
   "where": "src/services/catalogService.js, cleanProduct: one message for empty and too long",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 6
+  "ms": 5
  },
  {
   "id": "PROD-05",
@@ -1044,7 +1044,7 @@
   "expected": "\"A product with this name already exists.\"",
   "status": "Pass",
   "actual": "\"A product with this name already exists.\"",
-  "ms": 5
+  "ms": 4
  },
  {
   "id": "PROD-06",
@@ -1060,7 +1060,7 @@
   "where": "src/services/catalogService.js, create: a taken SKU is reported on the name box",
   "status": "Pass",
   "actual": "\"A product with this SKU already exists.\"",
-  "ms": 5
+  "ms": 4
  },
  {
   "id": "PROD-07",
@@ -1077,7 +1077,7 @@
   "where": "src/services/catalogService.js, update: the database's refusal of a taken SKU is not caught",
   "status": "Pass",
   "actual": "\"A product with this SKU already exists. | A product with this SKU already exists.\"",
-  "ms": 10
+  "ms": 7
  },
  {
   "id": "PROD-08",
@@ -1092,7 +1092,7 @@
   "expected": "First four saved, last three refused with the reason.",
   "status": "Pass",
   "actual": "An HSN code has 4, 6 or 8 digits; this has 3. Example: 8437. / An HSN code has 4, 6 or 8 digits; this has 5. Example: 8437. / An HSN code has digits only, like 8437.",
-  "ms": 17
+  "ms": 13
  },
  {
   "id": "PROD-09",
@@ -1107,7 +1107,7 @@
   "expected": "Saved as 1250.00, 1250.50, 1250.50, 99.00 and 99999999.99.",
   "status": "Pass",
   "actual": "1250 → 1250.00, 1250.5 → 1250.50, 1,250.50 → 1250.50, ₹ 99 → 99.00, 99999999.99 → 99999999.99",
-  "ms": 16
+  "ms": 32
  },
  {
   "id": "PROD-10",
@@ -1122,7 +1122,7 @@
   "expected": "All refused: \"Enter a price like 1250 or 1250.50.\"",
   "status": "Pass",
   "actual": "All six refused.",
-  "ms": 10
+  "ms": 6
  },
  {
   "id": "PROD-11",
@@ -1139,7 +1139,7 @@
   "expected": "Blue and Red only; 100 saved; 101 and the long one refused.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 17
+  "ms": 12
  },
  {
   "id": "PROD-12",
@@ -1156,7 +1156,7 @@
   "where": "src/repositories/catalog.js, updateProduct: designs are compared with capitals; adding a product ignores them",
   "status": "Pass",
   "actual": "One design.",
-  "ms": 11
+  "ms": 5
  },
  {
   "id": "PROD-13",
@@ -1172,7 +1172,7 @@
   "expected": "Old bill at 100.00, new one at 150.00.",
   "status": "Pass",
   "actual": "Old 100.00, new 150.00.",
-  "ms": 25
+  "ms": 23
  },
  {
   "id": "PROD-14",
@@ -1188,7 +1188,7 @@
   "expected": "The old bill shows the old name.",
   "status": "Pass",
   "actual": "Old bill still says Old Name.",
-  "ms": 18
+  "ms": 12
  },
  {
   "id": "PROD-15",
@@ -1205,7 +1205,7 @@
   "expected": "Not offered and refused while inactive; back with 5 afterwards.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 24
+  "ms": 16
  },
  {
   "id": "PROD-16",
@@ -1221,7 +1221,7 @@
   "expected": "Red refused with the reason; Green switched off.",
   "status": "Pass",
   "actual": "Red: \"\"Red\" still has stock. Sell or correct it to zero before switching it off.\"",
-  "ms": 13
+  "ms": 9
  },
  {
   "id": "PROD-17",
@@ -1236,7 +1236,7 @@
   "expected": "Refused for the first with how to fix it; saved for the second.",
   "status": "Pass",
   "actual": "\"This product has stock, so this can't change now. Sell it, or take it off with Stock > Correct stock, until it shows 0; then change this.\"",
-  "ms": 18
+  "ms": 13
  },
  {
   "id": "PROD-18",
@@ -1252,7 +1252,7 @@
   "expected": "Second save refused; the newest price is shown; the first change is kept.",
   "status": "Pass",
   "actual": "\"Someone else changed this product a moment ago. The newest values are shown; check them and save again.\"",
-  "ms": 11
+  "ms": 8
  },
  {
   "id": "PROD-19",
@@ -1268,7 +1268,7 @@
   "expected": "Both refused, and the message names the switch.",
   "status": "Pass",
   "actual": "\"Product changes are switched off. Turn on \"Product listing\" in Settings first.\"",
-  "ms": 13
+  "ms": 8
  },
  {
   "id": "PROD-20",
@@ -1283,7 +1283,7 @@
   "expected": "Saved and shown exactly so.",
   "status": "Pass",
   "actual": "आटा चक्की (बड़ी)",
-  "ms": 8
+  "ms": 3
  },
  {
   "id": "PROD-21",
@@ -1298,7 +1298,7 @@
   "expected": "2.5 saved; \"few\" refused.",
   "status": "Pass",
   "actual": "\"Enter a number, or leave it empty.\"",
-  "ms": 5
+  "ms": 3
  },
  {
   "id": "PROD-22",
@@ -1330,7 +1330,7 @@
   "expected": "12 in stock; history shows +12, Maker Ltd, M-7, cost ₹450.00 and stock after 12.",
   "status": "Pass",
   "actual": "12 in stock; +12, Maker Ltd, M-7, cost 450.00.",
-  "ms": 104
+  "ms": 84
  },
  {
   "id": "STK-02",
@@ -1346,7 +1346,7 @@
   "expected": "Each design has its own number; product two shows 5 in all.",
   "status": "Pass",
   "actual": "Blue 3, Red 2, total 5; the other product 5.",
-  "ms": 17
+  "ms": 14
  },
  {
   "id": "STK-03",
@@ -1361,7 +1361,7 @@
   "expected": "2.625 in stock.",
   "status": "Pass",
   "actual": "2.625",
-  "ms": 14
+  "ms": 9
  },
  {
   "id": "STK-04",
@@ -1376,7 +1376,7 @@
   "expected": "All refused, stock stays 0.",
   "status": "Pass",
   "actual": "All six refused; 100,000 in one go is the most and is accepted.",
-  "ms": 18
+  "ms": 13
  },
  {
   "id": "STK-05",
@@ -1392,7 +1392,7 @@
   "expected": "3 in stock, each piece listed.",
   "status": "Pass",
   "actual": "SN1, SN2, SN3; 3 in stock.",
-  "ms": 13
+  "ms": 7
  },
  {
   "id": "STK-06",
@@ -1407,7 +1407,7 @@
   "expected": "\"Serial SN1 is entered twice.\" and nothing is saved.",
   "status": "Pass",
   "actual": "\"Serial SN1 is entered twice.\"",
-  "ms": 9
+  "ms": 6
  },
  {
   "id": "STK-07",
@@ -1422,7 +1422,7 @@
   "expected": "Both refused, naming the serial.",
   "status": "Pass",
   "actual": "\"These serial numbers are already in stock or sold: SN1.\"",
-  "ms": 35
+  "ms": 18
  },
  {
   "id": "STK-08",
@@ -1453,7 +1453,7 @@
   "expected": "Both saved.",
   "status": "Pass",
   "actual": "Both saved.",
-  "ms": 21
+  "ms": 12
  },
  {
   "id": "STK-10",
@@ -1470,7 +1470,7 @@
   "where": "src/services/catalogService.js, addStock: the message only says to enter each serial number",
   "status": "Pass",
   "actual": "\"Line 1: at most 500 serial numbers in one line. Split the delivery into more lines.\"",
-  "ms": 38
+  "ms": 19
  },
  {
   "id": "STK-11",
@@ -1486,7 +1486,7 @@
   "expected": "Refused naming line 2; the first product's stock stays 0.",
   "status": "Pass",
   "actual": "\"Line 2: enter a quantity above zero.\"; nothing saved.",
-  "ms": 15
+  "ms": 10
  },
  {
   "id": "STK-12",
@@ -1501,7 +1501,7 @@
   "expected": "First two saved, last three refused with the reason.",
   "status": "Pass",
   "actual": "The supplier's bill date is after today (25/12/2026). Pick today or an earlier day. / The supplier's bill date is not a real date. Pick it from the calendar. / The supplier's bill date is too far back. Check the year.",
-  "ms": 17
+  "ms": 12
  },
  {
   "id": "STK-13",
@@ -1519,7 +1519,7 @@
   "where": "src/services/catalogService.js, addStock and client/src/pages/Stock.jsx: no key to recognise a repeated save, as New bill has (clientKey)",
   "status": "Pass",
   "actual": "10 in stock.",
-  "ms": 12
+  "ms": 8
  },
  {
   "id": "STK-14",
@@ -1535,7 +1535,7 @@
   "expected": "8, then 11; history shows both with name and reason.",
   "status": "Pass",
   "actual": "8, then 11; both in history.",
-  "ms": 22
+  "ms": 31
  },
  {
   "id": "STK-15",
@@ -1550,7 +1550,7 @@
   "expected": "\"That would take … below zero.\" and 2 stay.",
   "status": "Pass",
   "actual": "\"That would take S15 below zero.\"",
-  "ms": 15
+  "ms": 9
  },
  {
   "id": "STK-16",
@@ -1565,7 +1565,7 @@
   "expected": "All refused.",
   "status": "Pass",
   "actual": "\"Write the reason for this change.\"; numbers refused too.",
-  "ms": 24
+  "ms": 11
  },
  {
   "id": "STK-17",
@@ -1581,7 +1581,7 @@
   "expected": "8, then 5.",
   "status": "Pass",
   "actual": "8, then 5.",
-  "ms": 20
+  "ms": 19
  },
  {
   "id": "STK-18",
@@ -1597,7 +1597,7 @@
   "expected": "1 in stock; only SN2 can be picked, and SN1 can't be sold.",
   "status": "Pass",
   "actual": "SN2 left; SN1 refused.",
-  "ms": 23
+  "ms": 19
  },
  {
   "id": "STK-19",
@@ -1614,7 +1614,7 @@
   "where": "src/repositories/catalog.js, serialsTaken counts removed pieces as taken; no way to bring one back",
   "status": "Pass",
   "actual": "In stock again.",
-  "ms": 21
+  "ms": 13
  },
  {
   "id": "STK-20",
@@ -1630,7 +1630,7 @@
   "expected": "All 60 can be reached, 50 at a time.",
   "status": "Pass",
   "actual": "The server gives 50 and then the other 10. Whether the screen has a button for it is case UI-HIST-01.",
-  "ms": 229
+  "ms": 169
  },
  {
   "id": "STK-21",
@@ -1646,7 +1646,7 @@
   "expected": "First refused, second saved.",
   "status": "Pass",
   "actual": "\"Line 1: enter the cost like 1250.50.\"",
-  "ms": 10
+  "ms": 7
  },
  {
   "id": "STK-22",
@@ -1661,7 +1661,7 @@
   "expected": "First saved, second refused.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 33
+  "ms": 13
  },
  {
   "id": "STK-23",
@@ -1677,7 +1677,7 @@
   "expected": "20 − 6 + 6 − 4 + 1 − 2 = 15, and the stock shows 15.",
   "status": "Pass",
   "actual": "+20, −6, +6, −4, +1, −2 = 15; stock 15.",
-  "ms": 31
+  "ms": 27
  },
  {
   "id": "CUST-01",
@@ -1693,7 +1693,7 @@
   "expected": "Listed under With GSTIN, state Maharashtra.",
   "status": "Pass",
   "actual": "Maharashtra (27), with GSTIN.",
-  "ms": 111
+  "ms": 63
  },
  {
   "id": "CUST-02",
@@ -1709,7 +1709,7 @@
   "expected": "Listed under Without GSTIN only.",
   "status": "Pass",
   "actual": "In the list without GSTIN only.",
-  "ms": 6
+  "ms": 4
  },
  {
   "id": "CUST-03",
@@ -1724,7 +1724,7 @@
   "expected": "Each refused with its own reason.",
   "status": "Pass",
   "actual": "Enter the GSTIN, like 23ABCDE1234F1Z8. / A GSTIN has 15 characters; this has 14. Example: 23ABCDE1234F1Z8. / The last character should be N for this GSTIN, not 1. Check the other characters against the GST certificate: one of them may be mistyped. / It starts with 99, which is not a state code. The first two digits are the state, like 23 for Madhya Pradesh.",
-  "ms": 5
+  "ms": 4
  },
  {
   "id": "CUST-04",
@@ -1739,7 +1739,7 @@
   "expected": "Saved in capitals without spaces.",
   "status": "Pass",
   "actual": "Saved clean.",
-  "ms": 3
+  "ms": 2
  },
  {
   "id": "CUST-05",
@@ -1754,7 +1754,7 @@
   "expected": "\"A customer with this GSTIN is already in the book.\"",
   "status": "Pass",
   "actual": "\"A customer with this GSTIN is already in the book.\"",
-  "ms": 5
+  "ms": 4
  },
  {
   "id": "CUST-06",
@@ -1769,7 +1769,7 @@
   "expected": "First four saved, last three refused with the reason.",
   "status": "Pass",
   "actual": "An Indian phone number has 10 digits (a landline counts its STD code); this has 5. Mobile like 98765 43210, landline like 0751 2345678. / Only Indian numbers are taken. Start with +91, or leave the country code out. / Use digits only (spaces and dashes are fine), like 98765 43210.",
-  "ms": 15
+  "ms": 29
  },
  {
   "id": "CUST-07",
@@ -1784,7 +1784,7 @@
   "expected": "First two saved, last three refused.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 10
+  "ms": 7
  },
  {
   "id": "CUST-08",
@@ -1800,7 +1800,7 @@
   "expected": "Old bill keeps the old name; the new one has the new name.",
   "status": "Pass",
   "actual": "Old bill: Before Name. New bill: After Name.",
-  "ms": 31
+  "ms": 18
  },
  {
   "id": "CUST-09",
@@ -1816,7 +1816,7 @@
   "expected": "Second save refused, newest details shown.",
   "status": "Pass",
   "actual": "\"Someone else changed this customer a moment ago. The newest details are shown; check them and save again.\"",
-  "ms": 8
+  "ms": 9
  },
  {
   "id": "CUST-10",
@@ -1831,7 +1831,7 @@
   "expected": "Found both times.",
   "status": "Pass",
   "actual": "Found both times.",
-  "ms": 6
+  "ms": 5
  },
  {
   "id": "CUST-11",
@@ -1847,7 +1847,7 @@
   "where": "src/repositories/customers.js, list: only the start of the whole name is matched",
   "status": "Pass",
   "actual": "Found.",
-  "ms": 4
+  "ms": 3
  },
  {
   "id": "CUST-12",
@@ -1863,7 +1863,7 @@
   "where": "src/repositories/customers.js, list: the comment says \"a GSTIN or phone exactly\", but phone is not searched",
   "status": "Pass",
   "actual": "Found.",
-  "ms": 4
+  "ms": 3
  },
  {
   "id": "CUST-13",
@@ -1878,7 +1878,7 @@
   "expected": "Nothing found; no error.",
   "status": "Pass",
   "actual": "Nothing found, list intact.",
-  "ms": 10
+  "ms": 7
  },
  {
   "id": "CUST-14",
@@ -1894,7 +1894,7 @@
   "where": "src/repositories/customers.js, list: pages continue after the last NAME, so others with the same name are skipped",
   "status": "Pass",
   "actual": "All 70 reached.",
-  "ms": 181
+  "ms": 157
  },
  {
   "id": "CUST-15",
@@ -1926,7 +1926,7 @@
   "expected": "By hand: 2 × 1,000 = 2,000.00; CGST 9% = 180.00; SGST 9% = 180.00; total 2,360.00. Number starts GST/.",
   "status": "Pass",
   "actual": "GST/26-27/0001: taxable 2000.00, CGST 180.00, SGST 180.00, IGST 0.00, round off 0.00, total 2360.00",
-  "ms": 126
+  "ms": 71
  },
  {
   "id": "BILL-02",
@@ -1941,7 +1941,7 @@
   "expected": "By hand: 2,000.00 + IGST 18% 360.00 = 2,360.00; no CGST or SGST.",
   "status": "Pass",
   "actual": "taxable 2000.00, CGST 0.00, SGST 0.00, IGST 360.00, round off 0.00, total 2360.00",
-  "ms": 18
+  "ms": 11
  },
  {
   "id": "BILL-03",
@@ -1957,7 +1957,7 @@
   "expected": "1,000.00 + 90.00 + 90.00 = 1,180.00; number starts NG/; it is a tax invoice.",
   "status": "Pass",
   "actual": "NG/26-27/0001: taxable 1000.00, CGST 90.00, SGST 90.00, IGST 0.00, round off 0.00, total 1180.00",
-  "ms": 14
+  "ms": 10
  },
  {
   "id": "BILL-04",
@@ -1972,7 +1972,7 @@
   "expected": "CGST = SGST, on 1,000: 0% 0; 0.25% 1.25; 3% 15; 5% 25; 12% 60; 18% 90; 28% 140; 40% 200. Totals to the rupee: 1000, 1003 (from 1002.50), 1030, 1050, 1120, 1180, 1280, 1400.",
   "status": "Pass",
   "actual": "0%: 0.00 + 0.00 → 1000.00; 0.25%: 1.25 + 1.25 → 1003.00; 3%: 15.00 + 15.00 → 1030.00; 5%: 25.00 + 25.00 → 1050.00; 12%: 60.00 + 60.00 → 1120.00; 18%: 90.00 + 90.00 → 1180.00; 28%: 140.00 + 140.00 → 1280.00; 40%: 200.00 + 200.00 → 1400.00",
-  "ms": 105
+  "ms": 173
  },
  {
   "id": "BILL-05",
@@ -1987,7 +1987,7 @@
   "expected": "CGST 25 + 90 = 115.00, SGST 115.00, taxable 2,000.00, total 2,230.00.",
   "status": "Pass",
   "actual": "taxable 2000.00, CGST 115.00, SGST 115.00, IGST 0.00, round off 0.00, total 2230.00",
-  "ms": 20
+  "ms": 14
  },
  {
   "id": "BILL-06",
@@ -2002,7 +2002,7 @@
   "expected": "By hand: 10,338.98 + 930.51 + 930.51 = 12,200.00. 99.99 + 2.50 + 2.50 = 104.99, round off +0.01, 105.00. 100.20, round off −0.20, 100.00.",
   "status": "Pass",
   "actual": "taxable 10338.98, CGST 930.51, SGST 930.51, IGST 0.00, round off 0.00, total 12200.00. taxable 99.99, CGST 2.50, SGST 2.50, IGST 0.00, round off 0.01, total 105.00. taxable 100.20, CGST 0.00, SGST 0.00, IGST 0.00, round off -0.20, total 100.00",
-  "ms": 47
+  "ms": 30
  },
  {
   "id": "BILL-07",
@@ -2018,7 +2018,7 @@
   "expected": "100.00 + 9.00 + 9.00 = 118.00. Second: 1,000.00 + IGST 50.00 = 1,050.00.",
   "status": "Pass",
   "actual": "taxable 100.00, CGST 9.00, SGST 9.00, IGST 0.00, round off 0.00, total 118.00; taxable 1000.00, CGST 0.00, SGST 0.00, IGST 50.00, round off 0.00, total 1050.00",
-  "ms": 22
+  "ms": 19
  },
  {
   "id": "BILL-08",
@@ -2033,7 +2033,7 @@
   "expected": "Totals ₹100 and ₹300, the difference shown as round off (at most 2 paise).",
   "status": "Pass",
   "actual": "taxable 84.75, CGST 7.63, SGST 7.63, IGST 0.00, round off -0.01, total 100.00; taxable 254.24, CGST 22.88, SGST 22.88, IGST 0.00, round off 0.00, total 300.00",
-  "ms": 15
+  "ms": 10
  },
  {
   "id": "BILL-09",
@@ -2048,7 +2048,7 @@
   "expected": "900.00 + 81.00 + 81.00 = 1,062.00.",
   "status": "Pass",
   "actual": "taxable 900.00, CGST 81.00, SGST 81.00, IGST 0.00, round off 0.00, total 1062.00",
-  "ms": 12
+  "ms": 9
  },
  {
   "id": "BILL-10",
@@ -2065,7 +2065,7 @@
   "where": "src/services/invoiceService.js, create: Math.round(d * 100) !== d * 100 fails for 1.1 because the computer makes it 110.00000000000001",
   "status": "Pass",
   "actual": "All saved.",
-  "ms": 25
+  "ms": 17
  },
  {
   "id": "BILL-11",
@@ -2080,7 +2080,7 @@
   "expected": "All refused, naming the line; nothing saved.",
   "status": "Pass",
   "actual": "\"Line 1: a discount is a percent from 0 to 100, with at most 2 decimals, like 2.5.\"",
-  "ms": 15
+  "ms": 11
  },
  {
   "id": "BILL-12",
@@ -2095,7 +2095,7 @@
   "expected": "Total 0.00, no GST, and the piece leaves stock.",
   "status": "Pass",
   "actual": "taxable 0.00, CGST 0.00, SGST 0.00, IGST 0.00, round off 0.00, total 0.00; stock 99.",
-  "ms": 18
+  "ms": 9
  },
  {
   "id": "BILL-13",
@@ -2110,7 +2110,7 @@
   "expected": "Refused with \"Discounts are switched off for this shop.\"",
   "status": "Pass",
   "actual": "\"Discounts are switched off for this shop.\"",
-  "ms": 15
+  "ms": 13
  },
  {
   "id": "BILL-14",
@@ -2125,7 +2125,7 @@
   "expected": "2.5 × 40 = 100.00 + 2.50 + 2.50 = 105.00; stock 97.5.",
   "status": "Pass",
   "actual": "taxable 100.00, CGST 2.50, SGST 2.50, IGST 0.00, round off 0.00, total 105.00; stock 97.5.",
-  "ms": 17
+  "ms": 10
  },
  {
   "id": "BILL-15",
@@ -2140,7 +2140,7 @@
   "expected": "All refused: \"enter a quantity above zero\".",
   "status": "Pass",
   "actual": "\"Line 1: enter a quantity above zero.\"",
-  "ms": 21
+  "ms": 12
  },
  {
   "id": "BILL-16",
@@ -2156,7 +2156,7 @@
   "expected": "80.00 and 0.00 used; the bad ones refused; the product's own price stays 100.",
   "status": "Pass",
   "actual": "80.00 and 0.00 used. Bad ones: \"Line 1: enter the rate like 1250 or 1250.50.\"",
-  "ms": 25
+  "ms": 33
  },
  {
   "id": "BILL-17",
@@ -2171,7 +2171,7 @@
   "expected": "1,23,45,678.90 + CGST 11,11,111.10 + SGST 11,11,111.10 = 1,45,67,901.10, total 1,45,67,901.00.",
   "status": "Pass",
   "actual": "taxable 12345678.90, CGST 1111111.10, SGST 1111111.10, IGST 0.00, round off -0.10, total 14567901.00",
-  "ms": 12
+  "ms": 9
  },
  {
   "id": "BILL-18",
@@ -2186,7 +2186,7 @@
   "expected": "By exact arithmetic: 99,999 × 9,99,99,999.99 = 99,99,89,99,99,000.01 rupees; either saved exactly or refused in plain words.",
   "status": "Pass",
   "actual": "Saved exactly: taxable 9999899999000.01, CGST 0.00, SGST 0.00, IGST 0.00, round off -0.01, total 9999899999000.00",
-  "ms": 19
+  "ms": 13
  },
  {
   "id": "SAVE-01",
@@ -2202,7 +2202,7 @@
   "expected": "Asked to pick or add the customer.",
   "status": "Pass",
   "actual": "\"A bill to a customer with a GSTIN needs that customer picked or added.\"",
-  "ms": 10
+  "ms": 7
  },
  {
   "id": "SAVE-02",
@@ -2217,7 +2217,7 @@
   "expected": "Refused.",
   "status": "Pass",
   "actual": "\"Pick a customer from this book.\"",
-  "ms": 17
+  "ms": 10
  },
  {
   "id": "SAVE-03",
@@ -2233,7 +2233,7 @@
   "expected": "IGST 180.00 instead of CGST and SGST.",
   "status": "Pass",
   "actual": "taxable 1000.00, CGST 0.00, SGST 0.00, IGST 180.00, round off 0.00, total 1180.00",
-  "ms": 30
+  "ms": 11
  },
  {
   "id": "SAVE-04",
@@ -2248,7 +2248,7 @@
   "expected": "GST/26-27/0001, NG/26-27/0001, GST/26-27/0002, NG/26-27/0002, NG/26-27/0003.",
   "status": "Pass",
   "actual": "GST/26-27/0001, NG/26-27/0001, GST/26-27/0002, NG/26-27/0002, NG/26-27/0003",
-  "ms": 128
+  "ms": 104
  },
  {
   "id": "SAVE-05",
@@ -2264,7 +2264,7 @@
   "expected": "First refused; second is 0002 and stock is 0.",
   "status": "Pass",
   "actual": "Refused: \"Not enough stock: Atta Chakki Classic 200 has only 1 left. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.\" Next: NG/26-27/0002, stock 0.",
-  "ms": 123
+  "ms": 82
  },
  {
   "id": "SAVE-06",
@@ -2280,7 +2280,7 @@
   "expected": "NG/26-27/0002 dated 31 March; NG/27-28/0001 dated 1 April.",
   "status": "Pass",
   "actual": "NG/26-27/0002 on 2027-03-31; NG/27-28/0001 on 2027-04-01.",
-  "ms": 129
+  "ms": 80
  },
  {
   "id": "SAVE-07",
@@ -2295,7 +2295,7 @@
   "expected": "Dated 26 December.",
   "status": "Pass",
   "actual": "2026-12-26",
-  "ms": 120
+  "ms": 79
  },
  {
   "id": "SAVE-08",
@@ -2310,7 +2310,7 @@
   "expected": "NG/26-27/10000 (14 characters) or GST/26-27/10000 (15).",
   "status": "Pass",
   "actual": "NG/26-27/10000",
-  "ms": 139
+  "ms": 84
  },
  {
   "id": "SAVE-09",
@@ -2326,7 +2326,7 @@
   "expected": "One bill, one number, stock down once.",
   "status": "Pass",
   "actual": "Both answers are NG/26-27/0029; stock 97.",
-  "ms": 19
+  "ms": 11
  },
  {
   "id": "SAVE-10",
@@ -2341,7 +2341,7 @@
   "expected": "One bill is saved, the other is told there is not enough stock; stock is 0, never below.",
   "status": "Pass",
   "actual": "One saved; the other: \"Not enough stock: B34 has only 0 left. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.\"",
-  "ms": 19
+  "ms": 17
  },
  {
   "id": "SAVE-11",
@@ -2356,7 +2356,7 @@
   "expected": "Numbers 0001 to 0030, stock 40.",
   "status": "Pass",
   "actual": "0001 to 0030, stock 40.",
-  "ms": 260
+  "ms": 261
  },
  {
   "id": "SAVE-12",
@@ -2372,7 +2372,7 @@
   "expected": "Refused, saying only 5 are left; stock stays 5.",
   "status": "Pass",
   "actual": "\"Not enough stock: B35 has only 5 left. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.\" With 3 and 2 it saves.",
-  "ms": 19
+  "ms": 30
  },
  {
   "id": "SAVE-13",
@@ -2388,7 +2388,7 @@
   "expected": "First saves, stock −2; second refused.",
   "status": "Pass",
   "actual": "Stock −2, then refused.",
-  "ms": 20
+  "ms": 15
  },
  {
   "id": "SAVE-14",
@@ -2404,7 +2404,7 @@
   "expected": "Saved, stock 0; the next is refused.",
   "status": "Pass",
   "actual": "Stock 0, next refused.",
-  "ms": 16
+  "ms": 11
  },
  {
   "id": "SAVE-15",
@@ -2419,7 +2419,7 @@
   "expected": "All four refused, each saying why.",
   "status": "Pass",
   "actual": "\"Line 1: pick the serial number of each B38 sold.\" / \"Line 1: serial SN-B38-0-0 of B38 was sold or removed a moment ago, so it is taken off this bill. Pick another piece, or remove the line, and save again.\" / \"Line 1: a picked piece is not this product and design.\" / \"Serial SN-B38-0-1 of B38 is ticked on one line twice. One piece can be sold only once: untick it on one line and save again.\"",
-  "ms": 21
+  "ms": 20
  },
  {
   "id": "SAVE-16",
@@ -2434,7 +2434,7 @@
   "expected": "Quantity 2, both serials on the line, both gone from New bill.",
   "status": "Pass",
   "actual": "SN-B39-0-0 and SN-B39-0-1 on the bill; 1 left.",
-  "ms": 16
+  "ms": 17
  },
  {
   "id": "SAVE-17",
@@ -2449,7 +2449,7 @@
   "expected": "Saved; refused; refused.",
   "status": "Pass",
   "actual": "\"A bill can have at most 100 lines.\" / \"Add at least one product.\"",
-  "ms": 42
+  "ms": 20
  },
  {
   "id": "SAVE-18",
@@ -2465,7 +2465,7 @@
   "expected": "1,000.00 with no GST, kind \"bill of supply\"; the GST bill is refused.",
   "status": "Pass",
   "actual": "taxable 1000.00, CGST 0.00, SGST 0.00, IGST 0.00, round off 0.00, total 1000.00. GST bill: \"Add the shop's GSTIN (ask the administrator) before making GST bills.\"",
-  "ms": 127
+  "ms": 70
  },
  {
   "id": "SAVE-19",
@@ -2480,7 +2480,7 @@
   "expected": "1,000.00 without GST; 1,180.00 with GST.",
   "status": "Pass",
   "actual": "1,000.00 and 1,180.00.",
-  "ms": 127
+  "ms": 78
  },
  {
   "id": "SAVE-20",
@@ -2495,7 +2495,7 @@
   "expected": "Refused, naming the switch's purpose.",
   "status": "Pass",
   "actual": "\"Bills to customers without GSTIN are switched off for this shop. The owner can switch them on in Settings.\"",
-  "ms": 21
+  "ms": 15
  },
  {
   "id": "SAVE-21",
@@ -2510,7 +2510,7 @@
   "expected": "All on the saved bill.",
   "status": "Pass",
   "actual": "All four kept.",
-  "ms": 14
+  "ms": 9
  },
  {
   "id": "SAVE-22",
@@ -2526,7 +2526,7 @@
   "expected": "All refused with the reason.",
   "status": "Pass",
   "actual": "The buyer's order date is after today (25/12/2026). Pick today or an earlier day. / The buyer's order date is not a real date. Pick it from the calendar. / The delivery note date is after today (25/12/2026). Pick today or an earlier day.",
-  "ms": 12
+  "ms": 9
  },
  {
   "id": "SAVE-23",
@@ -2542,7 +2542,7 @@
   "where": "src/services/invoiceService.js, create: cleanText(...) ?? ''",
   "status": "Pass",
   "actual": "\"Keep the note on the bill to 300 letters or fewer. | Keep it to 300 letters or fewer.\"",
-  "ms": 9
+  "ms": 6
  },
  {
   "id": "SAVE-24",
@@ -2558,7 +2558,7 @@
   "expected": "Both names on the bills exactly; all bills still there.",
   "status": "Pass",
   "actual": "Both kept exactly.",
-  "ms": 18
+  "ms": 13
  },
  {
   "id": "SAVE-25",
@@ -2574,7 +2574,7 @@
   "where": "src/services/invoiceService.js, create: STATE_CODES[...] also answers for built-in words",
   "status": "Pass",
   "actual": "Not accepted.",
-  "ms": 11
+  "ms": 14
  },
  {
   "id": "SAVE-26",
@@ -2590,7 +2590,7 @@
   "expected": "Refused, naming the line; nothing saved.",
   "status": "Pass",
   "actual": "\"Line 1: pick a product.\"",
-  "ms": 13
+  "ms": 9
  },
  {
   "id": "SAVE-27",
@@ -2606,7 +2606,7 @@
   "expected": "IGST 180.00.",
   "status": "Pass",
   "actual": "taxable 1000.00, CGST 0.00, SGST 0.00, IGST 180.00, round off 0.00, total 1180.00",
-  "ms": 12
+  "ms": 8
  },
  {
   "id": "CAN-01",
@@ -2621,7 +2621,7 @@
   "expected": "Marked Cancelled with the reason, same number, stock 10; the next bill gets the next number.",
   "status": "Pass",
   "actual": "NG/26-27/0042 cancelled, stock back to 10; next is NG/26-27/0043.",
-  "ms": 23
+  "ms": 15
  },
  {
   "id": "CAN-02",
@@ -2636,7 +2636,7 @@
   "expected": "Asked for the reason; bill stays saved.",
   "status": "Pass",
   "actual": "\"Write why this bill is cancelled.\"",
-  "ms": 23
+  "ms": 15
  },
  {
   "id": "CAN-03",
@@ -2652,7 +2652,7 @@
   "expected": "One works, others are told; stock is 10, not 14.",
   "status": "Pass",
   "actual": "Stock 10; \"This bill is already cancelled.\"",
-  "ms": 20
+  "ms": 15
  },
  {
   "id": "CAN-04",
@@ -2668,7 +2668,7 @@
   "expected": "The same serial is offered and sells.",
   "status": "Pass",
   "actual": "SN-B52-0-0 sold again on NG/26-27/0047.",
-  "ms": 25
+  "ms": 39
  },
  {
   "id": "CAN-05",
@@ -2684,7 +2684,7 @@
   "expected": "Today shows ₹0 and 0 bills, not a minus.",
   "status": "Pass",
   "actual": "Today shows nothing.",
-  "ms": 134
+  "ms": 76
  },
  {
   "id": "CAN-06",
@@ -2700,7 +2700,7 @@
   "expected": "Cancelled; stock 10.",
   "status": "Pass",
   "actual": "Cancelled, stock 10.",
-  "ms": 24
+  "ms": 26
  },
  {
   "id": "CAN-07",
@@ -2716,7 +2716,7 @@
   "where": "src/services/invoiceService.js, cancel: one message for empty and too long; the pop-up has no limit",
   "status": "Pass",
   "actual": "\"Keep the reason to 200 letters or fewer. | Keep it to 200 letters or fewer.\"",
-  "ms": 18
+  "ms": 17
  },
  {
   "id": "LIST-01",
@@ -2731,7 +2731,7 @@
   "expected": "3 bills in each, newest on top; the cancelled one is marked.",
   "status": "Pass",
   "actual": "01/12 to 25/12; 0003 (cancelled), 0002, 0001 and 3 without GSTIN.",
-  "ms": 161
+  "ms": 164
  },
  {
   "id": "LIST-02",
@@ -2747,7 +2747,7 @@
   "expected": "The reason is given, no empty list; the file is refused too.",
   "status": "Pass",
   "actual": "\"The To date is before the From date. Pick 02/12/2026 or a later day.\"",
-  "ms": 98
+  "ms": 71
  },
  {
   "id": "LIST-03",
@@ -2763,7 +2763,7 @@
   "expected": "3 bills with GSTIN on that day; the impossible day is refused.",
   "status": "Pass",
   "actual": "3 bills; \"The From date is not a real date. Pick it from the calendar. | The From date is not a real date. Pick it from the calendar.\"",
-  "ms": 3
+  "ms": 2
  },
  {
   "id": "LIST-04",
@@ -2779,7 +2779,7 @@
   "expected": "1 bill; 2 bills; 1 bill.",
   "status": "Pass",
   "actual": "1, 2 and 1.",
-  "ms": 6
+  "ms": 5
  },
  {
   "id": "LIST-05",
@@ -2794,7 +2794,7 @@
   "expected": "120 different bills, in order.",
   "status": "Pass",
   "actual": "0120 down to 0001, none missing or repeated.",
-  "ms": 609
+  "ms": 492
  },
  {
   "id": "LIST-06",
@@ -2809,7 +2809,7 @@
   "expected": "12 bills.",
   "status": "Pass",
   "actual": "12 found.",
-  "ms": 6
+  "ms": 4
  },
  {
   "id": "CSV-01",
@@ -2840,7 +2840,7 @@
   "expected": "B2CL: the ₹1,18,000.00 bill. B2CS: Madhya Pradesh 3,000.00 and Rajasthan 1,000.00, both 18%.",
   "status": "Pass",
   "actual": "As worked out by hand.",
-  "ms": 4
+  "ms": 2
  },
  {
   "id": "CSV-03",
@@ -2856,7 +2856,7 @@
   "expected": "First in B2CS, second in B2CL.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 110
+  "ms": 78
  },
  {
   "id": "CSV-04",
@@ -2871,7 +2871,7 @@
   "expected": "B2B: 8437 quantity 3, taxable 3,000.00, IGST 180.00, CGST 180.00, SGST 180.00; 1514 quantity 1, taxable 100.00, 2.50 + 2.50. B2C: 8437 quantity 104, taxable 1,04,000.00, IGST 18,180.00, CGST 270.00, SGST 270.00.",
   "status": "Pass",
   "actual": "As worked out by hand.",
-  "ms": 4
+  "ms": 3
  },
  {
   "id": "CSV-05",
@@ -2888,7 +2888,7 @@
   "expected": "Taxable 1,07,100.00 and tax 19,265.00 both ways.",
   "status": "Pass",
   "actual": "Taxable 107100.00 and tax 19265.00 both ways.",
-  "ms": 13
+  "ms": 7
  },
  {
   "id": "CSV-06",
@@ -2903,7 +2903,7 @@
   "expected": "The name starts with an apostrophe, so Excel shows it as text.",
   "status": "Pass",
   "actual": "Shown as text.",
-  "ms": 18
+  "ms": 13
  },
  {
   "id": "CSV-07",
@@ -2918,7 +2918,7 @@
   "expected": "One line of headings in each, no error.",
   "status": "Pass",
   "actual": "Headings only in all five.",
-  "ms": 7
+  "ms": 6
  },
  {
   "id": "CSV-08",
@@ -2934,7 +2934,7 @@
   "where": "src/http/routes.js, /exports: the text is sent without a BOM",
   "status": "Fail",
   "actual": "First three bytes (without the mark Excel on Windows usually shows Hindi as strange signs; Excel itself was not run): got \"475354\", expected \"efbbbf\"",
-  "ms": 16
+  "ms": 12
  },
  {
   "id": "DASH-01",
@@ -2964,7 +2964,7 @@
   "expected": "1 bill, then none.",
   "status": "Pass",
   "actual": "1 bill on 25 December, none on 26 December.",
-  "ms": 109
+  "ms": 78
  },
  {
   "id": "DASH-03",
@@ -2979,7 +2979,7 @@
   "expected": "The products with 5 and 0 are listed; the one with 6 and the one with no level aren't.",
   "status": "Pass",
   "actual": "At five and Empty; none when the switch is off.",
-  "ms": 115
+  "ms": 100
  },
  {
   "id": "DASH-04",
@@ -2995,7 +2995,7 @@
   "where": "src/services/invoiceService.js, dashboard: lowStock(..., 8), and Dashboard.jsx shows the length of that list",
   "status": "Pass",
   "actual": "10; the list under it names the 8 lowest.",
-  "ms": 144
+  "ms": 103
  },
  {
   "id": "DASH-05",
@@ -3026,7 +3026,7 @@
   "expected": "The new bill has the new details, the old one doesn't.",
   "status": "Pass",
   "actual": "New bill: 12 New Street, SBIN0001234. Old bill: Main Road.",
-  "ms": 140
+  "ms": 104
  },
  {
   "id": "SET-02",
@@ -3041,7 +3041,7 @@
   "expected": "Each refused at its box.",
   "status": "Pass",
   "actual": "The 5th character of an IFSC is always 0 (zero), like SBIN0001234. / An IFSC has 11 characters; this has 10. Example: SBIN0001234. / An Indian phone number has 10 digits (a landline counts its STD code); this has 5. Mobile like 98765 43210, landline like 0751 2345678.",
-  "ms": 8
+  "ms": 6
  },
  {
   "id": "SET-03",
@@ -3057,7 +3057,7 @@
   "where": "src/services/shopService.js, cleanShopFields: email is only checked for length",
   "status": "Pass",
   "actual": "\"Please fix the highlighted fields. | Enter an email address like shop@example.com, or leave it empty.\"",
-  "ms": 2
+  "ms": 3
  },
  {
   "id": "SET-04",
@@ -3072,7 +3072,7 @@
   "expected": "They stay as the administrator set them.",
   "status": "Pass",
   "actual": "Unchanged.",
-  "ms": 5
+  "ms": 4
  },
  {
   "id": "SET-05",
@@ -3087,7 +3087,7 @@
   "expected": "Saved; refused with the limit.",
   "status": "Pass",
   "actual": "\"Keep this under 500 characters.\"",
-  "ms": 14
+  "ms": 11
  },
  {
   "id": "SET-06",
@@ -3117,7 +3117,7 @@
   "expected": "Each keeps its place.",
   "status": "Pass",
   "actual": "All seven.",
-  "ms": 39
+  "ms": 27
  },
  {
   "id": "SET-08",
@@ -3149,7 +3149,7 @@
   "expected": "All four with the right name, newest on top.",
   "status": "Pass",
   "actual": "All four listed with \"owner1 name\".",
-  "ms": 111
+  "ms": 110
  },
  {
   "id": "SEC-01",
@@ -3180,7 +3180,7 @@
   "where": "src/services/invoiceService.js, create: a line that is empty (null) is read before it is checked",
   "status": "Pass",
   "actual": "Answers 400, 413, 400, 400, 400, 400, 400, 400.",
-  "ms": 16
+  "ms": 11
  },
  {
   "id": "SEC-03",
@@ -3195,7 +3195,7 @@
   "expected": "Only plain messages.",
   "status": "Pass",
   "actual": "Plain messages only.",
-  "ms": 5
+  "ms": 3
  },
  {
   "id": "SEC-04",
@@ -3210,7 +3210,7 @@
   "expected": "None is given.",
   "status": "Pass",
   "actual": "None given.",
-  "ms": 6
+  "ms": 4
  },
  {
   "id": "SEC-05",
@@ -3225,7 +3225,7 @@
   "expected": "Nothing found and nothing lost.",
   "status": "Pass",
   "actual": "Nothing found, nothing lost.",
-  "ms": 23
+  "ms": 16
  },
  {
   "id": "SEC-06",
@@ -3256,7 +3256,7 @@
   "expected": "All refused.",
   "status": "Pass",
   "actual": "Refused by the app and by the database itself.",
-  "ms": 15
+  "ms": 12
  },
  {
   "id": "WA-01",
@@ -3273,7 +3273,7 @@
   "how": "The app's own automated test, test/whatsapp.test.js",
   "status": "Pass",
   "actual": "Passed: test/whatsapp.test.js, \"a good send: the bill is saved first, then its PDF goes to the customer with the approved …\"",
-  "ms": 7785
+  "ms": 5659
  },
  {
   "id": "WA-02",
@@ -3322,7 +3322,7 @@
   "how": "The app's own automated test, test/whatsapp.test.js",
   "status": "Pass",
   "actual": "Passed: test/whatsapp.test.js, \"not connected, switched off or a bad number: the bill is still saved, and the reason is gi…\"",
-  "ms": 1
+  "ms": 0
  },
  {
   "id": "WA-05",
@@ -3487,7 +3487,7 @@
   "how": "The app's own automated test, test/backup.test.js",
   "status": "Pass",
   "actual": "Passed: test/backup.test.js, \"the nightly backup covers the main database and every shop, holds no token, and restores\"",
-  "ms": 1161
+  "ms": 769
  },
  {
   "id": "BAK-02",
@@ -3553,7 +3553,7 @@
   "how": "The app's own automated test, test/shopdb.test.js",
   "status": "Pass",
   "actual": "Passed: test/shopdb.test.js, \"one shop's database down or blocked: that shop gets \"try again\", other shops and the admin…\"",
-  "ms": 1433
+  "ms": 954
  },
  {
   "id": "DB-02",
@@ -3617,7 +3617,7 @@
   "how": "The app's own automated test, test/migrations.test.js",
   "status": "Pass",
   "actual": "Passed: test/migrations.test.js, \"existing shops with a GSTIN move to GST on bills without GSTIN; shops without one stay; ea…\"",
-  "ms": 257
+  "ms": 204
  },
  {
   "id": "DB-06",
@@ -3650,7 +3650,7 @@
   "expected": "Every row of every table is equal.",
   "status": "Pass",
   "actual": "15 tables and 23 rows, all equal.",
-  "ms": 432
+  "ms": 243
  },
  {
   "id": "BAK-06",
@@ -3665,7 +3665,7 @@
   "expected": "Refused; the shop is unchanged.",
   "status": "Pass",
   "actual": "Restore failed: That database already has tables. Restore into a new, empty database.",
-  "ms": 396
+  "ms": 219
  },
  {
   "id": "STK-24",
@@ -3681,7 +3681,7 @@
   "expected": "8 in stock, one line in the history.",
   "status": "Pass",
   "actual": "8 after the repeat; two sent at the very same moment also counted once.",
-  "ms": 154
+  "ms": 71
  },
  {
   "id": "STK-25",
@@ -3698,7 +3698,7 @@
   "expected": "One piece called RB1 all along; under Blue; the history lists every step and adds up.",
   "status": "Pass",
   "actual": "The same piece all along, moved to Blue; history +1, −1, +1, −1, +1, −1, +1 = 1.",
-  "ms": 44
+  "ms": 34
  },
  {
   "id": "STK-26",
@@ -3714,7 +3714,7 @@
   "where": "src/repositories/catalog.js, unitBack: when the piece came back a moment ago the UPDATE changes nothing, but the stock is still raised",
   "status": "Pass",
   "actual": "8 tries: one saved, one refused, stock 1.",
-  "ms": 1612
+  "ms": 1161
  },
  {
   "id": "CUST-16",
@@ -3730,7 +3730,7 @@
   "expected": "One customer.",
   "status": "Pass",
   "actual": "One; a real namesake can still be added.",
-  "ms": 12
+  "ms": 8
  },
  {
   "id": "CUST-17",
@@ -3745,7 +3745,7 @@
   "expected": "The right one each time; \"eena\" (the middle of a word) finds nobody.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 14
+  "ms": 9
  },
  {
   "id": "SAVE-28",
@@ -3761,7 +3761,7 @@
   "expected": "The first eight save with the exact amount; the others are refused.",
   "status": "Pass",
   "actual": "Taxable values 1000.00, 999.90, 989.00, 666.70, 0.10, 0.00, 950.00, 925.00; the six others refused.",
-  "ms": 66
+  "ms": 42
  },
  {
   "id": "SET-10",
@@ -3776,7 +3776,7 @@
   "expected": "All 70 and what came before, none twice.",
   "status": "Pass",
   "actual": "71 entries, none twice.",
-  "ms": 207
+  "ms": 125
  },
  {
   "id": "DB-07",
@@ -3792,7 +3792,7 @@
   "expected": "Products, stock and customers are the same; the new table is there; the second start changes nothing.",
   "status": "Pass",
   "actual": "Same data; the new table is there and empty; the second start did nothing.",
-  "ms": 39
+  "ms": 41
  },
  {
   "id": "DB-08",
@@ -3808,7 +3808,7 @@
   "expected": "Same data; the old save is answered as before, not refused.",
   "status": "Pass",
   "actual": "Updated; the old save is recognised.",
-  "ms": 125
+  "ms": 78
  },
  {
   "id": "SAVE-29",
@@ -3824,7 +3824,7 @@
   "expected": "One bill each time; the changed one is refused naming the bill that was saved.",
   "status": "Pass",
   "actual": "One bill each time; the changed one told that bill 0002 was already saved.",
-  "ms": 244
+  "ms": 201
  },
  {
   "id": "STK-27",
@@ -3840,7 +3840,7 @@
   "expected": "Stock becomes exactly the count each time; the others are refused with the reason and change nothing.",
   "status": "Pass",
   "actual": "Exact each time; five others refused with the reason.",
-  "ms": 180
+  "ms": 113
  },
  {
   "id": "STK-28",
@@ -3857,7 +3857,7 @@
   "expected": "First refused, naming 10 and 9; the second makes 12; after the two counts there are 20, not 28.",
   "status": "Pass",
   "actual": "Refused with both numbers; then 12; two counts at once made 20.",
-  "ms": 27
+  "ms": 36
  },
  {
   "id": "STK-29",
@@ -3873,7 +3873,7 @@
   "expected": "8 in stock, one line in History; staff refused.",
   "status": "Pass",
   "actual": "Corrected once; staff refused.",
-  "ms": 17
+  "ms": 16
  },
  {
   "id": "PROD-23",
@@ -3889,7 +3889,7 @@
   "expected": "Three refused with the reason, none saved; 0% saves as 0%.",
   "status": "Pass",
   "actual": "Refused: \"Please fix the highlighted fields. | Pick a GST rate.\"; 0% saved.",
-  "ms": 13
+  "ms": 11
  },
  {
   "id": "DB-09",
@@ -3906,7 +3906,7 @@
   "expected": "All kept, keys included. Until the PIN is typed the bill saves and says why it did not go; then it goes.",
   "status": "Pass",
   "actual": "Kept as it was; asked for the PIN once; then it went.",
-  "ms": 366
+  "ms": 266
  },
  {
   "id": "WA-15",
@@ -3922,7 +3922,7 @@
   "expected": "Each refused with its reason and still not connected; then connected and registered; the PIN is nowhere.",
   "status": "Pass",
   "actual": "Refused three times with the reason; then connected; the PIN is nowhere.",
-  "ms": 163
+  "ms": 102
  },
  {
   "id": "WA-16",
@@ -3938,7 +3938,7 @@
   "expected": "\"Given to WhatsApp, not confirmed yet\", Sent, Delivered; the late one changes nothing.",
   "status": "Pass",
   "actual": "Given to WhatsApp, not confirmed yet > Sent > Delivered > Delivered",
-  "ms": 307
+  "ms": 205
  },
  {
   "id": "WA-17",
@@ -3955,7 +3955,7 @@
   "expected": "Connected with the reason beside delivery reports; refused and accepted reports each noted with their time; then asked for.",
   "status": "Pass",
   "actual": "All noted.",
-  "ms": 282
+  "ms": 197
  },
  {
   "id": "WA-18",
@@ -3971,7 +3971,7 @@
   "expected": "Two counted and listed, both kinds together, on any date; staff can't read the count; after sending again none.",
   "status": "Pass",
   "actual": "Two counted and listed; none after sending again.",
-  "ms": 721
+  "ms": 513
  },
  {
   "id": "WA-19",
@@ -3989,7 +3989,7 @@
   "where": "src/services/whatsappService.js: last_error is cleared only by a test message or new keys, not by a bill that goes; the dashboard shows it as \"bills can't go right now\"",
   "status": "Pass",
   "actual": "The notice went away.",
-  "ms": 654
+  "ms": 420
  },
  {
   "id": "WA-20",
@@ -4006,7 +4006,7 @@
   "where": "src/repositories/whatsapp.js, problems and problemInvoiceIds: they don't look at whether the bill was cancelled",
   "status": "Pass",
   "actual": "Not counted.",
-  "ms": 358
+  "ms": 213
  },
  {
   "id": "WA-21",
@@ -4022,7 +4022,7 @@
   "where": "src/services/whatsappService.js, sendTest and deliver: every reason not to send gets the words for \"disconnected or switched off\"",
   "status": "Fail",
   "actual": "It says \"WhatsApp was disconnected or switched off in Settings before the bill went, so it was not sent.\", though WhatsApp is connected and switched on; the real reason is the template that Meta hasn't approved",
-  "ms": 223
+  "ms": 141
  },
  {
   "id": "WA-22",
@@ -4039,7 +4039,7 @@
   "expected": "Told that bills can't go yet and why; the bill is saved with the reason; after Check again it goes.",
   "status": "Pass",
   "actual": "The number is connected, but bills can't go yet. Meta hasn't approved the bill template \"bill_document\" yet. Press Check again once Meta shows it as Approved.",
-  "ms": 255
+  "ms": 159
  },
  {
   "id": "WA-23",
@@ -4056,7 +4056,7 @@
   "expected": "Still off and told so; nothing goes until it is switched on.",
   "status": "Pass",
   "actual": "Keys saved. Sending on WhatsApp is still off: switch it on when you are ready.",
-  "ms": 270
+  "ms": 200
  },
  {
   "id": "WA-24",
@@ -4071,7 +4071,7 @@
   "expected": "Nothing there.",
   "status": "Pass",
   "actual": "Nothing there.",
-  "ms": 289
+  "ms": 788
  },
  {
   "id": "WA-25",
@@ -4088,7 +4088,7 @@
   "expected": "Failed with the reason; Settings asks for the PIN; then it goes.",
   "status": "Pass",
   "actual": "Told, put right with the PIN, and it went.",
-  "ms": 338
+  "ms": 545
  },
  {
   "id": "WA-26",
@@ -4104,7 +4104,7 @@
   "expected": "Each time told that bills can't go yet, with that reason; staff aren't offered it; nothing is sent.",
   "status": "Pass",
   "actual": "wrong account id: The app couldn't confirm with Meta that the bill template \"bill_document\" is approved: Meta has no WhatsApp Business Account with this ID that this access key can use. Check the ID in WhatsApp > API Setup. It checks again by itself every few minutes, or the owner can press Check again. / no answer: The app couldn't confirm with Meta that the bill template \"bill_document\" is approved: WhatsApp couldn't be reached in time. Press Send again in a few minutes. It checks again by itself every few minutes, or the owner can press Check again. / in appeal: Meta shows the bill template",
-  "ms": 946
+  "ms": 3103
  },
  {
   "id": "WA-27",
@@ -4121,7 +4121,7 @@
   "expected": "It goes after 6 minutes; the pause is noticed with the first failed bill and staff aren't offered it; it goes again after 6 minutes.",
   "status": "Pass",
   "actual": "Started, stopped and started again by itself.",
-  "ms": 446
+  "ms": 271
  },
  {
   "id": "WA-28",
@@ -4138,7 +4138,7 @@
   "expected": "One bill, one \"Failed\" with the reason, counted as 1; then it goes and the count is 0.",
   "status": "Pass",
   "actual": "Bills can't go on WhatsApp yet. The number is not registered for sending yet. Press Change keys, type the 6-digit PIN and save.",
-  "ms": 351
+  "ms": 224
  },
  {
   "id": "WA-29",
@@ -4155,7 +4155,7 @@
   "expected": "Staff and the other shop are refused. The count goes from 2 to 1; the good one stays as it is; the new failure counts again.",
   "status": "Pass",
   "actual": "2 > 1 > 2; staff and the other shop refused.",
-  "ms": 584
+  "ms": 380
  },
  {
   "id": "WA-30",
@@ -4171,7 +4171,7 @@
   "expected": "Still able to send. After the new secret the delivery reports start as not confirmed.",
   "status": "Pass",
   "actual": "Kept sending; the marks started afresh.",
-  "ms": 1244
+  "ms": 1168
  },
  {
   "id": "WA-31",
@@ -4186,9 +4186,41 @@
   ],
   "expected": "The expired key is still shown, because bills still can't go.",
   "where": "src/services/whatsappService.js, receiveHook: any good report clears the shop's last problem, also about a bill sent before it began",
-  "status": "Fail",
-  "actual": "Before the report the dashboard said \"WhatsApp refused the shop's access key: it is wrong or has expired. The owner ca…\"; after it nothing, though the key is still expired and nothing can go",
-  "ms": 326
+  "status": "Pass",
+  "actual": "WhatsApp refused the shop's access key: it is wrong or has expired. The owner can paste a new one in Settings > WhatsApp.",
+  "ms": 220
+ },
+ {
+  "id": "WA-32",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A slow old answer about the template doesn't overwrite newer settings",
+  "data": "Connected with an approved template. The stand-in answers one check after 0.4 seconds.",
+  "steps": [
+   "Press Check again; while it waits, save a template name that Meta doesn't have.",
+   "Read the settings when both answers are in."
+  ],
+  "expected": "The new template shows as not found and bills are held; the old \"Approved\" is dropped.",
+  "status": "Pass",
+  "actual": "Not found and held; the old answer was dropped.",
+  "ms": 489
+ },
+ {
+  "id": "WA-33",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "edge",
+  "severity": "Low",
+  "title": "A report about another number doesn't show delivery reports as working",
+  "data": "Connected; no report yet.",
+  "steps": [
+   "A signed report arrives about a number that isn't this shop's.",
+   "Then one about its own."
+  ],
+  "expected": "Not working after the first; working after the second.",
+  "status": "Pass",
+  "actual": "Only its own report counts.",
+  "ms": 154
  },
  {
   "id": "DB-10",
@@ -4204,7 +4236,7 @@
   "expected": "All rows as before; the bill goes.",
   "status": "Pass",
   "actual": "Same rows; both updates done once; the next bill goes.",
-  "ms": 363
+  "ms": 219
  },
  {
   "id": "SAVE-30",
@@ -4220,6 +4252,23 @@
   "expected": "The first is refused and takes no stock; the others are saved as ravi's.",
   "status": "Pass",
   "actual": "Someone else is signed in on this device now, so this bill, started by another person, was not saved. Start a new bill.",
-  "ms": 22
+  "ms": 16
+ },
+ {
+  "id": "SAVE-31",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "High",
+  "title": "A bill already saved is answered as saved, whoever presses Save again",
+  "data": "The owner's bill was saved but the answer got lost; ravi is signed in now.",
+  "steps": [
+   "Send the same bill again as ravi, still marked as started by the owner.",
+   "Send it as the owner without that mark, as an older page would.",
+   "Send it as ravi with another quantity."
+  ],
+  "expected": "Both open the one saved bill; the changed one is refused naming it. Stock goes down once.",
+  "status": "Pass",
+  "actual": "One bill; both told it is saved; the change refused.",
+  "ms": 13
  }
 ]
