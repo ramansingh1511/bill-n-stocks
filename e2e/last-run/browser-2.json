@@ -15,7 +15,7 @@
   "expected": "By hand: 3,700.00 + IGST 666.00 = ₹4,366.00. Stock 4. The bill says ravi made it.",
   "status": "Pass",
   "actual": "₹3,700.00 + IGST ₹666.00 = ₹4,366.00; stock 4; billed by ravi.",
-  "ms": 11511,
+  "ms": 1710,
   "shots": [
    "E2E-02-a-menu.jpg",
    "E2E-02-b-new-bill.jpg",
@@ -38,7 +38,7 @@
   "expected": "Laptop saves. Phone is told only 1 is left, keeps what was typed, and then saves. Stock 0, numbers one after the other.",
   "status": "Pass",
   "actual": "Second counter told \"only 1\", then saved; stock 0; 0001 and 0002.",
-  "ms": 1381,
+  "ms": 1374,
   "shots": [
    "E2E-05-phone-refused.jpg"
   ],
@@ -59,7 +59,7 @@
   "expected": "Only the second shop's data shows, or \"does not exist\".",
   "status": "Pass",
   "actual": "Nothing of the first shop shown; its bill \"does not exist\".",
-  "ms": 1749,
+  "ms": 1766,
   "shots": [
    "E2E-08.jpg"
   ],
@@ -81,7 +81,7 @@
   "where": "client/src/pages/NewBill.jsx, preview: Number(l.discountPct) is used unchecked",
   "status": "Pass",
   "actual": "\"Total ₹0.00\", \"Total ₹0.00\"; refused.",
-  "ms": 760,
+  "ms": 609,
   "shots": [
    "UI-BILL-03.jpg"
   ],
@@ -101,7 +101,7 @@
   "expected": "Aaa and Ccc stay; at the end one empty line is left and the total is ₹0.00.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 1243,
+  "ms": 1009,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -119,7 +119,7 @@
   "expected": "One bill; stock down once.",
   "status": "Pass",
   "actual": "One bill, stock 9.",
-  "ms": 977,
+  "ms": 876,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -137,7 +137,7 @@
   "where": "client/src/pages/NewBill.jsx, QuickCustomer: the button stays active while saving",
   "status": "Pass",
   "actual": "One.",
-  "ms": 2125,
+  "ms": 2104,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -155,7 +155,7 @@
   "expected": "The closed row shows a summary; the bill prints the vehicle and the date as 1-Dec-26.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 731,
+  "ms": 764,
   "shots": [
    "UI-BILL-15-open.jpg"
   ],
@@ -175,7 +175,7 @@
   "where": "client/src/ui.jsx, useLoad: an older, slower answer can replace a newer one",
   "status": "Pass",
   "actual": "Only Anita.",
-  "ms": 2899,
+  "ms": 2904,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -192,7 +192,7 @@
   "expected": "One full A4 page, nothing cut at the side.",
   "status": "Pass",
   "actual": "One page, full width.",
-  "ms": 526,
+  "ms": 558,
   "shots": [
    "UI-PRINT-03-phone.jpg",
    "UI-PRINT-03-paper.jpg"
@@ -212,7 +212,7 @@
   "expected": "The print window opens.",
   "status": "Pass",
   "actual": "Opened once.",
-  "ms": 440,
+  "ms": 441,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -268,7 +268,7 @@
   "where": "client/src/pages/Stock.jsx, AddStock: {d.design} without the word Default that other lists use",
   "status": "Pass",
   "actual": "[\"Pick the design…\",\"Default\",\"Red\"]",
-  "ms": 425,
+  "ms": 411,
   "shots": [
    "UI-STK-04.jpg"
   ],
@@ -288,7 +288,7 @@
   "expected": "The text is shown as typed; no window pops up.",
   "status": "Pass",
   "actual": "Shown as text on all seven pages.",
-  "ms": 3225,
+  "ms": 3218,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -305,7 +305,7 @@
   "expected": "Nothing is cancelled; the focus never leaves the pop-up; Cancel is chosen first.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 505,
+  "ms": 504,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -322,7 +322,7 @@
   "expected": "\"Leave without saving?\" on all four.",
   "status": "Pass",
   "actual": "Asked on all four.",
-  "ms": 800,
+  "ms": 824,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -340,7 +340,7 @@
   "expected": "Told that S1 was sold and taken off; the second press saves S2 only.",
   "status": "Pass",
   "actual": "S1 named and taken off; S2 saved.",
-  "ms": 1276,
+  "ms": 1228,
   "shots": [
    "UI-LIVE-03.jpg"
   ],
@@ -359,7 +359,7 @@
   "expected": "Still off, and New bill has no Disc % column.",
   "status": "Pass",
   "actual": "Off, and the column is gone.",
-  "ms": 951,
+  "ms": 934,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -378,7 +378,7 @@
   "expected": "Ravi lands on his own dashboard; New bill is empty; no bill is saved.",
   "status": "Pass",
   "actual": "Ravi sees his own dashboard and an empty New bill. Until someone signs in, the bill can be read dimly behind the box.",
-  "ms": 1334,
+  "ms": 1331,
   "shots": [
    "UI-BILL-19-box.jpg",
    "UI-BILL-19-ravi.jpg"
@@ -399,7 +399,7 @@
   "expected": "One customer, and it is on the bill.",
   "status": "Pass",
   "actual": "One, and on the bill.",
-  "ms": 577,
+  "ms": 512,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -417,7 +417,7 @@
   "expected": "The saved bill opens, with no alarm about stock. One bill, stock 0.",
   "status": "Pass",
   "actual": "The bill opened; one bill, stock 0.",
-  "ms": 3638,
+  "ms": 4135,
   "shots": [
    "UI-BILL-25.jpg"
   ],
@@ -439,7 +439,7 @@
   "expected": "Refused with \"only 1\", and what was typed stays. 5 is refused too. 1 saves. No bill of the first try exists.",
   "status": "Pass",
   "actual": "\"Not enough stock: Pen has only 1 left. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.\"; 5 refused too; 1 saved; stock 0.",
-  "ms": 1892,
+  "ms": 1745,
   "shots": [
    "UI-BILL-28.jpg"
   ],
@@ -460,7 +460,7 @@
   "where": "client/src/pages/NewBill.jsx, BillLine: the hint under the line is still judged by the stock while `unanswered` is set",
   "status": "Pass",
   "actual": "Only the message at the top.",
-  "ms": 25751,
+  "ms": 25620,
   "shots": [
    "UI-BILL-31.jpg"
   ],
@@ -480,7 +480,7 @@
   "where": "client/src/styles.css, .bill td, .bill th { overflow-wrap: anywhere }: it lets the narrow columns shrink too; only the name column needs it",
   "status": "Pass",
   "actual": "All whole.",
-  "ms": 590,
+  "ms": 606,
   "shots": [
    "UI-PRINT-08-normal.jpg",
    "UI-PRINT-08-long-words.jpg",
@@ -503,7 +503,7 @@
   "expected": "\"No connection…\", then \"Saved. Added 10\"; 10 in stock. The next delivery makes it 20.",
   "status": "Pass",
   "actual": "10, then 20.",
-  "ms": 1583,
+  "ms": 1582,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -521,7 +521,7 @@
   "where": "client/src/pages/Stock.jsx: designs are listed only when there is more than one",
   "status": "Pass",
   "actual": "Steel 4 shown.",
-  "ms": 398,
+  "ms": 462,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -540,7 +540,7 @@
   "where": "client/src/pages/ProductHistory.jsx: the newest 50 are read again, the older pages are not, so the change that falls between them disappears",
   "status": "Pass",
   "actual": "61 rows.",
-  "ms": 21090,
+  "ms": 21086,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -557,7 +557,7 @@
   "expected": "The older ones come under the first 50, and the button goes away at the end.",
   "status": "Pass",
   "actual": "Older entries added; the button went away.",
-  "ms": 725,
+  "ms": 673,
   "shots": [
    "UI-SET-03.jpg"
   ],
@@ -579,7 +579,7 @@
   "expected": "Both stopped with the reason, nothing saved for Cash customer. After Cancel it saves for Cash customer; then for Sharma Stores.",
   "status": "Pass",
   "actual": "Stopped twice; then one bill each for Cash customer and Sharma Stores.",
-  "ms": 2105,
+  "ms": 2035,
   "shots": [
    "UI-BILL-34.jpg"
   ],
@@ -598,7 +598,7 @@
   "expected": "\"Line 1: pick the design of Shirt.\"; the design box is marked and ready.",
   "status": "Pass",
   "actual": "Named, marked and ready.",
-  "ms": 700,
+  "ms": 587,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -616,7 +616,7 @@
   "expected": "Ravi gets an empty bill, and the storage holds nothing of the owner's bill.",
   "status": "Pass",
   "actual": "Nothing of it is left.",
-  "ms": 1255,
+  "ms": 1266,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -635,7 +635,7 @@
   "expected": "New bill says that the bill will be saved but not sent; the bill says Failed with the reason; the owner's dashboard counts it and lists it.",
   "status": "Pass",
   "actual": "Told on New bill and on the bill; counted and listed for the owner.",
-  "ms": 31018,
+  "ms": 31045,
   "shots": [
    "UI-BILL-47.jpg",
    "UI-BILL-47-bill.jpg"
@@ -653,10 +653,10 @@
    "Press New bill and save.",
    "Do what the messages say."
   ],
-  "expected": "Each is named in words; the bill can be put right and saved; M1 is never sold twice.",
+  "expected": "The line is pointed out each time; the bill can be put right and saved; M1 is never sold twice.",
   "status": "Pass",
   "actual": "\"This is the bill you started earlier on this device. It is not saved yet. Start a new bill Line 1: pick the serial numbe\"; for Pen the box shows \"\" and saving says \"This is the bill you started earlier on this device. It is not saved yet. Start a new bill Line 1: pick a product.\".",
-  "ms": 5176,
+  "ms": 5217,
   "shots": [
    "UI-BILL-42.jpg",
    "UI-BILL-42-inactive.jpg",
@@ -679,7 +679,7 @@
   "expected": "The form comes into view; the message \"Added 5 No. Rice, now 15 in stock\" is on the screen; the form comes into view again.",
   "status": "Pass",
   "actual": "In view all three times.",
-  "ms": 5165,
+  "ms": 5115,
   "shots": [
    "UI-STK-10.jpg",
    "UI-STK-10-again.jpg"
@@ -701,7 +701,7 @@
   "where": "client/src/pages/Stock.jsx, Adjust: expectedMilli is the stock shown when Save is pressed, which the page renews every 20 seconds, not the stock shown when the count was typed",
   "status": "Fail",
   "actual": "Saved without a warning: \"Saved: Rice went from 9 to 12 (+3). Logged with the reason.\". The count was made before the sale, so 11 are on the shelf and the app says 12. The line under the box had quietly become \"9 to 12 (+3)\"",
-  "ms": 26681,
+  "ms": 26716,
   "shots": [
    "UI-STK-13.jpg",
    "UI-STK-13-fail.jpg"
@@ -723,7 +723,7 @@
   "expected": "Each time the message is on the screen without scrolling.",
   "status": "Pass",
   "actual": "On the screen all three times.",
-  "ms": 4553,
+  "ms": 4687,
   "shots": [
    "UI-PROD-03-product.jpg",
    "UI-PROD-03-customer.jpg",
@@ -746,7 +746,7 @@
   "where": "client/src/pages/Dashboard.jsx and Bills.jsx: the link #bills?wa=problem always opens the GST book; the notice doesn't say which book",
   "status": "Pass",
   "actual": "NG/26-27/0001 shown.",
-  "ms": 2557,
+  "ms": 2624,
   "shots": [
    "UI-SET-06-dashboard.jpg",
    "UI-SET-06-list.jpg"
@@ -767,7 +767,7 @@
   "expected": "The cancelled one is never counted. Marked done on the bill; no notice; the list says that nothing is open.",
   "status": "Pass",
   "actual": "Cleared; the cancelled one was never counted.",
-  "ms": 1875,
+  "ms": 1975,
   "shots": [
    "UI-SET-09.jpg",
    "UI-SET-09-list.jpg"
@@ -788,7 +788,7 @@
   "where": "client/src/pages/Bills.jsx: the empty words of this list don't look at the search box",
   "status": "Fail",
   "actual": "With one failed bill open, a search with no match says \"Every bill sent on WhatsApp went through, or was marked done.\"",
-  "ms": 1697,
+  "ms": 1714,
   "shots": [
    "UI-LIST-07.jpg",
    "UI-LIST-07-fail.jpg"

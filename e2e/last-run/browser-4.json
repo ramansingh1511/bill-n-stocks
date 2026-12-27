@@ -13,7 +13,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 7862,
+  "ms": 11449,
   "shots": [
    "LAY-01-dashboard-360.jpg"
   ],
@@ -34,7 +34,7 @@
   "crash": "locator.click: Timeout 8000ms exceeded.\nCall log:\n  - waiting for getByRole('option').filter({ hasText: 'Atta' }).first()\n    - locator resolved to <li id=\"_r_0_-0\" role=\"option\" class=\"active \" aria-selected=\"true\">…</li>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - element is outside of the viewport\n  - retrying click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - <button type=\"button\" class=\"btn gst\">Save bill</button> from <div aria-hidden=\"false\" class=\"phone-bar no-print\">…</div> subtree intercepts pointer events\n  - retrying click action\n    - waiting 20ms\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - <button type=\"button\" class=\"btn gst\">Save bill</button> from <div aria-hidden=\"false\" class=\"phone-bar no-print\">…</div> subtree intercepts pointer events\n  2 × retrying click action\n      - waiting 100ms\n      - waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - element is outside of the viewport\n  3 × retrying click action\n      - waiting 500ms\n      - waitin",
   "status": "Fail",
   "actual": "TimeoutError: locator.click: Timeout 8000ms exceeded. Call log:   - waiting for getByRole('option').filter({ hasText: 'Atta' }).first()     - locator resolved to <li id=\"_r_0_-0\" role=\"option\" class=\"active \" aria-selected=\"true\">…</li>   - attempting click action     - waiting for element to be visible, enabled and stable",
-  "ms": 9054,
+  "ms": 10253,
   "shots": [
    "LAY-02-fail.jpg"
   ],
@@ -54,7 +54,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1032,
+  "ms": 1014,
   "shots": [
    "LAY-03-saved-360.jpg"
   ],
@@ -74,7 +74,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 992,
+  "ms": 976,
   "shots": [
    "LAY-04-bills-360.jpg"
   ],
@@ -94,7 +94,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1463,
+  "ms": 1413,
   "shots": [
    "LAY-05-customers-360.jpg"
   ],
@@ -114,7 +114,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1022,
+  "ms": 1004,
   "shots": [
    "LAY-06-stock-360.jpg"
   ],
@@ -154,7 +154,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1008,
+  "ms": 1009,
   "shots": [
    "LAY-08-product-360.jpg"
   ],
@@ -174,7 +174,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1474,
+  "ms": 1438,
   "shots": [
    "LAY-09-products-360.jpg"
   ],
@@ -194,7 +194,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1054,
+  "ms": 1006,
   "shots": [
    "LAY-10-settings-360.jpg"
   ],
@@ -214,7 +214,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 996,
+  "ms": 981,
   "shots": [
    "LAY-11-change-360.jpg"
   ],
@@ -234,7 +234,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1403,
+  "ms": 1419,
   "shots": [
    "LAY-12-shops-360.jpg"
   ],
@@ -254,7 +254,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1012,
+  "ms": 980,
   "shots": [
    "LAY-13-dashboard-768.jpg"
   ],
@@ -274,7 +274,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1543,
+  "ms": 2707,
   "shots": [
    "LAY-14-new-768.jpg"
   ],
@@ -294,7 +294,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1048,
+  "ms": 999,
   "shots": [
    "LAY-15-saved-768.jpg"
   ],
@@ -314,7 +314,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1006,
+  "ms": 975,
   "shots": [
    "LAY-16-bills-768.jpg"
   ],
@@ -334,7 +334,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1446,
+  "ms": 1429,
   "shots": [
    "LAY-17-customers-768.jpg"
   ],
@@ -354,7 +354,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1034,
+  "ms": 1001,
   "shots": [
    "LAY-18-stock-768.jpg"
   ],
@@ -374,7 +374,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1027,
+  "ms": 995,
   "shots": [
    "LAY-19-correct-768.jpg"
   ],
@@ -394,7 +394,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1022,
+  "ms": 1007,
   "shots": [
    "LAY-20-product-768.jpg"
   ],
@@ -414,7 +414,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1453,
+  "ms": 1437,
   "shots": [
    "LAY-21-products-768.jpg"
   ],
@@ -434,7 +434,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1067,
+  "ms": 1016,
   "shots": [
    "LAY-22-settings-768.jpg"
   ],
@@ -454,7 +454,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 995,
+  "ms": 997,
   "shots": [
    "LAY-23-change-768.jpg"
   ],
@@ -474,7 +474,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1437,
+  "ms": 1402,
   "shots": [
    "LAY-24-shops-768.jpg"
   ],
@@ -494,7 +494,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1008,
+  "ms": 994,
   "shots": [
    "LAY-25-dashboard-1366.jpg"
   ],
@@ -514,7 +514,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1576,
+  "ms": 2678,
   "shots": [
    "LAY-26-new-1366.jpg"
   ],
@@ -534,7 +534,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1017,
+  "ms": 1001,
   "shots": [
    "LAY-27-saved-1366.jpg"
   ],
@@ -554,7 +554,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1003,
+  "ms": 971,
   "shots": [
    "LAY-28-bills-1366.jpg"
   ],
@@ -574,7 +574,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1430,
+  "ms": 1429,
   "shots": [
    "LAY-29-customers-1366.jpg"
   ],
@@ -634,7 +634,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1042,
+  "ms": 1009,
   "shots": [
    "LAY-32-product-1366.jpg"
   ],
@@ -654,7 +654,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1442,
+  "ms": 1443,
   "shots": [
    "LAY-33-products-1366.jpg"
   ],
@@ -674,7 +674,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1069,
+  "ms": 1035,
   "shots": [
    "LAY-34-settings-1366.jpg"
   ],
@@ -694,7 +694,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1004,
+  "ms": 971,
   "shots": [
    "LAY-35-change-1366.jpg"
   ],
@@ -714,7 +714,7 @@
   "expected": "Nothing sticks out sideways.",
   "status": "Pass",
   "actual": "Nothing sticks out; no browser errors.",
-  "ms": 1443,
+  "ms": 1427,
   "shots": [
    "LAY-36-shops-1366.jpg"
   ],
@@ -733,7 +733,7 @@
   "expected": "Every button and box is at least 40 dots high.",
   "status": "Fail",
   "actual": "Only 35 screens measured",
-  "ms": 0,
+  "ms": 1,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -767,7 +767,7 @@
   "expected": "The whole box fits on the screen, with room for a thumb on each button.",
   "status": "Pass",
   "actual": "Fits.",
-  "ms": 1031,
+  "ms": 662,
   "shots": [
    "LAY-41-signin-360.jpg"
   ],
@@ -787,7 +787,7 @@
   "expected": "Every row is a card with its labels; the amount, status and Open button are on the screen; the buttons fit.",
   "status": "Pass",
   "actual": "Cards with labels; everything on the screen.",
-  "ms": 922,
+  "ms": 837,
   "shots": [
    "LAY-42-customers.jpg",
    "LAY-42-bills.jpg",
@@ -809,7 +809,7 @@
   "where": "client/src/styles.css, table.stack td: justify-content: space-between also pushes the bold number and its word apart",
   "status": "Pass",
   "actual": "Together.",
-  "ms": 446,
+  "ms": 466,
   "shots": [
    "LAY-43-stock.jpg",
    "LAY-43-product.jpg"
@@ -831,7 +831,7 @@
   "where": "client/src/ProductPicker.jsx",
   "status": "Pass",
   "actual": "Rows seen of the first 3, after the tap and after typing: 740 gst line 1: 3/3, 740 gst line 2: 3/3, 740 gst line 3: 3/3, 740 ng line 1: 3/3, 740 ng line 2: 3/3, 740 ng line 3: 3/3, 560 gst line 1: 3/3, 560 gst line 2: 3/3, 560 gst line 3: 3/3, 560 ng line 1: 3/3, 560 ng line 2: 3/3, 560 ng line 3: 3/3.",
-  "ms": 24522,
+  "ms": 24367,
   "shots": [
    "LAY-44-740-gst-1.jpg",
    "LAY-44-740-gst-1-typed.jpg",
@@ -876,7 +876,7 @@
   "where": "client/src/ProductPicker.jsx",
   "status": "Pass",
   "actual": "Whole on lines 1 and 6; row 20 in sight; it follows its box.",
-  "ms": 3568,
+  "ms": 3503,
   "shots": [
    "LAY-45-line-1.jpg",
    "LAY-45-keys.jpg",
@@ -899,7 +899,7 @@
   "where": "client/src/styles.css, .shell",
   "status": "Pass",
   "actual": "768: password 60, customers 60, new 60, products 60; 1024: password 0, customers 0, new 0, products 0; 700: password 60, customers 60, new 60, products 60",
-  "ms": 11144,
+  "ms": 11043,
   "shots": [
    "LAY-46-768-menu.jpg",
    "LAY-46-700-menu.jpg"
@@ -920,7 +920,7 @@
   "expected": "Nothing sticks out sideways; the addresses and Copy buttons stay inside; every button is big enough for a finger.",
   "status": "Pass",
   "actual": "All inside, all big enough.",
-  "ms": 2985,
+  "ms": 2941,
   "shots": [
    "LAY-47-form.jpg",
    "LAY-47-connected.jpg",
@@ -933,21 +933,48 @@
   "area": "Phone, tablet and laptop screens",
   "type": "edge",
   "severity": "High",
-  "title": "On a phone, typing a product the moment the box is tapped",
+  "title": "On a phone, typing a product soon after tapping its box",
   "data": "New bill for a customer with GSTIN, 360 wide. Atta Chakki with a long name and two designs, Mill, and 6 more products.",
   "steps": [
-   "Tap the product box and type \"atta\" at once, without waiting for the page to stop moving.",
-   "Look after half a second, 1, 2 and 4 seconds."
+   "Tap the product box and start typing \"atta\" after 0, 0.15, 0.3, 0.5, 0.8 and 1.2 seconds.",
+   "Each time look after half a second, 1, 2 and 4 seconds."
   ],
   "expected": "The matching product is on the screen and can be tapped.",
-  "where": "client/src/ProductPicker.jsx, show() and the effect on `active`: scrolling the highlighted row into view stops the page's smooth scroll",
+  "where": "client/src/ProductPicker.jsx: when the list opens upwards its place gives only `bottom`, but .picker-list in styles.css still says top: 100%, so it is squeezed below the screen (add top: 'auto'). Typing also stops the page's smooth scroll that would have brought the box to the top",
   "status": "Fail",
-  "actual": "type: {\"rows\":1,\"free\":0,\"list\":\"36,744,352,754\",\"box\":\"36,608,324,651\",\"screen\":\"360x740\",\"seen\":\"360x740\",\"scroll\":36}, after 4 seconds {\"rows\":1,\"free\":0,\"list\":\"36,744,352,754\",\"box\":\"36,608,324,651\",\"screen\":\"360x740\",\"seen\":\"360x740\",\"scroll\":36} || fill: {\"rows\":1,\"free\":0,\"list\":\"36,744,352,754\",\"box\":\"36,608,324,651\",\"screen\":\"360x740\",\"seen\":\"360x740\",\"scroll\":36}, after 4 seconds {\"rows\":1,\"free\":0,\"list\":\"36,744,352,754\",\"box\":\"36,608,324,651\",\"screen\":\"360x740\",\"seen\":\"360x740\",\"scroll\":36} || slow: {\"rows\":1,\"free\":0,\"list\":\"36,744,352,754\",\"box\":\"36,608,324,651\",\"screen\":\"360x740\",\"seen\":\"360x740\",\"scroll\":36}, after 4 seconds {\"rows\":1,\"free\":0,\"list\":\"36,744,352,754\",\"box\":\"36,608,324,651\",\"screen\":\"360x740\",\"seen\":\"360x740\",\"scroll\":36}",
-  "ms": 15810,
+  "actual": "typing 0 ms after the tap: the list lies at 36,744,352,754 on a screen of 360x740, 4 seconds later still || typing 150 ms after the tap: the list lies at 36,744,352,754 on a screen of 360x740, 4 seconds later still || typing 300 ms after the tap: the list lies at 36,744,352,754 on a screen of 360x740, 4 seconds later still || typing 500 ms after the tap: the list lies at 36,744,352,754 on a screen of 360x740, 4 seconds later still || typing 800 ms after the tap: the list lies at 36,744,352,754 on a screen of 360x740, 4 seconds later still || typing 1200 ms after the tap: the list lies at 36,744,352,754 on a screen of 360x740, 4 seconds later still",
+  "ms": 35378,
   "shots": [
-   "LAY-48-type.jpg",
-   "LAY-48-fill.jpg",
-   "LAY-48-slow.jpg"
+   "LAY-48-0.jpg",
+   "LAY-48-150.jpg",
+   "LAY-48-300.jpg",
+   "LAY-48-500.jpg",
+   "LAY-48-800.jpg",
+   "LAY-48-1200.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-49",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "High",
+  "title": "The product list when its box is near the bottom of the screen",
+  "data": "New bill with 8 products, on a phone (360 by 740) and on a low laptop window (1366 by 560).",
+  "steps": [
+   "Open the list on line 1.",
+   "With the list open, scroll the page so that the box is near the bottom of the screen."
+  ],
+  "expected": "The list opens upwards and can be seen and tapped.",
+  "where": "client/src/ProductPicker.jsx: the place for opening upwards leaves top: 100% from styles.css in force",
+  "status": "Fail",
+  "actual": "phone: the box is at 36,607,324,650 on a screen of 360x740 and the list at 36,744,352,754, so 0 of the first 3 rows can be seen; laptop: the box is at 271,307,618,351 on a screen of 1366x560 and the list at 271,564,618,574, so 0 of the first 3 rows can be seen",
+  "ms": 4648,
+  "shots": [
+   "LAY-49-phone.jpg",
+   "LAY-49-laptop.jpg",
+   "LAY-49-fail-1.jpg",
+   "LAY-49-fail-2.jpg"
   ],
   "how": "Real Chrome on GitHub, by script"
  }
