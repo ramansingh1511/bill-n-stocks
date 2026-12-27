@@ -335,3 +335,30 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .save-bar { position: sticky; bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; z-index: 5; }
 .import-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 @media (max-width: 400px) { .save-bar .btn { width: 100%; } }
+
+/* Warehouses: the owner's own record, never on a bill. Its own picker, so "Prices are" and the other choices stay as they were. */
+.place-pick { border: 0; padding: 0; margin: 0 0 10px; min-width: 0; }
+.place-pick legend { font-weight: 600; font-size: 14px; margin-bottom: 4px; padding: 0; }
+.place-pick-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+@media (max-width: 480px) { .place-pick-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.place-pick-row button { min-height: 44px; padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd2d9; background: #fff; font: inherit; cursor: pointer;
+  text-align: left; overflow-wrap: anywhere; word-break: break-word; }
+.place-pick-row button.on { border: 2px solid var(--blue); background: #eff6ff; font-weight: 600; }
+.place-pick-row button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 1px; }
+.place-line { margin-top: 2px; overflow-wrap: anywhere; }
+.place-note { margin-top: 4px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.place-note .btn { min-height: 44px; margin-right: 6px; }
+.place-card { border: 1px solid #d1d5db; background: #f9fafb; }
+.wh-table td, .wh-table th { vertical-align: top; }
+.wh-cards .wh-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+.wh-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.wh-tabs button { min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid #cbd2d9; background: #fff; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.wh-tabs button[aria-pressed="true"] { border: 2px solid var(--blue); font-weight: 600; }
+.wh-move-list { max-height: 420px; overflow: auto; }
+.wh-move-list .row-line { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.goods-from { margin-bottom: 10px; }
+.wh-card .link-btn, .wh-card .num, .wh-card td, .wh-card th { white-space: normal; overflow-wrap: anywhere; word-break: break-word; text-align: left; }
+.fix-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fix-line input[type="checkbox"] { width: auto; flex: none; }
+.fix-line input[inputmode] { width: 5em; flex: none; }

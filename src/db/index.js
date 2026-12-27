@@ -65,6 +65,16 @@ function wrap(ex) {
         return res;
       });
     },
+    /** Several reads at one moment, one round trip (inside a transaction, part of it). */
+    readBatch(statements) {
+      const list = statements.map(([sql, ...args]) => ({ sql, args }));
+      return timeQuery(async () => {
+        if (roundTrip) await roundTrip();
+        const res = await (isTx ? ex.batch(list) : ex.batch(list, 'read'));
+        if (trace) list.forEach((st, i) => trace(st.sql, st.args, res[i]));
+        return res;
+      });
+    },
     async transaction(fn) {
       if (isTx) return fn(db);
       if (roundTrip) await roundTrip(); // opening a transaction is a round trip, and so is committing it
@@ -101,6 +111,8 @@ export async function migrate(db, kind = 'main') {
     if (done.has(name)) continue;
     const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, name), 'utf8');
     await db.transaction(async (tx) => {
+      // Another copy of the server may have run it a moment ago, while this one waited for the database: skip it then.
+      if (await tx.get('SELECT 1 FROM schema_migrations WHERE name = ?', name)) return;
       await tx.exec(sql);
       await tx.run('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)', name, Date.now());
     });

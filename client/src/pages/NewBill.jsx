@@ -8,10 +8,11 @@ import { STATE_CODES, computeInvoice, formatPaise, parseDiscount, parseQty, pars
 import { EXAMPLES, whatsappNumber } from '../../../shared/validate.js';
 import BillDetails from './BillDetails.jsx';
 import ProductPicker from '../ProductPicker.jsx';
+import { PlacePick, usualOf } from '../places.jsx';
 
 // typedRate: a person typed the price in the box. A price nobody typed is never sent: the server uses the product's
 // stored price with its own GST setting, and the box only shows it the way the bill's prices are.
-const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', typedRate: false, discountPct: '', unitIds: [], typed: null });
+const emptyLine = () => ({ key: Math.random().toString(36).slice(2), productId: '', designId: '', qty: '1', rate: '', typedRate: false, discountPct: '', unitIds: [], typed: null, placeId: '' });
 // A line kept on the device before this change has its price filled in and was always sent: it counts as typed.
 const isTyped = (l) => (l.typedRate ?? l.rate !== '') && l.rate !== '';
 const asBox = (paise) => formatPaise(paise).replace(/,/g, '');
@@ -92,6 +93,10 @@ export default function NewBill({ ctx }) {
   // "Send on WhatsApp" starts ticked (when the owner chose that) only for a customer with a saved mobile number.
   const tickFor = (c) => Boolean(ctx.me.whatsapp?.sendByDefault && c?.phone && !whatsappNumber(c.phone).error);
   const [wa, setWa] = useState(draft?.wa || { send: false, phone: '' });
+  // Warehouses (only while the administrator has them on, and from the second open one): "Goods from", for the owner's
+  // own record. Never on the bill. It starts on the usual warehouse on every new bill; it is not remembered from the last.
+  const [billPlace, setBillPlace] = useState(draft?.placeId || '');
+  const [placeNote, setPlaceNote] = useState('');
 
   // These follow the customer, but not on the first draw, so a bill kept from before comes back as it was.
   const firstDraw = useRef(true);
@@ -103,6 +108,24 @@ export default function NewBill({ ctx }) {
 
   const list = products.data?.products || [];
   const byId = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
+  const openPlaces = (ctx.me.warehouses && products.data?.places) || [];
+  const whOn = openPlaces.length >= 2;
+  const usualPlace = usualOf(openPlaces);
+  const fromId = openPlaces.some((x) => x.id === billPlace) ? billPlace : usualPlace?.id || '';
+  // The chosen warehouse was closed (while the bill is open, or kept on the device): the usual one is chosen, and said.
+  // Never on a locked bill: nothing on it changes, and the server records it under the first warehouse.
+  useEffect(() => {
+    if (!whOn || waiting) return;
+    const gone = billPlace && !openPlaces.some((x) => x.id === billPlace);
+    const goneLines = lines.some((l) => l.placeId && !openPlaces.some((x) => x.id === l.placeId));
+    if (gone || goneLines) {
+      if (gone) setPlaceNote(`That warehouse is closed now, so this bill goes from ${usualPlace?.name || 'the usual one'}.`);
+      if (gone) setBillPlace('');
+      if (goneLines) setLines((ls) => ls.map((l) => (l.placeId && !openPlaces.some((x) => x.id === l.placeId) ? { ...l, placeId: '' } : l)));
+    }
+  }, [whOn, waiting, openPlaces.map((x) => x.id).join(','), billPlace]); // eslint-disable-line react-hooks/exhaustive-deps
+  const placeName = (id) => openPlaces.find((x) => x.id === id)?.name || '';
+  const lineFrom = (l) => (l.placeId && openPlaces.some((x) => x.id === l.placeId) ? l.placeId : fromId);
   const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopHasGstin: Boolean(shop.gstin), shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
   const rowActive = fpRow && taxMode !== 'none'; // the "Prices are" choice is on this bill
   const want = rowActive ? priceMode === 'final' : null;
@@ -142,11 +165,11 @@ export default function NewBill({ ctx }) {
   useEffect(() => { // keep the bill on this device until it is saved
     if (finished.current) return;
     try {
-      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa, fpRow, priceMode,
+      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
       else window.sessionStorage.removeItem(draftKey(ctx.me));
     } catch { /* a full or blocked storage: the bill only isn't kept */ }
-  }, [started, book, customer, buyerName, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [started, book, customer, buyerName, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode, billPlace]); // eslint-disable-line react-hooks/exhaustive-deps
   const confirm = useConfirm();
   // "Start a new bill" clears everything on this bill: it asks first when there is something to lose.
   const startAgain = async () => {
@@ -172,6 +195,7 @@ export default function NewBill({ ctx }) {
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
     setFpRow(fpOn); setPriceMode('final'); setModeNote('');
     setWa({ send: false, phone: '' });
+    setBillPlace(''); setPlaceNote('');
   };
 
   // "Total is now …" is about one tap: anything else that changes the bill takes it away (F2).
@@ -198,6 +222,19 @@ export default function NewBill({ ctx }) {
     return { product, design, units, linesOf };
   };
 
+  // What the other lines of this bill take from each warehouse, per design (counted products only).
+  const roomTaken = (i) => {
+    const m = new Map();
+    lines.forEach((l, j) => {
+      if (j === i || !l.designId) return;
+      const p = byId.get(l.productId);
+      if (!p || p.trackSerials) return;
+      const k = `${l.designId}|${lineFrom(l)}`;
+      m.set(k, (m.get(k) || 0) + (parseQty(l.qty) || 0));
+    });
+    return m;
+  };
+
   // Rows together may not take more than the stock (unless the owner allows negative stock).
   function shortage() {
     if (flags.allow_negative_stock) return null;
@@ -221,7 +258,7 @@ export default function NewBill({ ctx }) {
   /** Keeps the bill on this device now, not at the next redraw: before a Save goes, and when its answer comes. */
   const keepNow = () => {
     try {
-      window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa, fpRow, priceMode,
+      window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
     } catch { /* storage blocked */ }
   };
@@ -393,8 +430,10 @@ export default function NewBill({ ctx }) {
         const price = isTyped(l) ? { rate: l.rate, ...(rowActive ? { rateIncludesTax: priceMode === 'final' } : l.keptIncl != null ? { rateIncludesTax: Boolean(l.keptIncl) } : {}) }
           : l.keptPaise != null ? { rate: asBox(l.keptPaise), rateIncludesTax: Boolean(l.keptIncl) } : {};
         return l.unitIds.length ? { designId: l.designId, unitIds: l.unitIds, ...price, discountPct }
-          : { designId: l.designId, qty: l.qty, ...price, discountPct };
+          : { designId: l.designId, qty: l.qty, ...price, discountPct, ...(whOn && l.placeId && openPlaces.some((x) => x.id === l.placeId) ? { placeId: l.placeId } : {}) };
       }),
+      // Warehouses: for the owner's own record only. The server never puts it on the bill or refuses a bill for it.
+      ...(whOn && fromId ? { placeId: fromId } : {}),
     };
     if (running.current) return;
     // Kept, with its key and the waiting mark, before it goes: a reload or another page while "Saving…" shows finds it.
@@ -474,6 +513,17 @@ export default function NewBill({ ctx }) {
             )}
           </div>
         )}
+        {whOn && (() => {
+          const used = lines.filter((l) => byId.get(l.productId));
+          const allPieces = used.length > 0 && used.every((l) => byId.get(l.productId).trackSerials);
+          return allPieces ? <p className="small muted goods-from">Goods from: each piece leaves the warehouse it is in.</p> : (
+            <div className="goods-from">
+              <PlacePick id="goods-from" label="Goods from" places={openPlaces} value={fromId}
+                onChange={(id) => { setBillPlace(id); setPlaceNote(''); }} hint="For your own record. Not on the bill." />
+              {placeNote && <p className="small" role="status">{placeNote}</p>}
+            </div>
+          );
+        })()}
         {!fpRow && fpOn && taxMode !== 'none' && <p className="small muted">Final price starts with your next bill.{' '}
           <button type="button" className="link-btn" onClick={startAgain}>Start a new bill</button></p>}
         <table className="lines">
@@ -483,7 +533,9 @@ export default function NewBill({ ctx }) {
               <BillLine key={l.key} line={l} i={i} products={list} product={byId.get(l.productId)} update={update} flags={flags} taxMode={taxMode}
                 others={elsewhere(i)} stockRound={stockRound} canAdd={ctx.isOwner} waiting={waiting} want={want}
                 productsLoading={products.loading && !products.data} productsError={products.data ? null : products.error} retryProducts={products.reload}
-                amount={preview.perLine[i]} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))} />
+                amount={preview.perLine[i]} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))}
+                wh={whOn ? { places: openPlaces, from: lineFrom(l), billFrom: fromId, usual: usualPlace, taken: roomTaken(i), owner: ctx.isOwner, name: placeName,
+                  many: lines.filter((x) => x.productId).length >= 2 } : null} />
             ))}
           </tbody>
         </table>
@@ -611,7 +663,7 @@ export const rateNote = (p, taxMode, want = null, filled = false) => {
 // Every product that has this serial in stock: two suppliers may use the same numbers, so none is taken silently.
 const findSerial = async (serial) => { const r = await get(`/units/find?serial=${encodeURIComponent(serial)}`); return r.units || (r.unit ? [r.unit] : []); };
 
-function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts, want }) {
+function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts, want, wh }) {
   const units = useLoad(async () => ({ forProduct: product?.id, ...(product?.trackSerials ? await get(`/products/${product.id}/units`) : { units: [] }) }), [product?.id, stockRound]);
   // Only a list loaded for this very product may take pieces off the line (not the list of the product picked before).
   const inStockIds = units.data && !units.loading && product?.trackSerials && units.data.forProduct === product.id ? units.data.units.map((u) => u.id) : null;
@@ -637,11 +689,11 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
     const p = products.find((x) => x.id === id);
     if (serial) { // a serial number typed in full: that very piece, unless another line already has it
       const elsewhereLine = others.units.get(serial.unitId);
-      update(i, { typed: null, productId: id, designId: serial.designId, rate: '', typedRate: false, unitIds: elsewhereLine ? [] : [serial.unitId], ...keep(p) });
+      update(i, { typed: null, productId: id, designId: serial.designId, rate: '', typedRate: false, unitIds: elsewhereLine ? [] : [serial.unitId], placeId: '', ...keep(p) });
       return;
     }
     if (id === line.productId) { update(i, { typed: null }); return; }
-    update(i, { typed: null, productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: '', typedRate: false, unitIds: [], ...keep(p) });
+    update(i, { typed: null, productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: '', typedRate: false, unitIds: [], placeId: '', ...keep(p) });
   };
   const free = (units.data?.units || []).filter((u) => u.variantId === line.designId);
   const asked = parseQty(line.qty) || 0;
@@ -663,7 +715,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
             return { note: stockNote(left, others.product.has(p.id), p.stockMilli), disabled, why, price };
           }} />
         {designs.length > 1 && (
-          <select aria-label={`Line ${i + 1} design`} aria-invalid={!line.designId || undefined} value={line.designId} onChange={(e) => update(i, { designId: e.target.value, unitIds: [] })}>
+          <select aria-label={`Line ${i + 1} design`} aria-invalid={!line.designId || undefined} value={line.designId} onChange={(e) => update(i, { designId: e.target.value, unitIds: [], placeId: '' })}>
             <option value="">Pick the design…</option>
             {designs.map((d) => {
               const left = designLeft(d);
@@ -677,7 +729,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
               const onLine = others.units.get(u.id);
               return (
                 <label key={u.id} className={onLine ? 'muted' : ''}><input type="checkbox" checked={line.unitIds.includes(u.id)} disabled={Boolean(onLine)}
-                  onChange={(e) => update(i, { unitIds: e.target.checked ? [...line.unitIds, u.id] : line.unitIds.filter((x) => x !== u.id) })} /> {u.serial}{onLine ? ` (already on line ${onLine})` : ''}</label>
+                  onChange={(e) => update(i, { unitIds: e.target.checked ? [...line.unitIds, u.id] : line.unitIds.filter((x) => x !== u.id) })} /> {u.serial}{wh && u.placeName ? ` · ${u.placeName}` : ''}{onLine ? ` (already on line ${onLine})` : ''}</label>
               );
             })}
             {units.loading && !units.data && <span className="muted">Loading the serial numbers…</span>}
@@ -691,6 +743,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
             ? `Only ${qty(Math.max(0, designLeft(design)))} left after line ${(others.linesOf.get(product.id) || []).join(' and ')}.`
             : `Only ${qty(design.stockMilli)} in stock.`} {negativeOk ? 'Stock will go below zero.' : 'Lower the quantity, or add the stock you received first. This bill stays here while you do.'}</div>
         )}
+        {wh && product && !product.trackSerials && design && <RoomLine line={line} i={i} design={design} asked={asked} wh={wh} update={update} />}
         {product && !product.trackSerials && others.linesOf.has(product.id) && <div className="small muted">Also on line {others.linesOf.get(product.id).join(' and ')} of this bill.</div>}
       </td>
       <td className="c-qty" data-label="Qty">{product?.trackSerials ? <span className="qty-fixed">{line.unitIds.length}</span>
@@ -710,5 +763,63 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
       <td className="num pad c-amt" data-label="Amount (₹)">{amount == null ? '—' : formatPaise(amount)}</td>
       <td className="c-remove"><button type="button" className="icon-btn" aria-label={`Remove line ${i + 1}`} onClick={remove}><span aria-hidden="true">×</span><span className="only-phone"> Remove this line</span></button></td>
     </tr>
+  );
+}
+
+/**
+ * Warehouses on a counted line, for the owner's own record (never on the bill, never stopping it). Too few in the room
+ * the line goes from: one button for a room that has enough. Otherwise, once the bill has two or more products, a
+ * button to take this one product from another room. After a tap: "✓ From Godown. [Undo]", with the focus on Undo.
+ */
+function RoomLine({ line, i, design, asked, wh, update }) {
+  const undoRef = useRef(null);
+  const tapped = useRef(false);
+  const [said, setSaid] = useState('');
+  const [choosing, setChoosing] = useState(false);
+  useEffect(() => { if (tapped.current && line.placeId) { tapped.current = false; undoRef.current?.focus(); } }, [line.placeId]);
+  const take = (id) => { tapped.current = true; setChoosing(false); setSaid(`From ${wh.name(id)}.`); update(i, { placeId: id }); };
+  const room = (id) => (design.places?.find((x) => x.placeId === id)?.stockMilli ?? 0) - (wh.taken.get(`${design.id}|${id}`) || 0);
+  const short = (id) => (wh.owner ? room(id) < (asked || 0) : (design.short || []).includes(id));
+  if (line.placeId) {
+    return (
+      <div className="place-note">✓ From {wh.name(line.placeId)}.{' '}
+        <button type="button" ref={undoRef} className="link-btn" aria-label={`Line ${i + 1}, undo ${wh.name(line.placeId)}`} onClick={() => { setSaid(''); update(i, { placeId: '' }); }}>Undo</button>
+        <span className="visually-hidden" role="status">{said}</span>
+      </div>
+    );
+  }
+  const from = wh.from;
+  const others = wh.places.filter((p) => p.id !== from);
+  let offer = null;
+  if (asked > 0 && short(from)) {
+    if (wh.owner) {
+      const enough = others.filter((p) => room(p.id) >= asked);
+      offer = enough.find((p) => p.isUsual) || enough.sort((a, b) => room(b.id) - room(a.id))[0] || null;
+    } else {
+      const notShort = others.filter((p) => !short(p.id));
+      offer = notShort.find((p) => p.isUsual) || notShort.sort((a, b) => a.name.localeCompare(b.name))[0] || null;
+    }
+  }
+  if (offer) {
+    return (
+      <div className="place-note">
+        {wh.owner ? `${wh.name(from)} shows ${qty(room(from))}.` : `${wh.name(from)} may not have enough.`}{' '}
+        <button type="button" className="btn small" onClick={() => take(offer.id)}>Take from {offer.name}</button>{wh.owner ? ` it shows ${qty(room(offer.id))}` : ''}
+      </div>
+    );
+  }
+  if (!wh.many) return null;
+  if (others.length === 1) {
+    return <div className="place-note"><button type="button" className="btn small" onClick={() => take(others[0].id)}>Take from {others[0].name}</button></div>;
+  }
+  return (
+    <div className="place-note">
+      {!choosing ? <button type="button" className="btn small" aria-expanded={false} onClick={() => setChoosing(true)}>Take from another warehouse</button> : (
+        <div role="group" aria-label={`Line ${i + 1}, take from`}>
+          {others.map((p) => <button key={p.id} type="button" className="btn small" onClick={() => take(p.id)}>{p.name}</button>)}
+          <button type="button" className="link-btn" onClick={() => setChoosing(false)}>Cancel</button>
+        </div>
+      )}
+    </div>
   );
 }

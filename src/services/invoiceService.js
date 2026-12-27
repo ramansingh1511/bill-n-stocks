@@ -4,6 +4,20 @@ import { computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, STAT
 import { bodyHash } from '../repositories/requestKeys.js';
 import { checkDateRange, checkPastDate, dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
 import { INVOICE_META_FIELDS, cleanText } from '../../shared/validate.js';
+import * as W from '../repositories/places.js';
+
+/**
+ * The bill as its fingerprint sees it: without the warehouse (placeId, and each line's placeId), which is never part of
+ * the bill. Keys are deleted, not set to undefined, so the text is the same as from a page that knows nothing of
+ * warehouses. A line that isn't an object is left as it is, for the bill's own check to answer.
+ */
+function withoutPlaces(body) {
+  if (!body || typeof body !== 'object') return body;
+  const copy = { ...body };
+  delete copy.placeId;
+  if (Array.isArray(copy.lines)) copy.lines = copy.lines.map((l) => { if (!l || typeof l !== 'object' || Array.isArray(l)) return l; const c = { ...l }; delete c.placeId; return c; });
+  return copy;
+}
 
 const MAX_LINES = 100;
 const PREFIX = { gst: 'GST', ng: 'NG' }; // "GST/26-27/0001": 16 characters at most, as the GST rules ask
@@ -68,12 +82,12 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
     },
 
     async createOnce(user, body) {
-      const { shop, flags } = await cache.get(user.shopId);
+      const { shop, flags, features } = await cache.get(user.shopId);
       const { catalog, customers, invoices } = await shopRepos(user.shopId);
       const book = body.book;
       const clientKey = String(body.clientKey || '');
       if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientKey)) throw badRequest('Reload the page and try again (bill key missing).');
-      const requestHash = bodyHash(body, ['clientKey', 'whatsapp', 'startedBy', 'expectedTotalPaise']); // who started it, and the total shown, are not part of the bill
+      const requestHash = bodyHash(withoutPlaces(body), ['clientKey', 'whatsapp', 'startedBy', 'expectedTotalPaise']); // who started it, and the total shown, are not part of the bill
       // The same Save sent again (a retry) gets the first bill back. If the bill was changed in between, the first
       // one stands and the change is not taken: say so, never "saved".
       const replay = async (inv) => {
@@ -199,6 +213,15 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         for (const s of l.serials) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: s.rowId, status: 'sold', invoiceId: inv.id }));
       }
       statements.push(invoices.numberStatement(inv.id));
+      // Warehouses: the record of which place the goods left, added at the end of the same batch. A place that isn't
+      // usable, closed or another shop's is simply not used: it never refuses or changes the bill.
+      const billPlace = W.cleanPlaceId(body.placeId);
+      const linePlaces = lines.map((l) => W.cleanPlaceId(l.placeId));
+      if (features?.warehouses || billPlace || linePlaces.some(Boolean)) {
+        statements.push(...W.sale({ shopId: user.shopId, invoiceId: inv.id, placeId: billPlace, userId: user.id, userName: user.name, now,
+          lines: sums.lines.map((l, i) => ({ productRowId: l.productRowId, variantRowId: l.variantRowId, qtyMilli: l.qtyMilli, placeId: linePlaces[i],
+            unitRowIds: l.serials.length ? l.serials.map((x) => x.rowId) : undefined })) }));
+      }
       try {
         await invoices.run(statements);
       } catch (e) {
@@ -278,6 +301,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const inv = await invoices.get(user.shopId, String(id));
       if (!inv) throw notFound('That bill does not exist.');
       if (inv.status === 'cancelled') throw conflict('already_cancelled', 'This bill is already cancelled.');
+      const { features } = await cache.get(user.shopId);
       const now = clock.now();
       const statements = [invoices.cancelStatement({ shopId: user.shopId, id: inv.id, reason, userId: user.id, userName: user.name, now })];
       const units = await catalog.unitsByIds(user.shopId, inv.items.flatMap((it) => it.serials.map((s) => s.id)));
@@ -288,6 +312,8 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       for (const u of units) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: u.rowId, status: 'in_stock', invoiceId: null }));
       statements.push(invoices.dailyStatement({ shopId: user.shopId, book: inv.book, date: inv.date, sign: -1, inv }));
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'bill_cancelled', target: inv.number, detail: { reason }, now }));
+      // Warehouses: goods go back to the place they really left (after the pieces are back in stock, above).
+      if (features?.warehouses) statements.push(...W.cancel({ shopId: user.shopId, invoiceId: inv.id, note: reason, userId: user.id, userName: user.name, now }));
       try {
         await invoices.run(statements);
       } catch (e) {

@@ -171,3 +171,24 @@ Since 27 Dec 2026 a product can have no sale price yet (added with stock from a 
 of the app reads such a product as ₹0 and would bill it at ₹0. Before putting an older version up again, the owner of
 each shop opens Products, where a line names every product with no price yet (the same list is at
 `GET /api/products/without-price` for the signed-in owner), and adds their prices first.
+
+## Warehouses, and going back to the version before them
+
+Since 27 Dec 2026 the administrator can switch on **Warehouses** for one shop at a time (Shops, Manage, Extra
+features). It is off for every shop until switched on. With it off, a shop's screens, bills and stock work exactly as
+before. With it on, the owner keeps a private record of which room or godown goods are in; it never shows on a bill,
+a print, a PDF, a WhatsApp copy or a GST file, and it never stops a bill. The update adds three tables and one empty
+column to each shop's database the next time the shop is used. Nothing existing is changed.
+
+**To go back to the version before warehouses** (roll-back), if something goes wrong on the live site:
+
+1. In the admin portal, switch Warehouses off for each shop that has it on (Shops, Manage, Extra features). This
+   counts everything back into the shop's first warehouse; totals don't change. If you forget, stock and bills are
+   still right; only the warehouse record misses the sales made while the older version runs.
+2. In Render, open the service, then **Events** (or **Deploys**), find the deploy before the warehouses one, and press
+   **Rollback** on it. Or, on GitHub, revert the merge commit on `main`; Render deploys the result by itself.
+3. Nothing in the databases needs undoing. The older version runs on a database that already has the new tables (it
+   was tried: bills, cancels, deliveries with serial numbers, corrections, history and activity all work), and it
+   simply doesn't use them.
+4. Coming forward again later: deploy the newer version. Switching Warehouses on again starts the record afresh in
+   the first warehouse.

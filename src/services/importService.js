@@ -6,6 +6,7 @@ import { dayOf, printDate } from '../../shared/dates.js';
 import { createHash } from 'node:crypto';
 import { FIELDS, IMPORT_LIMITS, NEAR, UNITS, alike, amountOk, billKey, checkRows, keyOf, nameKey, rateOf, unitOf } from '../../shared/importCsv.js';
 import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
+import * as W from '../repositories/places.js';
 
 // Stock from a file (plan step 2). The browser reads the file; the owner checks and settles every row on the check
 // screen; then one save adds it all in one atomic batch, or nothing. The server reads every value again with the same
@@ -262,13 +263,16 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
 
     async saveOnce(user, body) {
       await canImport(user);
-      const { imports, audit, requestKeys } = await shopRepos(user.shopId);
+      const { imports, audit, requestKeys, places } = await shopRepos(user.shopId);
+      const { features } = await cache.get(user.shopId);
+      // Warehouses: one place for the whole file; the answer names the place it really went to, read from the record.
+      const withInto = async (r) => (features?.warehouses && r?.receiptId ? { ...r, into: await places.receiptPlace(user.shopId, r.receiptId) } : r);
       if (isRequestKey(body.requestKey)) {
         const hit = await requestKeys.find(user.shopId, body.requestKey, 'stock_import');
         if (hit) {
           if (!hit.sameKind) throw badRequest('Reload the page and try again (request key reused).');
           if (hit.bodyHash && hit.bodyHash !== bodyHash(body)) throw conflict('repeat_changed', `This stock was already saved a moment ago, before your change: ${hit.result.summary}. Your change was not saved. Open Stock to see it.`, { summary: hit.result.summary });
-          return { ...hit.result, replayed: true };
+          return withInto({ ...hit.result, replayed: true });
         }
       } else throw badRequest('Reload the page and try again (request key missing).');
       await limiter.enforce(`import-save:${user.shopId}`, 20, HOUR, 'Too many saves from a file in an hour. Please wait a few minutes.');
@@ -286,6 +290,9 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
       const now = clock.now();
       const receiptId = publicId();
       const st = [];
+      const placeId = W.cleanPlaceId(body.placeId);
+      const warehouses = Boolean(features?.warehouses || placeId);
+      const unitPlace = warehouses ? W.unitPlace(user.shopId, placeId) : null;
       const switched = new Set();
       const plan = []; // { pid, designs: Map(textLower → stored design), group }
       for (const p of a.products) {
@@ -313,7 +320,7 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
           const back = a.comeBack.get(pid) || new Map();
           for (const s of l.serials) {
             const rowId = back.get(s.toLowerCase());
-            st.push(rowId ? imports.unitBack({ shopId: user.shopId, unitRowId: rowId, pid, design, now }) : imports.unitIn({ shopId: user.shopId, pid, design, serial: s, now }));
+            st.push(rowId ? imports.unitBack({ shopId: user.shopId, unitRowId: rowId, pid, design, now, place: unitPlace }) : imports.unitIn({ shopId: user.shopId, pid, design, serial: s, now, place: unitPlace }));
           }
         }
         // What the owner settled is remembered for this supplier, now that it is saved.
@@ -330,6 +337,7 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
       const summary = `${formatQty(Math.round(pieces * 1000))} ${pieces === 1 ? 'piece' : 'pieces'}${a.bill.supplier ? ` from ${a.bill.supplier.replace(/\.$/, '')}` : ''}${a.bill.billNo ? `, bill ${a.bill.billNo}` : ''}.${newProducts ? ` ${newProducts} new ${newProducts === 1 ? 'product' : 'products'}` : ''}${newDesigns ? `${newProducts ? ',' : ''} ${newDesigns} new ${newDesigns === 1 ? 'design' : 'designs'}` : ''}${newProducts || newDesigns ? '.' : ''}`;
       const result = { receiptId, pieces, lines, newProducts, newDesigns, summary };
       st.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_import', result, now, bodyHash(body)));
+      if (warehouses) st.push(...W.delivery({ shopId: user.shopId, receiptPublicId: receiptId, placeId, now }));
       try {
         await imports.run(st);
       } catch (e) {
@@ -348,7 +356,7 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
         throw e;
       }
       log.info?.('stock imported', { lines, pieces, newProducts, newDesigns });
-      return result;
+      return withInto(result);
     },
   };
 

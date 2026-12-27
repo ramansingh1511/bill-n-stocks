@@ -14,6 +14,7 @@ import ProductHistory from './pages/ProductHistory.jsx';
 import Products from './pages/Products.jsx';
 import Settings from './pages/Settings.jsx';
 import AdminShops from './pages/AdminShops.jsx';
+import Warehouses from './pages/Warehouses.jsx';
 
 /** The current page from the address after #, like #bill/abc123. */
 function useRoute() {
@@ -174,12 +175,15 @@ function Shell() {
   else if (page === 'stock') body = <Stock ctx={ctx} />;
   else if (page === 'stock-file') body = <StockFile ctx={ctx} />;
   else if (page === 'product' && arg) body = <ProductHistory ctx={ctx} id={arg} />;
+  else if (page === 'warehouses' && me.warehouses) body = isOwner ? <Warehouses ctx={ctx} /> : <div className="page"><h1>Warehouses</h1><p>Only the shop owner can see warehouses.</p></div>;
   else if (page === 'products' && isOwner) body = <Products ctx={ctx} />;
   else if (page === 'settings' && isOwner) body = <Settings ctx={ctx} />;
   else body = <Dashboard ctx={ctx} />;
   if (!isAdmin) body = <Fragment key={pageKey}>{body}</Fragment>;
 
-  const nav = isAdmin ? [['shops', 'Shops']] : [...SHOP_NAV, ...(isOwner ? OWNER_NAV : [])];
+  // Warehouses: the owner's own record, in the menu after Stock while the administrator has it switched on.
+  const shopNav = isOwner && me.warehouses ? SHOP_NAV.flatMap((x) => (x[0] === 'stock' ? [x, ['warehouses', 'Warehouses']] : [x])) : SHOP_NAV;
+  const nav = isAdmin ? [['shops', 'Shops']] : [...shopNav, ...(isOwner ? OWNER_NAV : [])];
   const current = page || (isAdmin ? 'shops' : 'dashboard');
   return (
     <div className="shell">

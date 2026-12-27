@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ApiError, get, newClientKey } from '../api.js';
 import { go } from '../App.jsx';
 import { BackButton, ErrorBox, Segmented, money, plural, qty, todayIso } from '../ui.jsx';
+import { PlacePick, usualOf } from '../places.jsx';
 import { useConfirm } from '../dialog.jsx';
 import { GST_RATES_BP, formatRate, parseRupees, withGst } from '../../../shared/gst.js';
 import { printDate } from '../../../shared/dates.js';
@@ -85,7 +86,11 @@ export default function StockFile({ ctx }) {
   const hasPrices = w.prices || w.rows.some((r) => 'cost' in r || 'salePrice' in r);
 
   useEffect(() => { if (w.rows.length) keep(me, w); }, [w]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { get('/products?all=1').then((r) => setAll(r.products)).catch(() => setAll([])); }, []);
+  // Warehouses (only while the administrator has them on): one warehouse for the whole file, starting on the usual one.
+  const [places, setPlaces] = useState(null);
+  useEffect(() => { get('/products?all=1').then((r) => { setAll(r.products); setPlaces(r.places || null); }).catch(() => setAll([])); }, []);
+  const intoId = places ? (places.some((x) => x.id === w.placeId) ? w.placeId : usualOf(places)?.id) : null;
+  const intoName = places?.find((x) => x.id === intoId)?.name || '';
 
   const shownProducts = check?.result?.products || [];
   const isNewByCheck = (text) => Boolean(shownProducts.find((p) => p.text === text)?.isNew);
@@ -95,6 +100,7 @@ export default function StockFile({ ctx }) {
     newProducts: Object.entries(x.newProducts).filter(([text]) => x.choices[text]?.new || isNewByCheck(text))
       .map(([text, n]) => ({ text, ...n, priceIncludesTax: (x.mode || (finalDefault ? 'final' : 'extra')) === 'final' })),
     switchOn: x.switchOn, seen: x.seen, pricesIncludeTax: (x.mode || (finalDefault ? 'final' : 'extra')) === 'final',
+    ...(intoId ? { placeId: intoId } : {}),
   });
   const bodyText = JSON.stringify(body());
   const current = check && check.for === bodyText && !checkFailed ? check.result : null; // a finished check of exactly this
@@ -214,7 +220,7 @@ export default function StockFile({ ctx }) {
     }
     if (r.ok) {
       keep(me, null);
-      window.sessionStorage.setItem('stock-flash', `Saved. ${r.body.summary}`);
+      window.sessionStorage.setItem('stock-flash', `Saved. ${r.body.summary}${r.body.into && places?.length > 1 ? ` Into ${r.body.into}.` : ''}`);
       go('stock');
       return;
     }
@@ -303,6 +309,12 @@ export default function StockFile({ ctx }) {
               </>}
             </section>
 
+            {places?.length > 1 && (
+              <section className="card">
+                <PlacePick id="file-into" label="Goods come into" places={places} value={intoId} disabled={!shown || waiting} onChange={(id) => setW((x) => ({ ...x, placeId: id }))}
+                  hint="The whole file goes into one warehouse. Part of it belongs elsewhere? Move it afterwards with Move stock." />
+              </section>
+            )}
             <section className="card">
               <h2>The supplier's bill</h2>
               <div className="import-grid">
@@ -372,7 +384,7 @@ export default function StockFile({ ctx }) {
       </fieldset>
       <ErrorBox error={error} />
       <div className="save-bar card">
-        <div>{t ? plural(t.pieces, 'piece') : ''}{checking && !waiting ? ' · Checking…' : ''}
+        <div>{t ? plural(t.pieces, 'piece') : ''}{t && places?.length > 1 && intoName ? ` into ${intoName}` : ''}{checking && !waiting ? ' · Checking…' : ''}
           <div className="small">{waiting ? 'Waiting for an answer. The stock on this page is kept as it was sent.'
             : checkFailed ? `${checkFailed.message || 'The check didn\'t finish.'}`
               : needCount ? `${plural(needCount, 'thing needs', 'things need')} you`

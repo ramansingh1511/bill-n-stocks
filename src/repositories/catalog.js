@@ -1,4 +1,5 @@
 import { publicId } from '../lib/ids.js';
+import { EXTRA_SQL } from './places.js';
 
 // SQL for products, their designs (variants), serial-numbered pieces, deliveries and the stock history.
 // Every query names the shop, so one shop can never read or change another's stock.
@@ -11,6 +12,9 @@ const toProduct = (r) => ({
   isLow: Number(r.is_low) === 1, version: Number(r.version), designs: [],
 });
 const toVariant = (r) => ({ id: r.public_id, rowId: Number(r.id), productRowId: Number(r.product_id), design: r.design, stockMilli: Number(r.stock_milli), active: Number(r.active) === 1 });
+
+/** A piece's warehouse: its own if open, else the first (u is stock_units). */
+const PIECE_PLACE = "COALESCE((SELECT id FROM places WHERE id = u.place_id AND state = 'open'), (SELECT id FROM places WHERE shop_id = u.shop_id AND is_first = 1 AND state = 'open'))";
 
 function attach(products, variants) {
   const byRow = new Map(products.map((p) => [p.rowId, p]));
@@ -27,6 +31,20 @@ export function catalogRepo(db) {
         db.all(`SELECT * FROM variants WHERE shop_id = ? ${includeInactive ? '' : 'AND active = 1'} ORDER BY product_id, design`, shopId),
       ]);
       return attach(p.map(toProduct), v.map(toVariant));
+    },
+    /** The products, their designs, and the warehouses' record, all read at one moment (warehouses on). */
+    async listWithPlaces(shopId, { includeInactive = false } = {}) {
+      const [p, v, pl, e] = await db.readBatch([
+        [`SELECT * FROM products WHERE shop_id = ? ${includeInactive ? '' : 'AND active = 1'} ORDER BY name_key`, shopId],
+        [`SELECT * FROM variants WHERE shop_id = ? ${includeInactive ? '' : 'AND active = 1'} ORDER BY product_id, design`, shopId],
+        ["SELECT public_id, name, is_first, is_usual, id FROM places WHERE shop_id = ? AND state = 'open' ORDER BY is_first DESC, name_key", shopId],
+        [EXTRA_SQL, shopId, shopId],
+      ]);
+      return {
+        products: attach(p.rows.map(toProduct), v.rows.map(toVariant)),
+        places: pl.rows.map((r) => ({ rowId: Number(r.id), id: r.public_id, name: r.name, isFirst: Number(r.is_first) === 1, isUsual: Number(r.is_usual) === 1 })),
+        extra: e.rows.map((r) => ({ variantRowId: Number(r.variant_id), placeRowId: Number(r.place_id), stockMilli: Number(r.stock_milli) })),
+      };
     },
     async getProduct(shopId, pid) {
       const r = await db.get('SELECT * FROM products WHERE public_id = ? AND shop_id = ?', pid, shopId);
@@ -57,8 +75,15 @@ export function catalogRepo(db) {
      * Saves product details if it is still at `version`, adds new designs and switches designs on or off, in one
      * write transaction. Returns false when someone else saved first; nothing is written then.
      */
-    updateProduct(shopId, rowId, version, f, { addDesigns = [], setActive = [] }, now, audit) {
+    updateProduct(shopId, rowId, version, f, { addDesigns = [], setActive = [], after = [] }, now, audit) {
       return db.transaction(async (tx) => {
+        // Warehouses: before serial numbers are switched, the product is counted into the first place. That reads the
+        // product's setting as it is now, so it runs before the change, once the version is known to be the one shown.
+        if (after.length) {
+          const cur = await tx.get('SELECT version FROM products WHERE id = ? AND shop_id = ?', rowId, shopId);
+          if (!cur || Number(cur.version) !== version) return false;
+          await tx.batch(after);
+        }
         const r = await tx.run(`UPDATE products SET name = ?, name_key = ?, sku = ?, hsn = ?, unit = ?, gst_rate_bp = ?, price_paise = ?, price_set = ${f.pricePaise == null ? 0 : 1},
           price_includes_tax = ?, track_serials = ?, low_stock_milli = ?, active = ?, version = version + 1, updated_at = ?
           WHERE id = ? AND shop_id = ? AND version = ?`,
@@ -92,18 +117,20 @@ export function catalogRepo(db) {
      * Pieces in stock with this serial number (any capitals), or ending with it (4 characters or more): "0252" finds
      * "F 118 2GL-0252". The whole number first; one row per piece, so a number two products share is never picked silently.
      */
-    async unitsBySerial(shopId, serial) {
-      const rows = await db.all(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design, p.public_id AS product_pid, p.name
-        FROM stock_units u JOIN variants v ON v.id = u.variant_id JOIN products p ON p.id = u.product_id
+    async unitsBySerial(shopId, serial, { places = false } = {}) {
+      const rows = await db.all(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design, p.public_id AS product_pid, p.name${places ? `, pl.public_id AS place_pid, pl.name AS place_name` : ''}
+        FROM stock_units u JOIN variants v ON v.id = u.variant_id JOIN products p ON p.id = u.product_id${places ? ` LEFT JOIN places pl ON pl.id = ${PIECE_PLACE}` : ''}
         WHERE u.shop_id = ? AND u.status = 'in_stock' AND p.active = 1
           AND (u.serial = ? COLLATE NOCASE OR (length(?) >= 4 AND lower(u.serial) LIKE '%' || lower(?) ESCAPE '\\'))
         ORDER BY u.serial = ? COLLATE NOCASE DESC, p.name_key, u.serial LIMIT 10`, shopId, serial, serial, serial.replace(/[\\%_]/g, (c) => `\\${c}`), serial);
-      return rows.map((r) => ({ unitId: r.public_id, serial: r.serial, designId: r.variant_pid, design: r.design, productId: r.product_pid, productName: r.name }));
+      return rows.map((r) => ({ unitId: r.public_id, serial: r.serial, designId: r.variant_pid, design: r.design, productId: r.product_pid, productName: r.name,
+        ...(places ? { placeId: r.place_pid ?? null, placeName: r.place_name ?? null } : {}) }));
     },
-    async unitsInStock(shopId, productRowId) {
-      const rows = await db.all(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design FROM stock_units u JOIN variants v ON v.id = u.variant_id
+    async unitsInStock(shopId, productRowId, { places = false } = {}) {
+      const rows = await db.all(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design${places ? ', pl.public_id AS place_pid, pl.name AS place_name' : ''} FROM stock_units u JOIN variants v ON v.id = u.variant_id
+        ${places ? `LEFT JOIN places pl ON pl.id = ${PIECE_PLACE}` : ''}
         WHERE u.shop_id = ? AND u.product_id = ? AND u.status = 'in_stock' ORDER BY v.design, u.serial`, shopId, productRowId);
-      return rows.map((r) => ({ id: r.public_id, serial: r.serial, variantId: r.variant_pid, design: r.design }));
+      return rows.map((r) => ({ id: r.public_id, serial: r.serial, variantId: r.variant_pid, design: r.design, ...(places ? { placeId: r.place_pid ?? null, placeName: r.place_name ?? null } : {}) }));
     },
     /**
      * The product's pieces with these serial numbers, any capitals: { serial (as stored), status, rowId }. A piece
@@ -149,15 +176,20 @@ export function catalogRepo(db) {
     receiptInsert: ({ receiptId, shopId, supplier, billNo, billDate, note, userId, now, billKey = null, billPart = null }) => [
       'INSERT INTO stock_receipts (public_id, shop_id, supplier, bill_no, bill_date, note, created_by, created_at, bill_key, bill_part) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       receiptId, shopId, supplier, billNo, billDate, note, userId, now, billKey, billKey ? billPart : null],
-    unitInsert: ({ shopId, variantRowId, productRowId, serial, now }) => [
-      'INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at) VALUES (?, ?, ?, ?, ?, ?)',
-      publicId(), shopId, variantRowId, productRowId, serial, now],
+    /** place: [sql, ...args] for the piece's warehouse (only while warehouses are on; the statement is as before without it). */
+    unitInsert: ({ shopId, variantRowId, productRowId, serial, now, place = null }) => (place
+      ? [`INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at, place_id) VALUES (?, ?, ?, ?, ?, ?, ${place[0]})`,
+        publicId(), shopId, variantRowId, productRowId, serial, now, ...place.slice(1)]
+      : ['INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at) VALUES (?, ?, ?, ?, ?, ?)',
+        publicId(), shopId, variantRowId, productRowId, serial, now]),
     /** A piece taken off stock by a correction, back in stock with its own row, so its history stays one piece's. */
-    unitBack: ({ shopId, unitRowId, variantRowId, now }) => [
-      // No condition on the status: if another device put it back first, the database refuses (units_back_once) and
-      // the whole delivery is undone, so the stock can't count the piece twice.
-      "UPDATE stock_units SET status = 'in_stock', variant_id = ?, invoice_id = NULL, added_at = ? WHERE id = ? AND shop_id = ?",
-      variantRowId, now, unitRowId, shopId],
+    // No condition on the status: if another device put it back first, the database refuses (units_back_once) and
+    // the whole delivery is undone, so the stock can't count the piece twice.
+    unitBack: ({ shopId, unitRowId, variantRowId, now, place = null }) => (place
+      ? [`UPDATE stock_units SET status = 'in_stock', place_id = ${place[0]}, variant_id = ?, invoice_id = NULL, added_at = ? WHERE id = ? AND shop_id = ?`,
+        ...place.slice(1), variantRowId, now, unitRowId, shopId]
+      : ["UPDATE stock_units SET status = 'in_stock', variant_id = ?, invoice_id = NULL, added_at = ? WHERE id = ? AND shop_id = ?",
+        variantRowId, now, unitRowId, shopId]),
     unitStatus: ({ shopId, unitRowId, status, invoiceId = null }) => [
       'UPDATE stock_units SET status = ?, invoice_id = ? WHERE id = ? AND shop_id = ?', status, invoiceId, unitRowId, shopId],
     run: (statements) => db.batch(statements),
