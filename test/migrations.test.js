@@ -44,6 +44,6 @@ test('WhatsApp tables arrive in existing databases without touching their data',
     await migrate(main, 'main');
     assert.ok(await main.get("SELECT 1 FROM sqlite_master WHERE name = 'whatsapp_settings'"));
     const names = (await main.all('SELECT name FROM schema_migrations ORDER BY name')).map((r) => r.name);
-    assert.deepEqual(names, ['001_init.sql', '002_gst_for_buyers_without_gstin.sql', '003_whatsapp.sql']);
+    assert.deepEqual(names, ['001_init.sql', '002_gst_for_buyers_without_gstin.sql', '003_whatsapp.sql', '004_whatsapp_checks.sql']);
   } finally { shop.close(); main.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

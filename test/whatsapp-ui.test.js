@@ -27,13 +27,22 @@ test('screens: the owner connects WhatsApp in Settings; a bill goes out with "Se
     assert.ok(page.text().includes('Hello {{1}}, thank you for shopping at {{2}}. Your bill {{3}} for {{4}} is attached as a PDF.'), 'the exact template to submit');
     await page.fill('Phone number ID', FAKE.phoneNumberId);
     await page.fill('WhatsApp Business Account ID', FAKE.wabaId);
+    await page.waitText('Before you start');
+    await page.waitText("Don't use the shop's everyday WhatsApp number.");
     await page.fill('Access key', 'EAAwrongkey00000000000000000000000');
+    await page.click('Connect WhatsApp');
+    await page.waitText('Type a 6-digit PIN.');
+    await page.fill('6-digit PIN', '123456');
     await page.click('Connect WhatsApp');
     await page.waitText('it is wrong or has expired');
     await page.fill('Access key', FAKE.token);
     await page.fill('App secret', FAKE.appSecret);
     await page.click('Connect WhatsApp');
-    await page.waitText('WhatsApp is connected.');
+    await page.waitText('WhatsApp is connected. Send a test message to check it.');
+    assert.ok(meta.state.registered.has(FAKE.phoneNumberId), 'the number is registered for sending');
+    assert.ok(meta.state.subscribed.has(FAKE.wabaId), 'the app asked for delivery reports');
+    await page.waitText('One step left: delivery reports');
+    await page.waitText('No report received yet.');
     await page.waitText(FAKE.displayNumber);
     await page.waitText('Approved');
     assert.ok(!page.text().includes(FAKE.token), 'the key is never shown again');
@@ -53,7 +62,7 @@ test('screens: the owner connects WhatsApp in Settings; a bill goes out with "Se
     await page.click('Save bill');
     await page.waitText('saved');
     await srv.whatsapp.drain();
-    await page.waitText('Sent to +91 98765 43210', 8000);
+    await page.waitText('Given to WhatsApp, not confirmed yet to +91 98765 43210', 8000);
     assert.equal(meta.sends().length, 2); // the test message and the bill
 
     // Send again asks first, because the customer would get it twice.

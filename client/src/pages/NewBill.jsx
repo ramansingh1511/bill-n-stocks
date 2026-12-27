@@ -46,14 +46,16 @@ export default function NewBill({ ctx }) {
   const unanswered = useRef(Boolean(draft?.unanswered));
   const [waiting, setWaiting] = useState(Boolean(draft?.unanswered)); // the same, for what the page shows
   const waReady = Boolean(ctx.me.whatsapp?.ready);
-  const [wa, setWa] = useState(draft?.wa || { send: Boolean(ctx.me.whatsapp?.sendByDefault), phone: '' });
+  // "Send on WhatsApp" starts ticked (when the owner chose that) only for a customer with a saved mobile number.
+  const tickFor = (c) => Boolean(ctx.me.whatsapp?.sendByDefault && c?.phone && !whatsappNumber(c.phone).error);
+  const [wa, setWa] = useState(draft?.wa || { send: false, phone: '' });
 
   // These follow the customer, but not on the first draw, so a bill kept from before comes back as it was.
   const firstDraw = useRef(true);
   useEffect(() => { if (!firstDraw.current) setCustomer(null); }, [book]);
   useEffect(() => { if (!firstDraw.current) setPlaceOfSupply(customer?.stateCode || shop.stateCode); }, [customer, shop.stateCode]);
   // The WhatsApp number is the customer's: another customer (or none) never keeps the one before's number.
-  useEffect(() => { if (!firstDraw.current) setWa((w) => ({ ...w, phone: customer?.phone || '' })); }, [customer]);
+  useEffect(() => { if (!firstDraw.current) setWa({ send: tickFor(customer), phone: customer?.phone || '' }); }, [customer]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { firstDraw.current = false; }, []);
 
   const list = products.data?.products || [];
@@ -89,7 +91,7 @@ export default function NewBill({ ctx }) {
     try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
     clientKey.current = newClientKey(); unanswered.current = false; setWaiting(false);
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
-    setWa({ send: Boolean(ctx.me.whatsapp?.sendByDefault), phone: '' });
+    setWa({ send: false, phone: '' });
   };
 
   const update = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));

@@ -99,6 +99,7 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.patch('/shop/whatsapp', owner, wrap(async (req, res) => res.json(await whatsapp.setOptions(req.user, jsonBody(req)))));
   r.post('/shop/whatsapp/template-check', owner, wrap(async (req, res) => res.json(await whatsapp.checkTemplate(req.user))));
   r.post('/shop/whatsapp/test', owner, wrap(async (req, res) => res.json(await whatsapp.sendTest(req.user, jsonBody(req)))));
+  r.get('/shop/whatsapp/problems', owner, wrap(async (req, res) => res.json(await whatsapp.problems(req.user))));
   r.post('/shop/whatsapp/disconnect', owner, wrap(async (req, res) => res.json(await whatsapp.disconnect(req.user))));
   r.get('/shop/activity', owner, wrap(async (req, res) => res.json(await shops.audit(req.user, req.query.before, req.query.limit))));
 

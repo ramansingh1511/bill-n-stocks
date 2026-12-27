@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { get } from '../api.js';
 import { ErrorBox, Field, Segmented, StatusTag, money, monthStart, todayIso, useLoad } from '../ui.jsx';
 import { checkDateRange, quickRanges } from '../../../shared/dates.js';
+import { hashQuery } from '../App.jsx';
 
 export default function Bills({ ctx }) {
   const hasGstin = Boolean(ctx.me.shop?.gstin);
@@ -11,12 +12,13 @@ export default function Bills({ ctx }) {
   const showGst = hasGstin || Boolean(oldGst.data?.invoices?.length);
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(todayIso());
-  const [status, setStatus] = useState('');
+  // 'wa': bills whose WhatsApp send didn't go or may not have, from any date (the dashboard links here).
+  const [status, setStatus] = useState(() => (hashQuery().get('wa') === 'problem' ? 'wa' : ''));
   const [q, setQ] = useState('');
   const [pages, setPages] = useState([]);
   const today = todayIso();
   const bad = checkDateRange(from, to, today); // a broken range shows its reason at the box, never an empty list
-  const query = `book=${book}&from=${from}&to=${to}&status=${status}&q=${encodeURIComponent(q)}`;
+  const query = status === 'wa' ? `book=${book}&wa=problem&q=${encodeURIComponent(q)}` : `book=${book}&from=${from}&to=${to}&status=${status}&q=${encodeURIComponent(q)}`;
   const first = useLoad(() => (bad ? Promise.resolve(null) : get(`/invoices?${query}`)), [query, Boolean(bad)], { pollMs: bad ? 0 : 20000 });
   const pickFrom = (v) => { setPages([]); setFrom(v); if (v && to && v > to && v <= today) setTo(v); }; // To moves along, so it is never before From
   const csv = (kind, label) => (bad
@@ -41,7 +43,7 @@ export default function Bills({ ctx }) {
         <Field label="Search" id="q"><input id="q" placeholder="Bill no. or customer, in the dates below" value={q} onChange={reset(setQ)} /></Field>
         <Field label="From" id="from" error={bad?.field === 'from' ? bad.message : undefined}><input id="from" type="date" max={today} value={from} onChange={(e) => pickFrom(e.target.value)} /></Field>
         <Field label="To" id="to" error={bad?.field === 'to' ? bad.message : undefined}><input id="to" type="date" min={from || undefined} max={today} value={to} onChange={reset(setTo)} /></Field>
-        <Field label="Status" id="st"><select id="st" value={status} onChange={reset(setStatus)}><option value="">All</option><option value="saved">Saved</option><option value="cancelled">Cancelled</option></select></Field>
+        <Field label="Status" id="st"><select id="st" value={status} onChange={reset(setStatus)}><option value="">All</option><option value="saved">Saved</option><option value="cancelled">Cancelled</option>{ctx.me.whatsapp?.connected !== false && <option value="wa">WhatsApp didn't go (any date)</option>}</select></Field>
       </div>
       <div className="quick-dates" role="group" aria-label="Quick dates">
         {quickRanges(today).map(([label, f, t]) => (

@@ -318,3 +318,6 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .rate-note { margin-top: 2px; }
 .stock-now { margin: 0; }
 .customer-pays { margin: 4px 0 0; }
+.copy-row { display: flex; gap: 8px; } .copy-row input { flex: 1 1 auto; min-width: 0; }
+.wa-before { border: 1px solid #f3d19c; background: #fffaf0; border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
+.wa-before ul, .wa-hook-state { margin: 6px 0 0; padding-left: 18px; }

@@ -194,17 +194,20 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
     },
 
     async list(user, q) {
-      const { invoices } = await shopRepos(user.shopId);
+      const { invoices, whatsapp } = await shopRepos(user.shopId);
       const book = q.book === 'ng' ? 'ng' : 'gst';
       const today = dayOf(clock.now());
-      const from = q.from === undefined || q.from === '' ? `${today.slice(0, 8)}01` : q.from;
+      // "WhatsApp didn't go": the bills whose newest send failed or may not have gone, from any date unless dates are given.
+      const waProblem = q.wa === 'problem';
+      const from = q.from === undefined || q.from === '' ? (waProblem ? '2000-01-01' : `${today.slice(0, 8)}01`) : q.from;
       const to = q.to === undefined || q.to === '' ? today : q.to;
       const bad = checkDateRange(String(from), String(to), '9999-12-31'); // the page keeps to past days; the server refuses only a broken range
       if (bad) throw badRequest(bad.message, { fields: { [bad.field]: bad.message } });
       const status = ['saved', 'cancelled'].includes(q.status) ? q.status : '';
       const search = typeof q.q === 'string' ? q.q.trim().slice(0, 60) : '';
       const before = typeof q.before === 'string' && /^\d{4}-\d{2}-\d{2}\d{8}$/.test(q.before) ? q.before : null;
-      const rows = await invoices.list(user.shopId, book, { from, to, status, q: search, before });
+      const ids = waProblem ? await whatsapp.problemInvoiceIds(user.shopId) : null;
+      const rows = ids && !ids.length ? [] : await invoices.list(user.shopId, book, { from, to, status, q: search, before, ids });
       const last = rows[rows.length - 1];
       return { invoices: rows.map(publicInvoice), next: rows.length === 50 && last ? `${last.date}${String(last.seq).padStart(8, '0')}` : null, from, to };
     },

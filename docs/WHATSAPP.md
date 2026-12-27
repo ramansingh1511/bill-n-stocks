@@ -27,7 +27,8 @@ template message), not the person who runs this app.
    pay for WhatsApp messages. Providers' guides say Indian accounts should be billed in rupees, can be prepaid (UPI)
    or charged to a card, and that delivery stops when a prepaid balance runs out; check this in Meta's billing page.
 2. On developers.facebook.com, create an app of type **Business** and add **WhatsApp**. Add the shop's business
-   number and confirm it with the code Meta sends. That number can't stay on the WhatsApp app on a phone.
+   number and confirm it with the code Meta sends. Use a separate number: a number already on the WhatsApp or
+   WhatsApp Business app must be deleted there first, and its chats are lost. Customers' replies don't show in this app.
 3. In **WhatsApp Manager > Message templates**, create this template and wait until it shows **Approved**:
    - Name `bill_document`, category **Utility**, language **English (en)**
    - Header: **Document**
@@ -37,9 +38,17 @@ template message), not the person who runs this app.
    generate a key with `whatsapp_business_messaging` and `whatsapp_business_management`. (The 24-hour key on the
    API Setup page works for a quick try, but runs out.)
 5. In the app: **Settings > WhatsApp**, paste the Phone number ID and WhatsApp Business Account ID (WhatsApp > API
-   Setup), the key, and the App secret (App settings > Basic). Press **Connect WhatsApp**, then **Send test message**.
+   Setup), the key, the App secret (App settings > Basic), and a **6-digit PIN**. Press **Connect WhatsApp**, then
+   **Send test message**. Connecting registers the number for sending (Meta: `POST /{phone-number-id}/register`;
+   adding and confirming a number in Meta doesn't register it, and only a program can). The PIN becomes the number's
+   two-step verification PIN, or must match it if one is set; the app doesn't store it. Meta allows 10 registrations
+   of a number in 72 hours, so changing keys later doesn't register again unless "Register the number again" is
+   ticked. Connecting also asks Meta for the WhatsApp account's delivery reports (`POST /{waba-id}/subscribed_apps`).
+   Sending stays off for staff until the template is approved (Check again).
 6. Copy the **Callback URL** and **Verify token** shown there into the app's **WhatsApp > Configuration** in Meta, and
-   subscribe to the **messages** field, so Delivered and Read show up.
+   subscribe to the **messages** field, so Sent, Delivered and Read show up. Until a report comes, a bill shows
+   "Given to WhatsApp, not confirmed yet". Settings shows when Meta confirmed the address, the last report, and
+   reports refused because the app secret doesn't match.
 
 ### Trying it with Meta's free test number
 

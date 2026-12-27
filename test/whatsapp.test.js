@@ -10,7 +10,7 @@ import { whatsappNumber } from '../shared/validate.js';
 import { whatsappMessagesRepo } from '../src/repositories/whatsapp.js';
 import { backupAll } from '../scripts/backup-db.js';
 
-const CONNECT = { phoneNumberId: FAKE.phoneNumberId, wabaId: FAKE.wabaId, accessToken: FAKE.token, appSecret: FAKE.appSecret };
+const CONNECT = { phoneNumberId: FAKE.phoneNumberId, wabaId: FAKE.wabaId, accessToken: FAKE.token, appSecret: FAKE.appSecret, pin: '123456' };
 
 /** A server wired to a fresh stand-in Meta, a shop with a product, and (unless connect: false) WhatsApp connected. */
 async function setup({ connect = true, timeoutMs = 400, mainUrl, logs } = {}) {
@@ -93,7 +93,7 @@ test('connecting: plain messages for a wrong key, a bad id and an id the key can
       ['post', '/api/shop/whatsapp/test', { phone: '9876543210' }], ['post', '/api/shop/whatsapp/disconnect', {}]]) {
       assert.equal((await ravi[m](p, b)).status, 403, `${m} ${p} is for the owner`);
     }
-    assert.deepEqual((await ravi.get('/api/me')).body.whatsapp, { ready: true, sendByDefault: false }, 'staff may send bills');
+    assert.deepEqual((await ravi.get('/api/me')).body.whatsapp, { connected: true, ready: true, sendByDefault: false }, 'staff may send bills');
   } finally { await t.close(); }
 });
 
@@ -108,7 +108,7 @@ test('a good send: the bill is saved first, then its PDF goes to the customer wi
     assert.equal(r.body.whatsapp.message.label, 'Sending');
     await srv.whatsapp.drain();
     const [m] = await t.messages(r.body.invoice.id);
-    assert.equal(m.status, 'accepted'); assert.equal(m.label, 'Sent'); assert.equal(m.to, '+91 98765 43210');
+    assert.equal(m.status, 'accepted'); assert.equal(m.label, 'Given to WhatsApp, not confirmed yet'); assert.equal(m.to, '+91 98765 43210');
     const [sent] = meta.sends();
     assert.equal(sent.json.to, '919876543210');
     assert.equal(sent.token, FAKE.token);
@@ -145,7 +145,7 @@ test('status reports: forged, for another number, for an unknown message, or to 
     assert.equal((await t.hook(statusReport({ wamid, status: 'read', timestamp: ts }), { hookId: 'no-such-hook' })).status, 404);
     await t.hook(statusReport({ wamid, status: 'read', timestamp: ts, phoneNumberId: FAKE.otherPhoneNumberId }));
     await t.hook(statusReport({ wamid: 'wamid.SOMEONE-ELSE', status: 'read', timestamp: ts }));
-    assert.equal((await t.messages(r.body.invoice.id))[0].label, 'Sent');
+    assert.equal((await t.messages(r.body.invoice.id))[0].label, 'Given to WhatsApp, not confirmed yet');
     // Not undeliverable: the reason says so.
     await t.hook(statusReport({ wamid, status: 'failed', timestamp: ts, errors: [{ code: 131026, title: 'Message undeliverable' }] }));
     const [m] = await t.messages(r.body.invoice.id);
@@ -179,7 +179,7 @@ test('not connected, switched off or a bad number: the bill is still saved, and 
     assert.equal(t.meta.sends().length, 0, 'nothing reached Meta');
     // A bill saved without choosing WhatsApp is never sent.
     await owner.patch('/api/shop/whatsapp', { enabled: true, sendByDefault: true });
-    assert.deepEqual((await owner.get('/api/me')).body.whatsapp, { ready: true, sendByDefault: true });
+    assert.deepEqual((await owner.get('/api/me')).body.whatsapp, { connected: true, ready: true, sendByDefault: true });
     await t.bill();
     await srv.whatsapp.drain();
     assert.equal(t.meta.sends().length, 0);
@@ -239,7 +239,7 @@ test('Meta slow, down or cut off: a send that may have gone is "Not sure", never
     const again = await t.owner.post(`/api/invoices/${id}/whatsapp`, { phone: '9876543210', requestKey: key() });
     assert.equal(again.status, 202);
     await srv.whatsapp.drain();
-    assert.equal((await t.messages(id))[0].label, 'Sent');
+    assert.equal((await t.messages(id))[0].label, 'Given to WhatsApp, not confirmed yet');
     await new Promise((r) => setTimeout(r, 600)); // let the hanging stand-in calls finish before closing
   } finally { await t.close(); }
 });
@@ -301,7 +301,7 @@ test('restart or sleep mid-send: waiting sends are picked up; a send cut off mid
     assert.ok(await repo.claim(shopId, 'cutoff1', now));
     srv.clock.advance(60_000);
     await srv.whatsapp.sweep();
-    assert.equal((await t.messages(b1.id))[0].label, 'Sent');
+    assert.equal((await t.messages(b1.id))[0].label, 'Given to WhatsApp, not confirmed yet');
     assert.equal((await t.messages(b2.id))[0].label, 'Sending', 'a minute is not long enough to give up on it');
     srv.clock.advance(2 * 60_000);
     await srv.whatsapp.sweep();
@@ -364,7 +364,7 @@ test('long names, Hindi text and a hundred lines: the PDF runs to several pages 
     const r = await owner.post('/api/invoices', { book: 'ng', clientKey: key(), customerId: cust.id, lines, note: 'धन्यवाद!\nThank you.', whatsapp: { send: true, phone: '9876543210' } });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     await srv.whatsapp.drain();
-    assert.equal((await t.messages(r.body.invoice.id))[0].label, 'Sent');
+    assert.equal((await t.messages(r.body.invoice.id))[0].label, 'Given to WhatsApp, not confirmed yet');
     const pdf = meta.calls.find((c) => c.path.endsWith('/media')).pdf.toString('latin1');
     assert.ok((pdf.match(/\/Type \/Page\b/g) || []).length >= 4, 'several pages');
     assert.ok(pdf.includes('NotoSansDevanagari'), 'the Hindi font is in the PDF');
@@ -385,7 +385,7 @@ test('shops stay apart: another shop cannot see, send or report on this shop\'s 
     assert.equal((await b.owner.post(`/api/invoices/${a1.id}/whatsapp`, { phone: '9876543210', requestKey: key() })).status, 400, 'not connected there');
     assert.equal((await b.owner.get('/api/shop/whatsapp')).body.connected, false);
     // The second shop connects its own number; its bills go from that number with its key only.
-    const v2 = (await b.owner.put('/api/shop/whatsapp', { phoneNumberId: FAKE.otherPhoneNumberId, accessToken: FAKE.token2, appSecret: 'b'.repeat(32) })).body;
+    const v2 = (await b.owner.put('/api/shop/whatsapp', { phoneNumberId: FAKE.otherPhoneNumberId, wabaId: FAKE.wabaId, accessToken: FAKE.token2, appSecret: 'b'.repeat(32), pin: '654321' })).body;
     assert.notEqual(v2.webhookUrl, t.view.webhookUrl);
     const b1 = (await b.owner.post('/api/invoices', { book: 'ng', clientKey: key(), lines: [{ designId: p2.designs[0].id, qty: '1' }], whatsapp: { send: true, phone: '9876543210' } })).body.invoice;
     await srv.whatsapp.drain();
@@ -396,8 +396,8 @@ test('shops stay apart: another shop cannot see, send or report on this shop\'s 
     const raw = JSON.stringify(statusReport({ wamid: first.wamid, status: 'read', timestamp: 2e9, phoneNumberId: FAKE.otherPhoneNumberId }));
     const res = await fetch(v2.webhookUrl, { method: 'POST', headers: { 'x-hub-signature-256': sign(raw, 'b'.repeat(32)) }, body: raw });
     assert.equal(res.status, 200);
-    assert.equal((await t.messages(a1.id))[0].label, 'Sent');
-    assert.equal((await b.owner.get(`/api/invoices/${b1.id}/whatsapp`)).body.messages[0].label, 'Sent');
+    assert.equal((await t.messages(a1.id))[0].label, 'Given to WhatsApp, not confirmed yet');
+    assert.equal((await b.owner.get(`/api/invoices/${b1.id}/whatsapp`)).body.messages[0].label, 'Given to WhatsApp, not confirmed yet');
   } finally { await t.close(); }
 });
 

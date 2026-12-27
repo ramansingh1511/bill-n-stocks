@@ -177,7 +177,7 @@ test('review 7: with WhatsApp on, changing the customer changes the number, a cu
   let page;
   try {
     const { owner } = await openShop(srv);
-    assert.equal((await owner.put('/api/shop/whatsapp', { phoneNumberId: FAKE.phoneNumberId, wabaId: FAKE.wabaId, accessToken: FAKE.token, appSecret: FAKE.appSecret })).status, 200);
+    assert.equal((await owner.put('/api/shop/whatsapp', { phoneNumberId: FAKE.phoneNumberId, wabaId: FAKE.wabaId, accessToken: FAKE.token, appSecret: FAKE.appSecret, pin: '123456' })).status, 200);
     await owner.patch('/api/shop/whatsapp', { sendByDefault: true });
     await addProduct(owner, { name: 'Plain Item', designs: [], stock: 5 });
     await owner.post('/api/customers', { book: 'ng', name: 'Asha Verma', stateCode: '23', phone: '9876500001' });
@@ -193,9 +193,12 @@ test('review 7: with WhatsApp on, changing the customer changes the number, a cu
     await pickCustomer('Asha Verma');
     await page.waitFor(() => page.value("Customer's WhatsApp number") === '9876500001', 'Asha\'s number');
     await page.click('Change');
-    await page.waitFor(() => page.value("Customer's WhatsApp number") === '', 'no customer, no number');
+    // No customer: not ticked (WhatsApp review 7), and no number is kept.
+    await page.waitFor(() => page.value("Customer's WhatsApp number") === undefined, 'no customer, not ticked');
     await pickCustomer('Bina Rao');
     await page.sleep(50);
+    assert.equal(page.value("Customer's WhatsApp number"), undefined, 'a customer without a mobile: not ticked');
+    await page.check('Send on WhatsApp');
     assert.equal(page.value("Customer's WhatsApp number"), '', 'not Asha\'s number');
     await page.click('Change');
     await page.click('Add new customer');
