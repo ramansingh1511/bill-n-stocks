@@ -64,6 +64,10 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.get('/invoices', shop, wrap(async (req, res) => res.json(await invoices.list(req.user, req.query))));
   r.post('/invoices', shop, wrap(async (req, res) => {
     const body = jsonBody(req);
+    // A bill started by one person and saved after someone else signed in on this device (another tab) is refused.
+    if (typeof body.startedBy === 'string' && body.startedBy && body.startedBy !== req.user.publicId) {
+      throw new AppError(409, 'user_changed', 'Someone else is signed in on this device now, so this bill, started by another person, was not saved. Start a new bill.');
+    }
     const out = await invoices.create(req.user, body);
     // Sending on WhatsApp comes after the save and never undoes it: a problem is reported beside the saved bill.
     if (body.whatsapp?.send === true) {
@@ -71,12 +75,17 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
         out.whatsapp = await whatsapp.send(req.user, out.invoice.id, { phone: body.whatsapp.phone, requestKey: `bill-${body.clientKey}` });
       } catch (err) {
         out.whatsapp = { error: err instanceof AppError ? err.message : 'The bill was saved, but it could not be queued for WhatsApp. Open the bill and press Send on WhatsApp.' };
+        // Kept on the bill and counted for the owner, unless it is only busy or already sent (a repeat).
+        if (!['whatsapp_busy', 'whatsapp_already_sent'].includes(err?.code)) {
+          await whatsapp.recordNotSent(req.user, out.invoice.id, { phone: body.whatsapp.phone, requestKey: `bill-${body.clientKey}`, reason: out.whatsapp.error }).catch(() => {});
+        }
       }
     }
     res.status(out.replayed ? 200 : 201).json(out);
   }));
   r.get('/invoices/:id', shop, wrap(async (req, res) => res.json(await invoices.get(req.user, req.params.id))));
   r.get('/invoices/:id/whatsapp', shop, wrap(async (req, res) => res.json(await whatsapp.list(req.user, req.params.id))));
+  r.post('/invoices/:id/whatsapp/dismiss', owner, wrap(async (req, res) => res.json(await whatsapp.dismiss(req.user, req.params.id))));
   r.post('/invoices/:id/whatsapp', shop, wrap(async (req, res) => res.status(202).json(await whatsapp.send(req.user, req.params.id, jsonBody(req)))));
   r.post('/invoices/:id/cancel', shop, wrap(async (req, res) => res.json(await invoices.cancel(req.user, req.params.id, jsonBody(req)))));
 

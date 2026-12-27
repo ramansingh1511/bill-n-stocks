@@ -46,6 +46,9 @@ export default function NewBill({ ctx }) {
   const unanswered = useRef(Boolean(draft?.unanswered));
   const [waiting, setWaiting] = useState(Boolean(draft?.unanswered)); // the same, for what the page shows
   const waReady = Boolean(ctx.me.whatsapp?.ready);
+  const waConnected = Boolean(ctx.me.whatsapp?.connected);
+  // Who started this bill: if someone else signs in on this device (another tab) before it is saved, it isn't saved as theirs.
+  const startedBy = useRef(draft?.startedBy || ctx.me.user?.id || '');
   // "Send on WhatsApp" starts ticked (when the owner chose that) only for a customer with a saved mobile number.
   const tickFor = (c) => Boolean(ctx.me.whatsapp?.sendByDefault && c?.phone && !whatsappNumber(c.phone).error);
   const [wa, setWa] = useState(draft?.wa || { send: false, phone: '' });
@@ -83,13 +86,13 @@ export default function NewBill({ ctx }) {
   useEffect(() => { // keep the bill on this device until it is saved
     try {
       if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa,
-        lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, unanswered: unanswered.current }));
+        lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, unanswered: unanswered.current, startedBy: startedBy.current }));
       else window.sessionStorage.removeItem(draftKey(ctx.me));
     } catch { /* a full or blocked storage: the bill only isn't kept */ }
   }, [started, book, customer, buyerName, placeOfSupply, meta, note, wa, lines, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
   const startAgain = () => {
     try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
-    clientKey.current = newClientKey(); unanswered.current = false; setWaiting(false);
+    clientKey.current = newClientKey(); unanswered.current = false; setWaiting(false); startedBy.current = ctx.me.user?.id || '';
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
     setWa({ send: false, phone: '' });
   };
@@ -163,14 +166,15 @@ export default function NewBill({ ctx }) {
       const why = checkPastDate(meta[k], todayIso(), label);
       if (why) { setError({ message: `${why} It is under Transport and order details.` }); return; }
     }
-    if (waReady && wa.send) {
+    const sendWa = wa.send && (waReady || waConnected); // ticked, also when WhatsApp stopped meanwhile: the server keeps why it didn't go
+    if (sendWa) {
       const n = whatsappNumber(wa.phone);
       if (n.error) { setError({ message: `WhatsApp number: ${n.error} Or untick "Send on WhatsApp" to save the bill without sending it.` }); return; }
     }
     const body = {
-      book, clientKey: clientKey.current, placeOfSupply, meta, note,
+      book, clientKey: clientKey.current, placeOfSupply, meta, note, startedBy: startedBy.current,
       ...(customer ? { customerId: customer.id } : { buyer: { name: buyerName, stateCode: placeOfSupply } }),
-      ...(waReady && wa.send ? { whatsapp: { send: true, phone: wa.phone } } : {}),
+      ...(sendWa ? { whatsapp: { send: true, phone: wa.phone } } : {}),
       lines: lines.filter((l) => l.productId).map((l) => {
         const p = byId.get(l.productId);
         // Discounts switched off (maybe on another device while this bill was typed): none is sent, as the total shows.
@@ -269,7 +273,12 @@ export default function NewBill({ ctx }) {
       <div className="row">
         <div className="card grow1">
           <BillDetails meta={meta} setMeta={setMeta} />
-          {waReady && (
+          {waConnected && !waReady && (
+            <p className={wa.send ? 'bad small' : 'small muted'} role="status">{wa.send
+              ? 'WhatsApp is waiting for the shop owner, so this bill will be saved but not sent on WhatsApp. The bill page will say so, and the owner sees it.'
+              : 'Bills aren\'t sent on WhatsApp right now: it is waiting for the shop owner.'}</p>
+          )}
+          {(waReady || (waConnected && wa.send)) && (
             <div className="wa-choice">
               <label className="check"><input type="checkbox" checked={wa.send} onChange={(e) => setWa({ ...wa, send: e.target.checked })} /> Send on WhatsApp</label>
               {wa.send && (

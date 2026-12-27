@@ -35,7 +35,7 @@ export async function startMeta() {
     const [first = '', second = ''] = url.pathname.split('/').filter(Boolean);
     const allowed = state.tokens.get(token);
     const kind = second === 'messages' ? 'messages' : second === 'media' ? 'media' : null;
-    const k = kind ? state.next.findIndex((x) => x.on === kind) : -1;
+    const k = state.next.findIndex((x) => x.on === (kind || second)); // messages, media, message_templates, register, subscribed_apps
     const special = k >= 0 ? state.next.splice(k, 1)[0] : null;
     if (special?.hangMs) await new Promise((r) => setTimeout(r, special.hangMs));
     if (special?.drop) { req.socket.destroy(); return; }

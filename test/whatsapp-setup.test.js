@@ -2,7 +2,8 @@
 // No real Meta account is used and nothing is sent anywhere. All numbers are made up.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addProduct, key, openShop, startServer } from './helpers.js';
+import { GOOD_PW, NEW_PW, addCustomer, addProduct, key, login, openShop, startServer } from './helpers.js';
+import { openPage } from './ui-harness.js';
 import { FAKE, sign, startMeta, statusReport } from './meta-standin.js';
 
 const CONNECT = { phoneNumberId: FAKE.phoneNumberId, wabaId: FAKE.wabaId, accessToken: FAKE.token, appSecret: FAKE.appSecret, pin: '123456' };
@@ -130,10 +131,14 @@ test('WhatsApp 5: bills that didn\'t go are counted for the owner\'s dashboard a
     assert.deepEqual((await t.owner.get('/api/shop/whatsapp/problems')).body.count, 0);
     t.meta.state.next.push({ on: 'messages', error: 131042, status: 400 }); // payment
     const bad = await t.bill({ whatsapp: { send: true, phone: '9876543210' } });
-    const good = await t.bill({ whatsapp: { send: true, phone: '9876543211' } });
     await t.srv.whatsapp.drain();
     let p = (await t.owner.get('/api/shop/whatsapp/problems')).body;
-    assert.equal(p.count, 1); assert.match(p.lastReason, /couldn't charge/); assert.match(p.shopProblem, /couldn't charge/);
+    assert.equal(p.count, 1); assert.match(p.lastReason, /couldn't charge/); assert.match(p.shopProblem, /couldn't charge/); assert.ok(p.shopProblemAt);
+    // Check point 3: the balance is topped up and the next bill goes: the shop-wide problem clears by itself.
+    const good = await t.bill({ whatsapp: { send: true, phone: '9876543211' } });
+    await t.srv.whatsapp.drain();
+    p = (await t.owner.get('/api/shop/whatsapp/problems')).body;
+    assert.equal(p.shopProblem, ''); assert.equal(p.count, 1, 'the bill that didn\'t go still counts');
     const listed = (await t.owner.get('/api/invoices?book=ng&wa=problem')).body.invoices.map((i) => i.id);
     assert.deepEqual(listed, [bad.body.invoice.id]);
     // Sent again and accepted: no longer listed.
@@ -178,4 +183,156 @@ test('WhatsApp 8: new keys keep sending switched off when the owner switched it 
     assert.equal(v.notice, 'Keys saved. Sending on WhatsApp is still off: switch it on when you are ready.');
     assert.equal((await t.owner.get('/api/me')).body.whatsapp.ready, false);
   } finally { await t.close(); }
+});
+
+// ---- The check of the fixes (27 Dec 2026): points 1 to 7, and a half-made bill after a change of person ----------
+
+test('check 1: bills go only when Meta says Approved; a template that couldn\'t be checked or has another status says why; a short outage while changing keys keeps an approved template', async () => {
+  const t = await setup();
+  try {
+    // The template can't be checked when connecting (Meta doesn't answer that call).
+    t.meta.state.next.push({ on: 'message_templates', status: 503 });
+    let v = (await t.owner.put('/api/shop/whatsapp', CONNECT)).body;
+    assert.equal(v.canSend, false);
+    assert.match(v.notice, /^The number is connected, but bills can't go yet\. The app couldn't confirm with Meta that the bill template "bill_document" is approved: WhatsApp's service had a problem/);
+    assert.equal((await t.owner.get('/api/me')).body.whatsapp.ready, false);
+    // A status the app doesn't know, like an appeal: not sendable, with the status named.
+    t.meta.state.templates[0].status = 'IN_APPEAL';
+    v = (await t.owner.post('/api/shop/whatsapp/template-check')).body;
+    assert.equal(v.canSend, false); assert.match(v.blockers[0], /as "IN_APPEAL", not Approved/);
+    t.meta.state.templates[0].status = 'APPROVED';
+    assert.equal((await t.owner.post('/api/shop/whatsapp/template-check')).body.canSend, true);
+    // Changing keys while Meta's template lookup is down: an approved template stays approved.
+    t.meta.state.next.push({ on: 'message_templates', status: 503 });
+    v = (await t.owner.put('/api/shop/whatsapp', { ...CONNECT, accessToken: '', appSecret: '', pin: '' })).body;
+    assert.equal(v.templateStatus, 'APPROVED'); assert.equal(v.canSend, true);
+    // A wrong account ID: the reason names the ID.
+    const r = await t.owner.put('/api/shop/whatsapp', { ...CONNECT, wabaId: '200000000000009', accessToken: '', pin: '' });
+    assert.equal(r.status, 200); assert.equal(r.body.canSend, false);
+    assert.match(r.body.blockers[0], /no WhatsApp Business Account with this ID/);
+  } finally { await t.close(); }
+});
+
+test('check 7: the app checks a waiting template again by itself, and a bill refused for a paused template stops the next ones until Meta lifts the pause', async () => {
+  const t = await setup();
+  try {
+    t.meta.state.templates[0].status = 'PENDING';
+    assert.equal((await t.owner.put('/api/shop/whatsapp', CONNECT)).body.canSend, false);
+    t.meta.state.templates[0].status = 'APPROVED'; // Meta approves it
+    await t.srv.whatsapp.sweep();
+    assert.equal((await t.owner.get('/api/shop/whatsapp')).body.canSend, false, 'not before 5 minutes');
+    t.srv.clock.advance(6 * 60_000);
+    await t.srv.whatsapp.sweep();
+    assert.equal((await t.owner.get('/api/shop/whatsapp')).body.canSend, true, 'approved without pressing Check again');
+    // Meta pauses it: the bill fails, the app looks again, and the next bill is refused with the reason.
+    t.meta.state.templates[0].status = 'PAUSED';
+    const b = await t.bill({ whatsapp: { send: true, phone: '9876543210' } });
+    await t.srv.whatsapp.drain();
+    assert.match((await t.messages(b.body.invoice.id))[0].error, /paused the template/);
+    const v = (await t.owner.get('/api/shop/whatsapp')).body;
+    assert.equal(v.templateStatus, 'PAUSED'); assert.equal(v.canSend, false);
+    const b2 = await t.bill();
+    const r = await t.owner.post(`/api/invoices/${b2.body.invoice.id}/whatsapp`, { phone: '9876543210', requestKey: key() });
+    assert.equal(r.status, 400); assert.match(r.body.error.message, /paused the bill template/);
+  } finally { await t.close(); }
+});
+
+test('check 2: a bill ticked for WhatsApp while the setup waits for the owner is saved, kept as not sent, and counted; New bill tells staff why', async () => {
+  const t = await setup();
+  let page;
+  try {
+    t.meta.state.templates[0].status = 'PENDING';
+    assert.equal((await t.owner.put('/api/shop/whatsapp', CONNECT)).status, 200);
+    const b = await t.bill({ whatsapp: { send: true, phone: '9876543210' } });
+    assert.equal(b.status, 201);
+    assert.match(b.body.whatsapp.error, /Bills can't go on WhatsApp yet/);
+    const [m] = await t.messages(b.body.invoice.id);
+    assert.equal(m.status, 'failed'); assert.match(m.error, /Bills can't go on WhatsApp yet/);
+    assert.equal((await t.owner.get('/api/shop/whatsapp/problems')).body.count, 1);
+    page = await openPage(t.srv.base);
+    await page.waitText('Sign in');
+    await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW); await page.click('Sign in');
+    await page.waitText('Today');
+    await page.waitText('WhatsApp: 1 bill in the last 30 days didn\'t go.');
+    await page.go('#new?book=ng');
+    await page.waitText('Bills aren\'t sent on WhatsApp right now: it is waiting for the shop owner.');
+    assert.ok(!page.text().includes('Send on WhatsApp'));
+    await page.go(`#bill/${b.body.invoice.id}`);
+    await page.waitText('Bills aren\'t sent on WhatsApp right now: it is waiting for the shop owner (see Settings > WhatsApp).');
+  } finally { page?.close(); await t.close(); }
+});
+
+test('check 4 and 5: "See those bills" lists both lists from any date; cancelled bills and bills marked done drop out', async () => {
+  const t = await setup();
+  try {
+    assert.equal((await t.owner.put('/api/shop/whatsapp', CONNECT)).status, 200);
+    const c = await addCustomer(t.owner);
+    const fail = () => t.meta.state.next.push({ on: 'messages', error: 131026, status: 400 }); // not on WhatsApp
+    fail(); const ng = await t.bill({ whatsapp: { send: true, phone: '9876543210' } }); await t.srv.whatsapp.drain();
+    fail(); const gst = await t.bill({ book: 'gst', customerId: c.id, whatsapp: { send: true, phone: '9876543211' } }); await t.srv.whatsapp.drain();
+    fail(); const gone = await t.bill({ whatsapp: { send: true, phone: '9876543212' } }); await t.srv.whatsapp.drain();
+    fail(); const done = await t.bill({ whatsapp: { send: true, phone: '9876543213' } }); await t.srv.whatsapp.drain();
+    assert.equal(gst.status, 201, JSON.stringify(gst.body));
+    const lr = await t.owner.get('/api/invoices?book=gst&wa=problem'); assert.equal(lr.status, 200, JSON.stringify(lr.body));
+    let ids = lr.body.invoices.map((i) => i.id);
+    assert.deepEqual(new Set(ids), new Set([ng, gst, gone, done].map((x) => x.body.invoice.id)), 'both lists');
+    assert.equal((await t.owner.post(`/api/invoices/${gone.body.invoice.id}/cancel`, { reason: 'Wrong bill' })).status, 200);
+    assert.equal((await t.owner.post(`/api/invoices/${done.body.invoice.id}/whatsapp/dismiss`, {})).status, 200);
+    assert.equal((await t.messages(done.body.invoice.id))[0].dismissed, true);
+    ids = (await t.owner.get('/api/invoices?book=ng&wa=problem')).body.invoices.map((i) => i.id);
+    assert.deepEqual(new Set(ids), new Set([ng, gst].map((x) => x.body.invoice.id)));
+    assert.equal((await t.owner.get('/api/shop/whatsapp/problems')).body.count, 2);
+  } finally { await t.close(); }
+});
+
+test('check 6: a new number, account or app secret starts the report marks afresh, so "working" never comes from the old setup', async () => {
+  const t = await setup();
+  try {
+    let v = (await t.owner.put('/api/shop/whatsapp', CONNECT)).body;
+    await fetch(`${t.srv.base}/api/whatsapp/hook/${v.webhookUrl.split('/').pop()}?hub.mode=subscribe&hub.verify_token=${v.verifyToken}&hub.challenge=7`);
+    assert.equal((await t.hook(v, statusReport({ wamid: 'wamid.X', status: 'sent', timestamp: 1 }))).status, 200);
+    v = (await t.owner.get('/api/shop/whatsapp')).body;
+    assert.ok(v.hookOkAt && v.hookVerifiedAt);
+    v = (await t.owner.put('/api/shop/whatsapp', { ...CONNECT, accessToken: '', appSecret: '', pin: '' })).body;
+    assert.ok(v.hookOkAt, 'the same setup keeps its marks');
+    v = (await t.owner.put('/api/shop/whatsapp', { ...CONNECT, accessToken: '', appSecret: 'c'.repeat(32), pin: '' })).body;
+    assert.equal(v.hookOkAt, null); assert.equal(v.hookVerifiedAt, null); assert.equal(v.hookBadAt, null);
+  } finally { await t.close(); }
+});
+
+test('security: a half-made bill is cleared on Sign out and when another person signs in from another tab; a bill started by one person is not saved under another', async () => {
+  const t = await setup();
+  let page;
+  try {
+    assert.equal((await t.owner.post('/api/shop/users', { username: 'ravi', name: 'Ravi', password: GOOD_PW })).status, 201);
+    const ravi = await login(t.srv.base, 'ravi');
+    assert.equal((await ravi.post('/api/me/password', { currentPassword: GOOD_PW, newPassword: NEW_PW })).status, 200);
+    const me = (await t.owner.get('/api/me')).body.user.id;
+    const r = await ravi.post('/api/invoices', { book: 'ng', clientKey: key(), startedBy: me, lines: [] });
+    assert.equal(r.status, 409); assert.equal(r.body.error.code, 'user_changed');
+
+    page = await openPage(t.srv.base);
+    const signIn = async (u) => { await page.waitText('Sign in'); await page.fill('Username', u); await page.fill('Password', NEW_PW); await page.click('Sign in'); };
+    const drafts = () => Object.keys(page.w.sessionStorage).filter((k) => k.startsWith('new-bill-'));
+    await signIn('owner1'); await page.waitText('Today');
+    await page.go('#new?book=ng');
+    await page.select('Line 1 product', 'Plain Item');
+    await page.fill('Buyer name', 'Asha Verma');
+    await page.waitFor(() => drafts().length === 1, 'the bill is kept in the tab');
+    await page.click('Sign out'); await page.answer('Sign out');
+    await page.waitText('Sign in');
+    assert.deepEqual(drafts(), [], 'gone after Sign out');
+
+    await signIn('owner1'); await page.waitText('Today');
+    await page.go('#new?book=ng');
+    await page.select('Line 1 product', 'Plain Item');
+    await page.waitFor(() => drafts().length === 1, 'kept again');
+    // Ravi signs in from another tab of the same browser: same cookie jar, then this tab looks again.
+    const res = await globalThis.fetch(`${t.srv.base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'ravi', password: NEW_PW }) });
+    assert.equal(res.status, 200);
+    page.doc.dispatchEvent(new page.w.Event('visibilitychange'));
+    await page.waitFor(() => page.text().includes('Ravi'), 'the page is now Ravi\'s');
+    assert.deepEqual(drafts(), [], 'the owner\'s half-made bill is gone');
+    assert.ok(!page.text().includes('Asha Verma'));
+  } finally { page?.close(); await t.close(); }
 });

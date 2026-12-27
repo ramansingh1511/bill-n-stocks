@@ -47,6 +47,15 @@ const SHOP_NAV = [
 ];
 const OWNER_NAV = [['products', 'Products'], ['settings', 'Settings']];
 
+/** Removes every half-made bill kept in this tab (New bill keeps one until it is saved). */
+export function forgetDrafts() {
+  try {
+    const store = window.sessionStorage;
+    for (const k of Object.keys(store)) if (k.startsWith('new-bill-')) store.removeItem(k);
+    for (let i = store.length - 1; i >= 0; i -= 1) { const k = store.key(i); if (k?.startsWith('new-bill-')) store.removeItem(k); }
+  } catch { /* storage blocked: nothing kept */ }
+}
+
 export default function App() {
   return <DialogProvider><Shell /></DialogProvider>;
 }
@@ -76,6 +85,9 @@ function Shell() {
     const tick = async () => {
       if (window.document.visibilityState !== 'visible') return;
       const now = await get('/me').catch(() => null);
+      // Someone else signed in on this device (another tab): this page starts afresh for them, and nothing typed by
+      // the person before stays.
+      if (now && me?.user && now.user.id !== me.user.id) { forgetDrafts(); clearLeaveGuard(); setMe(now); go(''); return; }
       if (now && JSON.stringify(now) !== JSON.stringify(me)) setMe(now);
     };
     const t = setInterval(tick, 30_000);
@@ -86,7 +98,7 @@ function Shell() {
   async function signedInAgain() {
     const now = await get('/me').catch(() => null);
     if (!now) return;
-    if (now.user.id !== me?.user?.id) { clearLeaveGuard(); setAgain(false); setMe(now); go(''); return; } // someone else: their own fresh page
+    if (now.user.id !== me?.user?.id) { forgetDrafts(); clearLeaveGuard(); setAgain(false); setMe(now); go(''); return; } // someone else: their own fresh page
     // A temporary password (the owner reset it): the new password is chosen in the same box, so the page stays.
     if (now.user.mustChangePassword) { setPending(now); return; }
     setMe(now); setAgain(false);
@@ -111,7 +123,7 @@ function Shell() {
       confirmLabel: 'Sign out', danger: unsaved,
     });
     if (!ok) return;
-    clearLeaveGuard();
+    clearLeaveGuard(); forgetDrafts(); // a half-made bill, with a customer's name and phone, doesn't stay in the tab
     await post('/auth/logout').catch(() => {}); setMe(null); go('');
   };
   const isAdmin = me.user.role === 'platform_admin';
