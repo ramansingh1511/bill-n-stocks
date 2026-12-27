@@ -44,8 +44,10 @@ function cleanProduct(body) {
   // No rate given is never read as 0%: the owner picks it.
   const gstRateBp = body.gstRateBp == null || body.gstRateBp === '' ? NaN : Number(body.gstRateBp);
   if (!GST_RATES_BP.includes(gstRateBp)) errors.gstRateBp = 'Pick a GST rate.';
-  const pricePaise = typeof body.price === 'string' ? parseRupees(body.price) : (Number.isInteger(body.pricePaise) && body.pricePaise >= 0 ? body.pricePaise : null);
-  if (pricePaise === null) errors.price = 'Enter a price like 1250 or 1250.50.';
+  // An empty price box means "no price yet" (New bill asks for it on the line). 0 is a real price.
+  const noPrice = (typeof body.price === 'string' && body.price.trim() === '') || (body.price === undefined && body.pricePaise === null);
+  const pricePaise = noPrice ? null : typeof body.price === 'string' ? parseRupees(body.price) : (Number.isInteger(body.pricePaise) && body.pricePaise >= 0 ? body.pricePaise : NaN);
+  if (pricePaise !== null && !Number.isInteger(pricePaise)) errors.price = 'Enter a price like 1250 or 1250.50, or leave it empty for now.';
   const low = body.lowStock === undefined || body.lowStock === '' ? 0 : parseQty(body.lowStock);
   if (low === null) errors.lowStock = 'Enter a number, or leave it empty.';
   if (Object.keys(errors).length) throw badRequest('Please fix the highlighted fields.', { fields: errors });
@@ -180,7 +182,7 @@ export function createCatalogService({ shopRepos, clock, cache }) {
 
     /**
      * "Add stock": one delivery from a supplier with a line per design, written in one atomic batch.
-     * Lines: [{ designId, qty, cost?, serials?: ['2GI-0003', ...] }]. For serial products the quantity is the count of serials.
+     * Lines: [{ designId, qty, cost?, serials?: ['AB-0003', ...] }]. For serial products the quantity is the count of serials.
      */
     async addStock(user, body, again = false) {
       const { catalog, audit, requestKeys } = await shopRepos(user.shopId);
@@ -201,8 +203,10 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       const receiptId = publicId();
       // The supplier bill's mark, so the same bill isn't added twice (also by a file). The year is the bill's, else today's.
       const bKey = billKeyOf(supplier, billNo, billDate || dayOf(now)) || null;
+      const { imports } = await shopRepos(user.shopId);
+      // The part number is read now and saved as it is: a delivery of the same bill saved meanwhile clashes with it.
+      const billPart = bKey ? (await imports.nextParts(user.shopId, { billKey: bKey })).bill : null;
       if (bKey && Array.isArray(body.seen)) { // pages that know the question send seen; older pages save as before
-        const { imports } = await shopRepos(user.shopId);
         const seenIds = new Set(body.seen.map(String));
         const earlier = (await imports.repeats(user.shopId, { billKey: bKey, billNoKey: billNo.toLowerCase().replace(/ /g, '') }))
           .filter((r) => r.billKey === bKey || (!r.billKey && keyOf(r.supplier) === keyOf(supplier)));
@@ -210,7 +214,7 @@ export function createCatalogService({ shopRepos, clock, cache }) {
           throw conflict('duplicate_bill', `Bill ${billNo} from ${supplier} is already saved. Is this another part of that bill?`, { receipts: earlier });
         }
       }
-      const statements = [catalog.receiptInsert({ receiptId, shopId: user.shopId, supplier, billNo, billDate, note, userId: user.id, userName: user.name, now, billKey: bKey })];
+      const statements = [catalog.receiptInsert({ receiptId, shopId: user.shopId, supplier, billNo, billDate, note, userId: user.id, userName: user.name, now, billKey: bKey, billPart })];
       const seenSerials = new Map(); // productRowId → Set
       for (const [i, l] of lines.entries()) {
         const v = byId.get(String(l.designId));

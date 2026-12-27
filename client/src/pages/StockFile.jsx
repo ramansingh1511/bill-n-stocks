@@ -1,88 +1,124 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, get, newClientKey } from '../api.js';
 import { go } from '../App.jsx';
 import { BackButton, ErrorBox, Segmented, money, plural, qty, todayIso } from '../ui.jsx';
+import { useConfirm } from '../dialog.jsx';
 import { GST_RATES_BP, formatRate, parseRupees, withGst } from '../../../shared/gst.js';
 import { printDate } from '../../../shared/dates.js';
-import { EMPTY_SHEET, IMPORT_LIMITS, UNITS, decodeFile, fileErrorWords, keyOf, readRows, rowsKey } from '../../../shared/importCsv.js';
+import { EMPTY_SHEET, IMPORT_LIMITS, UNITS, decodeFile, fileErrorWords, nameKey, readRows, rowsKey } from '../../../shared/importCsv.js';
 
-// Add stock from a file (plan step 2). The file is read here and checked by the server after every change; nothing is
-// saved before the owner presses Save stock. Save stock sends one exact import, kept on this device with its key before
-// it goes: while it waits for an answer the page is locked, and pressing again sends exactly the same import, so it is
-// never saved twice. Only a definite answer ends the wait, and an answer only ever touches its own import.
+// Add stock from a file (plan step 2). The file is read here; the server checks it after every change the owner makes
+// (a choice, or a box they leave), and nothing is saved before Save stock. Save stock goes only with the proof of a
+// finished check of exactly what the screen shows, and the server refuses anything else. It sends one exact import,
+// kept on this device with its key before it goes: while it waits the page is locked, pressing again sends the same
+// import, only a definite answer ends the wait, and an answer only ever touches its own import while this page is open.
+// What the owner types is kept by row and field, and nothing moves, clears or becomes ready while they type.
 
 export const KEEP_PREFIX = 'stock-file-';
 const keepKey = (me) => `${KEEP_PREFIX}${me.shop?.id || me.shop?.code || ''}-${me.user?.id || ''}`;
-const ANSWER_MS = 60_000; // a save with no answer after a minute is treated as "no answer came"
+const ANSWER_MS = 60_000;
 
 function load(me) { try { return JSON.parse(window.sessionStorage.getItem(keepKey(me)) || 'null'); } catch { return null; } }
 function keep(me, w) { try { if (w) window.sessionStorage.setItem(keepKey(me), JSON.stringify(w)); else window.sessionStorage.removeItem(keepKey(me)); } catch { /* storage blocked */ } }
 
-/** POST with a time limit. Answers { ok, status, body } for every answer from the server, and throws only when none came. */
+/** POST with a time limit: { ok, status, body } for any answer; throws only when none came. */
 async function send(path, body, ms = ANSWER_MS) {
   const ctl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
   try {
     const res = await fetch(`api${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl?.signal });
-    const json = await res.json().catch(() => null);
-    return { ok: res.ok, status: res.status, body: json };
+    return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
   } finally { if (timer) clearTimeout(timer); }
 }
 
-const empty = () => ({ rows: [], ignored: [], rowsKey: '', name: '', bill: null, choices: {}, newProducts: {}, seen: [], switchOn: [], mode: '', pending: null });
+const empty = () => ({ rows: [], ignored: [], rowsKey: '', name: '', bill: null, choices: {}, newProducts: {}, seen: [], switchOn: [], mode: '', pending: null, prices: false });
+
+/** A text box that keeps what is typed and hands it over when the owner leaves the box or presses Enter. */
+function Box({ value, onDone, label, ...rest }) {
+  const [v, setV] = useState(value ?? '');
+  const typing = useRef(false);
+  useEffect(() => { if (!typing.current) setV(value ?? ''); }, [value]);
+  const done = () => { typing.current = false; if ((v ?? '') !== (value ?? '')) onDone(v); };
+  return <input aria-label={label} value={v} {...rest} onChange={(e) => { typing.current = true; setV(e.target.value); }} onBlur={done}
+    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } }} />;
+}
 
 export default function StockFile({ ctx }) {
   const me = ctx.me;
+  const confirm = useConfirm();
   const [w, setW] = useState(() => load(me) || empty());
-  const [check, setCheck] = useState(null);
+  const [check, setCheck] = useState(null); // { for: the body it checked, result }
   const [checking, setChecking] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(null);
   const [error, setError] = useState(null);
   const [fileError, setFileError] = useState('');
   const [paste, setPaste] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [noAnswers, setNoAnswers] = useState(0);
   const [notSame, setNotSame] = useState(false);
-  const [open, setOpen] = useState({}); // product text → "See and change" open
+  const [open, setOpen] = useState({}); // product text → its rows shown
   const [all, setAll] = useState(null);
+  const [again, setAgain] = useState(0);
   const round = useRef(0);
+  const alive = useRef(true);
+  const running = useRef(false);
+  const nextFocus = useRef(false);
   const fileInput = useRef(null);
+  useEffect(() => () => { alive.current = false; }, []);
   const waiting = Boolean(w.pending);
   const finalDefault = Boolean(me.flags?.final_price_billing);
   const mode = w.mode || (finalDefault ? 'final' : 'extra');
   const canAddProducts = Boolean(me.flags?.product_listing);
+  // The file has price columns, or the owner asked to add prices: only then are prices shown.
+  const hasPrices = w.prices || w.rows.some((r) => 'cost' in r || 'salePrice' in r);
 
   useEffect(() => { if (w.rows.length) keep(me, w); }, [w]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { get('/products?all=1').then((r) => setAll(r.products)).catch(() => setAll([])); }, []);
 
+  const shownProducts = check?.result?.products || [];
+  const isNewByCheck = (text) => Boolean(shownProducts.find((p) => p.text === text)?.isNew);
   const body = (x = w) => ({
-    rowsKey: x.rowsKey, rows: x.rows, ...(x.bill ? { bill: x.bill } : {}),
+    rowsKey: x.rowsKey, rows: x.rows.map(({ keptSerial, keptQty, ...r }) => r), ...(x.bill ? { bill: x.bill } : {}),
     choices: Object.entries(x.choices).map(([text, c]) => ({ text, ...c })),
-    newProducts: Object.entries(x.newProducts).filter(([text]) => x.choices[text]?.new).map(([text, n]) => ({ text, ...n, priceIncludesTax: (x.mode || (finalDefault ? 'final' : 'extra')) === 'final' })),
+    newProducts: Object.entries(x.newProducts).filter(([text]) => x.choices[text]?.new || isNewByCheck(text))
+      .map(([text, n]) => ({ text, ...n, priceIncludesTax: (x.mode || (finalDefault ? 'final' : 'extra')) === 'final' })),
     switchOn: x.switchOn, seen: x.seen,
   });
+  const bodyText = JSON.stringify(body());
+  const current = check && check.for === bodyText && !checkFailed ? check.result : null; // a finished check of exactly this
 
   // Checked again after every change; an older, slower answer never replaces a newer one.
   useEffect(() => {
     if (!w.rows.length || waiting) return undefined;
     const mine = ++round.current;
-    setChecking(true);
+    setChecking(true); setCheckFailed(null);
+    const sentText = bodyText;
     const t = setTimeout(async () => {
       try {
-        const r = await send('/stock/imports/check', body());
-        if (mine !== round.current) return;
-        if (r.ok) { setCheck(r.body); setError(null); } else setError(new ApiError(r.status, r.body));
+        const r = await send('/stock/imports/check', JSON.parse(sentText));
+        if (mine !== round.current || !alive.current) return;
+        if (r.ok) setCheck({ for: sentText, result: r.body });
+        else setCheckFailed(new ApiError(r.status, r.body));
       } catch {
-        if (mine === round.current) setError({ message: 'No connection to the server, so the file could not be checked. Check the internet; it is checked again when you change something.' });
-      } finally { if (mine === round.current) setChecking(false); }
-    }, 250);
+        if (mine === round.current && alive.current) setCheckFailed({ message: 'No connection to the server, so the file could not be checked.' });
+      } finally { if (mine === round.current && alive.current) setChecking(false); }
+    }, 150);
     return () => clearTimeout(t);
-  }, [JSON.stringify(body()), waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bodyText, waiting, again]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // After each choice, the next question, or Save stock, gets the focus.
+  useEffect(() => {
+    if (!nextFocus.current || !current) return;
+    nextFocus.current = false;
+    const next = window.document.querySelector('.needs-you [data-q] button, .needs-you [data-q] input') || window.document.querySelector('.save-bar .btn.primary');
+    next?.focus?.();
+  }, [current]);
 
   async function start(text, name) {
     setFileError(''); setError(null); setCheck(null);
     const r = readRows(text);
     if (r.error) { setFileError(fileErrorWords(r)); return; }
-    const k = await rowsKey(r.rows);
-    setW({ ...empty(), rows: r.rows.map((x) => ({ ...x })), ignored: r.ignored, rowsKey: k, name });
+    setW({ ...empty(), rows: r.rows.map((x) => ({ ...x })), ignored: r.ignored, rowsKey: await rowsKey(r.rows), name });
   }
   async function chooseFile(e) {
     const f = e.target.files?.[0];
@@ -94,69 +130,94 @@ export default function StockFile({ ctx }) {
     start(d.text, f.name);
   }
 
-  const change = (fn) => { if (!waiting) setW((x) => fn({ ...x })); };
-  // A product name typed once is used on every row that had the same name.
-  const renameProduct = (from, to) => change((x) => ({ ...x, rows: x.rows.map((r) => (r.product === from ? { ...r, product: to } : r)) }));
+  // Every change is the owner's own: the reason of an earlier refusal stays until then.
+  const change = (fn, { focus = false } = {}) => { if (waiting) return; setError(null); if (focus) nextFocus.current = true; setW((x) => fn({ ...x })); };
   const setRow = (line, patch) => change((x) => ({ ...x, rows: x.rows.map((r) => (r.line === line ? { ...r, ...patch } : r)) }));
-  const choose = (text, c) => change((x) => ({ ...x, choices: { ...x.choices, [text]: c } }));
+  // A product name typed once is used on every row that had that same name; a missing name only on its own row.
+  const renameProduct = (line, from, to) => change((x) => ({ ...x, rows: x.rows.map((r) => ((from ? r.product === from : r.line === line) ? { ...r, product: to } : r)) }));
+  const choose = (text, c) => change((x) => ({ ...x, choices: { ...x.choices, [text]: c } }), { focus: true });
   const setNew = (text, patch) => change((x) => ({ ...x, newProducts: { ...x.newProducts, [text]: { ...x.newProducts[text], ...patch } } }));
   const chooseDesign = (text, designText, d) => change((x) => {
-    const c = x.choices[text] || {};
-    if (!c.productId) { const p = check?.products.find((y) => y.text === text); if (p?.match) c.productId = p.match.productId; }
+    const c = { ...(x.choices[text] || {}) };
+    if (!c.productId) { const p = shownProducts.find((y) => y.text === text); if (p?.match) c.productId = p.match.productId; }
     const designs = (c.designs || []).filter((y) => y.text.toLowerCase() !== designText.toLowerCase());
     return { ...x, choices: { ...x.choices, [text]: { ...c, designs: [...designs, { text: designText, ...d }] } } };
-  });
+  }, { focus: true });
+  // Serial numbers are never deleted: counted keeps them aside, and they come back with "Each piece has a serial number".
+  const setSerials = (text, on) => change((x) => ({
+    ...x,
+    rows: x.rows.map((r) => (nameKey(r.product) !== nameKey(text) ? r : on
+      ? (r.keptSerial ? { ...r, serial: r.keptSerial, qty: r.keptQty ?? '', keptSerial: undefined, keptQty: undefined } : r)
+      : (r.serial ? { ...r, keptSerial: r.serial, keptQty: r.qty ?? '', serial: '', qty: '1' } : r))),
+    newProducts: { ...x.newProducts, [text]: { ...x.newProducts[text], trackSerials: on } },
+  }));
 
-  async function startOver() {
+  async function startOver(why) {
     if (waiting) return;
+    const ok = await confirm({ title: why === 'no' ? 'Don\'t add this file?' : 'Choose another file?', body: 'Nothing of this file is saved, and what you settled on this page is cleared.', confirmLabel: why === 'no' ? 'Don\'t add it' : 'Choose another file', danger: true });
+    if (!ok) return;
     keep(me, null); setW(empty()); setCheck(null); setError(null); setFileError('');
   }
 
   async function save() {
-    setError(null);
+    if (running.current) return; // a second press while the first is on its way sends nothing more
     let pending = w.pending;
     if (!pending) {
-      if (!check || checking) { setError({ message: 'Still checking the file. Press Save stock again in a moment.' }); return; }
-      const needs = (check.needs || 0) + check.problems.length;
+      if (checkFailed) { setError({ message: 'The last check didn\'t finish, so nothing can be saved yet. Press Check again.' }); return; }
+      if (!current || checking) { setError({ message: 'Still checking the page. Press Save stock again in a moment.' }); return; }
+      const needs = (current.needs || 0) + current.problems.length;
       if (needs) {
         setError({ message: `${plural(needs, 'thing needs', 'things need')} you before saving.` });
-        window.document.querySelector('.needs-you')?.scrollIntoView?.({ block: 'start' });
+        window.document.querySelector('.needs-you [data-q] button, .needs-you [data-q] input, .import-card .error')?.focus?.();
         return;
       }
-      if (check.repeats.file.length) { setError({ message: 'This file is already saved. Nothing was added.' }); return; }
-      // The exact import, with its key and a waiting mark, is kept on this device before it is sent.
-      pending = { ...body(), requestKey: newClientKey() };
+      if (current.repeats.file.length) { setError({ message: 'This file is already saved. Nothing was added.' }); return; }
+      // The exact import, with the proof of its check, its key and a waiting mark, is kept before it is sent.
+      pending = { ...JSON.parse(bodyText), proof: current.proof, requestKey: newClientKey() };
       const next = { ...w, pending };
       keep(me, next); setW(next);
     }
-    setBusy(true);
+    setError(null); setBusy(true); running.current = true;
+    const key = pending.requestKey;
     let r;
-    try { r = await send('/stock/imports', pending); } catch {
-      setBusy(false);
-      setError({ message: 'No answer came, so it is not known yet whether the stock was saved. Press Save stock again: the same stock is sent, and it is never saved twice.' });
+    try { r = await send('/stock/imports', pending); } catch { r = null; } finally { running.current = false; }
+    if (!alive.current) { // the page was left: the answer touches only the kept copy of this very import
+      const k = load(me);
+      if (k?.pending?.requestKey === key) {
+        if (r?.ok) keep(me, null);
+        else if (r && r.status >= 400 && r.status < 500 && ![401, 408, 429].includes(r.status)) keep(me, { ...k, pending: null });
+      }
       return;
     }
     setBusy(false);
-    // The answer belongs to this import only: whatever the page shows now, it touches nothing else.
-    const answered = (x) => (x.pending?.requestKey === pending.requestKey ? { ...x, pending: null } : x);
+    if (!r || r.status >= 500 || [401, 408, 429].includes(r.status)) {
+      const n = noAnswers + 1; setNoAnswers(n);
+      const why = !r ? 'No answer came' : r.status === 401 ? 'You were signed out' : r.status === 429 ? (r.body?.error?.message || 'Too many saves just now') : 'The server had a problem and gave no clear answer';
+      setError({ message: `${why}, so it isn't known yet whether the stock was saved. ${r?.status === 401 ? 'Sign in again, then press Save stock: ' : 'Press Save stock again: '}the same stock is sent, and it is never saved twice.${n >= 3
+        ? ' Still nothing? You can close this file: if it was saved, choosing it again says so, and nothing is added twice.' : ''}` });
+      return;
+    }
     if (r.ok) {
       keep(me, null);
       window.sessionStorage.setItem('stock-flash', `Saved. ${r.body.summary}`);
       go('stock');
       return;
     }
-    if (r.status >= 500 || r.status === 429 || r.status === 0) {
-      setError({ message: r.status === 429 ? (r.body?.error?.message || 'Too many saves. Wait a few minutes, then press Save stock again.') : 'The server could not save it just now. Press Save stock again: the same stock is sent, and it is never saved twice.' });
-      return;
-    }
-    // A definite answer: nothing was saved. The page opens again for changes.
-    setW((x) => { const n = answered(x); keep(me, n); return n; });
+    // A definite answer: nothing was saved. The page opens again, and the reason stays until the owner changes something.
+    setW((x) => { const n = x.pending?.requestKey === key ? { ...x, pending: null } : x; keep(me, n); return n; });
+    setNoAnswers(0);
     setError(new ApiError(r.status, r.body));
-    if (r.body?.error?.code === 'import_problems' || ['duplicate_rows', 'duplicate_bill', 'name_taken', 'serial_taken'].includes(r.body?.error?.code)) round.current += 1;
+    setAgain((a) => a + 1);
+  }
+  async function closeWaiting() {
+    const ok = await confirm({ title: 'Close this file?', body: 'It is not known whether it was saved. If it was, choosing the file again says so, and nothing is added twice.', confirmLabel: 'Close this file', danger: true });
+    if (!ok) return;
+    keep(me, null); setW(empty()); setCheck(null); setError(null); setNoAnswers(0);
   }
 
-  // ---- what the page shows ----------------------------------------------------------------------------------------
+  // ---- the page ---------------------------------------------------------------------------------------------------
   if (!w.rows.length) {
+    const sheet = `data:text/csv;charset=utf-8,${encodeURIComponent(EMPTY_SHEET)}`;
     return (
       <div className="page narrow">
         <BackButton fallback="stock" />
@@ -170,7 +231,7 @@ export default function StockFile({ ctx }) {
             </div>
             <input ref={fileInput} type="file" accept=".csv,.txt,text/csv,text/plain" aria-label="Stock file" hidden onChange={chooseFile} />
             <p className="small muted">The file ends in .csv. Your list is in Excel? Copy the rows there and paste them here: a file saved by Excel can lose the zeros in serial numbers.</p>
-            <p className="small"><a href={`data:text/csv;charset=utf-8,${encodeURIComponent(EMPTY_SHEET)}`} download="stock-headings.csv">Get an empty sheet with the headings</a></p>
+            <p className="small"><a href={sheet} download="stock-headings.csv">Get an empty sheet with the headings</a></p>
             {paste !== null && (
               <div className="field">
                 <label htmlFor="paste-rows">Rows, with the headings first</label>
@@ -178,71 +239,72 @@ export default function StockFile({ ctx }) {
                 <button type="button" className="btn" onClick={() => start(paste, 'Pasted rows')} disabled={!paste.trim()}>Check rows</button>
               </div>
             )}
-            {fileError && <div className="error" role="alert">{fileError}{/Missing: Product/.test(fileError) && <> <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(EMPTY_SHEET)}`} download="stock-headings.csv">Get an empty sheet</a></>}</div>}
+            {fileError && <div className="error" role="alert">{fileError}{/Missing: Product/.test(fileError) && <> <a href={sheet} download="stock-headings.csv">Get an empty sheet</a></>}</div>}
           </section>
         )}
       </div>
     );
   }
 
-  const t = check?.totals;
-  const problems = check?.problems || [];
-  const byProduct = (text) => problems.filter((p) => p.product === text);
-  const rowProblems = problems.filter((p) => !p.product);
-  const products = check?.products || [];
-  const unsettled = products.filter((p) => (!p.match && !p.isNew) || byProduct(p.text).length || p.designs.some((d) => !d.designId && !d.isNew));
-  const fresh = products.filter((p) => p.isNew && !unsettled.includes(p));
-  const ready = products.filter((p) => p.match && !unsettled.includes(p));
-  const leftOut = w.rows.filter((r) => r.out).length;
-  const left = w.rows.filter((r) => !r.out);
-  const bill = w.bill || check?.bill || { supplier: '', billNo: '', billDate: '' };
-  const setBill = (patch) => change((x) => ({ ...x, bill: { ...(x.bill || check?.bill || { supplier: '', billNo: '', billDate: '' }), ...patch } }));
-  const needCount = (check?.needs || 0) + problems.length;
-  const rowsOf = (text) => w.rows.filter((r) => keyOf(r.product) === keyOf(text));
+  const shown = current || check?.result; // the last finished check, shown while the page checks again
+  const t = shown?.totals;
+  const problems = shown?.problems || [];
+  const products = shown?.products || [];
+  const inCard = (p) => problems.filter((x) => x.product === p.text);
+  const rowProblems = problems.filter((x) => !x.product);
+  const questions = products.filter((p) => !p.isNew && (!p.match || inCard(p).length || p.designs.some((d) => !d.designId && !d.isNew)));
+  const fresh = products.filter((p) => p.isNew);
+  const ready = products.filter((p) => p.match && !questions.includes(p));
+  const leftOut = w.rows.filter((r) => r.out);
+  const bill = w.bill || shown?.bill || { supplier: '', billNo: '', billDate: '' };
+  const setBill = (patch) => change((x) => ({ ...x, bill: { ...(x.bill || shown?.bill || { supplier: '', billNo: '', billDate: '' }), ...patch } }));
+  const needCount = (shown?.needs || 0) + problems.length;
+  const rowsOf = (text) => w.rows.filter((r) => nameKey(r.product) === nameKey(text) && !r.out);
+  const ask = { setRow, renameProduct, setBill };
 
   return (
     <div className="page">
       <div className="head">
         <div><BackButton fallback="stock" /><h1>Check before saving</h1><div className="muted">{w.name} · Nothing is saved yet.</div></div>
-        <div className="actions"><button type="button" className="btn" onClick={startOver} disabled={waiting}>Choose another file</button></div>
+        <div className="actions"><button type="button" className="btn" onClick={() => startOver('other')} disabled={waiting}>Choose another file</button></div>
       </div>
       {w.ignored?.length > 0 && <p className="small muted">Not used: {w.ignored.join(', ')}.</p>}
+      {shown && <Repeats check={shown} seen={w.seen} onYes={(ids) => change((x) => ({ ...x, seen: [...new Set([...x.seen, ...ids])] }), { focus: true })} onNo={() => startOver('no')} />}
       <fieldset disabled={waiting} className="plain">
         <div className="row">
           <div className="grow2">
             <section className="card">
               <h2>{t ? `${plural(t.pieces, 'piece')} · ${plural(t.products, 'product')}` : 'Checking…'}</h2>
-              {leftOut > 0 && <p>{left.length} of {w.rows.length} rows. {leftOut} left out: add {leftOut === 1 ? 'it' : 'them'} later with Add stock received.</p>}
-              {t && <p><b>{money(t.costPaise)}</b> before GST</p>}
-              <p className="small">Same as the paper? <button type="button" className="link-btn" onClick={() => setNotSame(!notSame)}>Not the same?</button></p>
-              {notSame && <ul className="small">
-                <li>Fewer pieces than the paper: a row is missing. Save these, then type the rest in Add stock received with the same bill number.</li>
-                <li>Same pieces, other money: a cost was read wrong. Open each product and compare it with the paper.</li>
-                <li>This total is before GST. Compare it with the paper's amount before GST.</li>
-              </ul>}
+              {leftOut.length > 0 && <p>{w.rows.length - leftOut.length} of {w.rows.length} rows. {leftOut.length} left out: add {leftOut.length === 1 ? 'it' : 'them'} later with Add stock received.</p>}
+              {t && hasPrices && t.costPaise > 0 && <>
+                <p><b>{money(t.costPaise)}</b> before GST</p>
+                <p className="small">Same as the paper? <button type="button" className="link-btn" onClick={() => setNotSame(!notSame)}>Not the same?</button></p>
+                {notSame && <ul className="small">
+                  <li>Fewer pieces than the paper: a row is missing. Save these, then type the rest in Add stock received with the same bill number.</li>
+                  <li>Same pieces, other money: a cost was read wrong. Open each product and compare it with the paper.</li>
+                  <li>This total is before GST. Compare it with the paper's amount before GST.</li>
+                </ul>}
+              </>}
             </section>
-
-            {check && <Repeats check={check} seen={w.seen} onYes={(ids) => change((x) => ({ ...x, seen: [...new Set([...x.seen, ...ids])] }))} onNo={startOver} />}
 
             <section className="card">
               <h2>The supplier's bill</h2>
-              <div className="grid2">
-                <label className="field"><span>Supplier</span><input aria-label="Supplier" value={bill.supplier} onChange={(e) => setBill({ supplier: e.target.value })} /></label>
-                <label className="field"><span>Bill no.</span><input aria-label="Bill no." value={bill.billNo} onChange={(e) => setBill({ billNo: e.target.value })} /></label>
-                <label className="field"><span>Bill date</span><input aria-label="Bill date" type="date" max={todayIso()} value={/^\d{4}-\d{2}-\d{2}$/.test(bill.billDate) ? bill.billDate : ''} onChange={(e) => setBill({ billDate: e.target.value })} /></label>
+              <div className="import-grid">
+                <label className="field"><span>Supplier</span><Box label="Supplier" value={bill.supplier} disabled={!shown} onDone={(v) => setBill({ supplier: v })} /></label>
+                <label className="field"><span>Bill no.</span><Box label="Bill no." value={bill.billNo} disabled={!shown} onDone={(v) => setBill({ billNo: v })} /></label>
+                <label className="field"><span>Bill date</span><input aria-label="Bill date" type="date" disabled={!shown} max={todayIso()} value={/^\d{4}-\d{2}-\d{2}$/.test(bill.billDate) ? bill.billDate : ''} onChange={(e) => setBill({ billDate: e.target.value })} /></label>
               </div>
-              {bill.billDate && /^\d{4}-\d{2}-\d{2}$/.test(bill.billDate) && <p className="small muted">{printDate(bill.billDate)}</p>}
+              {/^\d{4}-\d{2}-\d{2}$/.test(bill.billDate) && <p className="small muted">{printDate(bill.billDate)}</p>}
               <p className="small muted">Stock you already had, with no bill? Leave these empty.</p>
             </section>
 
-            {(unsettled.length > 0 || rowProblems.length > 0) && (
+            {(questions.length > 0 || rowProblems.length > 0) && (
               <section className="card needs-you">
-                <h2>Needs you ({unsettled.length + rowProblems.length})</h2>
-                {rowProblems.map((p, i) => <RowProblem key={`${p.line}-${p.code}-${i}`} p={p} row={w.rows.find((r) => r.line === p.line)} setRow={setRow} setBill={setBill} renameProduct={renameProduct} />)}
-                {unsettled.map((p) => (
-                  <ProductCard key={p.text} p={p} problems={byProduct(p.text)} rows={rowsOf(p.text)} all={all} choose={choose} chooseDesign={chooseDesign}
-                    setRow={setRow} switchOn={(id) => change((x) => ({ ...x, switchOn: [...new Set([...x.switchOn, id])] }))}
-                    details={w.newProducts[p.text]} setNew={setNew} mode={mode} canAddProducts={canAddProducts} />
+                <h2>Needs you ({questions.length + rowProblems.length})</h2>
+                {rowProblems.map((p) => <RowProblem key={`${p.line}:${p.field}:${p.code}`} p={p} row={w.rows.find((r) => r.line === p.line)} {...ask} />)}
+                {questions.map((p) => (
+                  <ProductCard key={`q:${p.text}`} p={p} problems={inCard(p)} rows={rowsOf(p.text)} all={all} choose={choose} chooseDesign={chooseDesign} ask={ask}
+                    switchOn={(id) => change((x) => ({ ...x, switchOn: [...new Set([...x.switchOn, id])] }), { focus: true })} />
                 ))}
               </section>
             )}
@@ -252,45 +314,60 @@ export default function StockFile({ ctx }) {
               <section className="card">
                 <h2>New products ({fresh.length})</h2>
                 {!canAddProducts && <p className="error">Adding products is switched off. Turn on Product listing in Settings.</p>}
-                <div className="field"><span>Sale prices are</span>
-                  <Segmented label="Sale prices are" value={mode} onChange={(v) => change((x) => ({ ...x, mode: v }))} options={[['final', 'Final price'], ['extra', 'GST extra']]} />
-                </div>
-                {fresh.map((p) => <ProductCard key={p.text} p={p} problems={[]} rows={rowsOf(p.text)} all={all} choose={choose} chooseDesign={chooseDesign} setRow={setRow}
-                  details={w.newProducts[p.text]} setNew={setNew} mode={mode} canAddProducts={canAddProducts} />)}
+                {hasPrices ? (
+                  <div className="field"><span>Sale prices are</span>
+                    <Segmented label="Sale prices are" value={mode} onChange={(v) => change((x) => ({ ...x, mode: v }))} options={[['final', 'Final price'], ['extra', 'GST extra']]} />
+                    <span className="small muted">A sale price can be left empty: New bill then asks for it.</span>
+                  </div>
+                ) : <p className="small muted">No sale prices in this file. New bill asks for the price the first time each product is sold. <button type="button" className="link-btn" onClick={() => change((x) => ({ ...x, prices: true }))}>Add sale prices now (optional)</button></p>}
+                {fresh.map((p) => <NewProduct key={`n:${p.text}`} p={p} problems={inCard(p)} rows={rowsOf(p.text)} details={w.newProducts[p.text]} setNew={setNew}
+                  mode={mode} hasPrices={hasPrices} choose={choose} setSerials={setSerials} ask={ask} open={open[p.text]} toggle={() => setOpen({ ...open, [p.text]: !open[p.text] })} />)}
               </section>
             )}
             {ready.length > 0 && (
               <section className="card">
                 <h2>Ready ({ready.length})</h2>
                 {ready.map((p) => (
-                  <div key={p.text} className="import-ready">
+                  <div key={`r:${p.text}`} className="import-ready">
                     <b>✓ {p.match.name}</b> · {plural(p.pieces, 'piece')}
-                    {p.match.how === 'chosen' || p.match.how === 'remembered' ? <span className="small muted"> (from "{p.text}")</span> : null}
+                    {nameKey(p.text) !== nameKey(p.match.name) && <span className="small muted"> (the bill says "{p.text}")</span>}
                     <div className="small muted">will be {qty(p.match.stockMilli + Math.round(p.pieces * 1000))} in stock</div>
                     {p.designs.some((d) => d.isNew) && <div className="small">New designs: {p.designs.filter((d) => d.isNew).map((d) => d.text || 'Default').join(', ')}</div>}
                     {p.warnings.map((x) => <div key={x.code} className="small warn">{x.message}</div>)}
                     <button type="button" className="link-btn" onClick={() => setOpen({ ...open, [p.text]: !open[p.text] })}>{open[p.text] ? 'Hide' : 'See and change'}</button>
                     {open[p.text] && <>
                       <button type="button" className="link-btn" onClick={() => choose(p.text, { ask: true })}>Wrong product?</button>
-                      <RowsTable rows={rowsOf(p.text)} setRow={setRow} />
+                      <RowsTable rows={rowsOf(p.text)} setRow={setRow} hasPrices={hasPrices} />
                     </>}
                   </div>
                 ))}
               </section>
             )}
-            {(check?.warnings || []).length > 0 && <section className="card">{check.warnings.map((x, i) => <p key={i} className="small warn">{x.message}</p>)}</section>}
+            {leftOut.length > 0 && (
+              <section className="card">
+                <h2>Left out ({leftOut.length})</h2>
+                {leftOut.map((r) => <div key={r.line} className="small">Row {r.line}: {r.product || 'no product'}{r.serial ? ` · ${r.serial}` : r.qty ? ` · ${r.qty}` : ''}
+                  {' '}<button type="button" className="link-btn" onClick={() => setRow(r.line, { out: false })}>Put back</button></div>)}
+              </section>
+            )}
+            {(shown?.warnings || []).length > 0 && <section className="card">{shown.warnings.map((x, i) => <p key={i} className="small warn">{x.message}</p>)}</section>}
           </div>
         </div>
       </fieldset>
+      <ErrorBox error={error} />
       <div className="save-bar card">
         <div>{t ? plural(t.pieces, 'piece') : ''}{checking && !waiting ? ' · Checking…' : ''}
           <div className="small">{waiting ? 'Waiting for an answer. The stock on this page is kept as it was sent.'
-            : needCount ? `${plural(needCount, 'thing needs', 'things need')} you`
-              : t ? `Adds ${[t.newProducts ? plural(t.newProducts, 'product') : '', t.newDesigns ? plural(t.newDesigns, 'design') : ''].filter(Boolean).join(', ') || 'stock only'}` : ''}</div>
+            : checkFailed ? `${checkFailed.message || 'The check didn\'t finish.'}`
+              : needCount ? `${plural(needCount, 'thing needs', 'things need')} you`
+                : t ? `Adds ${[t.newProducts ? plural(t.newProducts, 'product') : '', t.newDesigns ? plural(t.newDesigns, 'design') : ''].filter(Boolean).join(', ') || 'stock only'}` : ''}</div>
         </div>
-        <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? `Saving ${t ? plural(t.pieces, 'piece') : ''}… Keep this page open.` : waiting ? 'Save stock again' : 'Save stock'}</button>
+        <div className="actions">
+          {checkFailed && !waiting && <button type="button" className="btn" onClick={() => setAgain((a) => a + 1)}>Check again</button>}
+          {waiting && noAnswers >= 3 && <button type="button" className="btn" onClick={closeWaiting}>Close this file</button>}
+          <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? `Saving ${t ? plural(t.pieces, 'piece') : ''}… Keep this page open.` : waiting ? 'Save stock again' : 'Save stock'}</button>
+        </div>
       </div>
-      <ErrorBox error={error} />
     </div>
   );
 }
@@ -298,95 +375,110 @@ export default function StockFile({ ctx }) {
 function Repeats({ check, seen, onYes, onNo }) {
   const r = check.repeats;
   if (r.file.length) {
-    return <section className="card error" role="alert"><b>This file is already saved.</b> {r.file[0].words} Nothing was added now. A new delivery with the same goods? Type its own bill number or date above. Took it off with Correct stock? Type it again in Add stock received.</section>;
+    return <section className="card error" role="alert"><b>This file is already saved.</b> {r.file[0].words} Nothing was added now. A new delivery with the same goods? Type its own bill number or date under The supplier's bill. Took it off with Correct stock? Type it again in Add stock received.</section>;
   }
-  const ask = [['rows', 'The same rows were saved before', 'Yes, a new delivery'], ['bill', 'This bill is already saved', 'Yes, another part']]
-    .map(([k, head, yes]) => [r[k].filter((x) => !seen.includes(x.id)), head, yes]).filter(([list]) => list.length);
+  const ask = [['rows', 'The same rows were saved before', 'Yes, a new delivery', 'Is this a new delivery?'], ['bill', 'This bill is already saved', 'Yes, another part', 'Is this another part of that bill?']]
+    .map(([k, head, yes, q]) => [r[k].filter((x) => !seen.includes(x.id)), head, yes, q]).filter(([list]) => list.length);
   if (!ask.length) return null;
-  const [list, head, yes] = ask[0];
+  const [list, head, yes, q] = ask[0];
   return (
     <section className="card warn-box" role="alert">
       <b>{head}.</b> {list.map((x) => <div key={x.id} className="small">{x.words}</div>)}
-      <p>{yes === 'Yes, a new delivery' ? 'Is this a new delivery?' : 'Is this another part of that bill?'}</p>
+      <p>{q}</p>
       <div className="actions"><button type="button" className="btn" onClick={() => onYes(list.map((x) => x.id))}>{yes}</button><button type="button" className="btn" onClick={onNo}>No, don't add it</button></div>
     </section>
   );
 }
 
-function RowProblem({ p, row, setRow, setBill, renameProduct }) {
-  const [v, setV] = useState('');
+/** One problem of one row: what is typed is kept by row and field until it is used. */
+function RowProblem({ p, row, setRow, renameProduct, setBill }) {
   const billField = ['supplier', 'billNo', 'billDate'].includes(p.field);
+  const [v, setV] = useState('');
+  const use = () => {
+    const x = v.trim(); if (!x) return;
+    if (billField) setBill({ [p.field]: x });
+    else if (p.field === 'product' && row) renameProduct(row.line, row.product, x);
+    else setRow(p.line, { [p.field]: x });
+  };
+  const typable = p.field && (row || billField) && !['two_bills', 'bill_details', 'extra_cells'].includes(p.code);
   return (
-    <div className="import-problem">
+    <div className="import-problem" data-q>
       <div>{p.message}</div>
-      {p.field && (row || billField) && p.code !== 'two_bills' && p.code !== 'bill_details' && (
-        <div className="actions">
-          <input aria-label={`Row ${p.line} ${p.field}`} value={v} onChange={(e) => setV(e.target.value)} placeholder="Type it" />
-          <button type="button" className="btn" disabled={!v.trim()} onClick={() => (billField ? setBill({ [p.field]: v.trim() }) : p.field === 'product' && row ? renameProduct(row.product, v.trim()) : setRow(p.line, { [p.field]: v.trim() }))}>Use this</button>
-          {p.code === 'serial_is_one_piece' && <button type="button" className="btn" onClick={() => setRow(p.line, { qty: '1' })}>Use 1</button>}
-          {row && <button type="button" className="btn" onClick={() => setRow(p.line, { out: true })}>Leave this out</button>}
-        </div>
-      )}
-      {p.code === 'two_bills' && row && <div className="actions"><button type="button" className="btn" onClick={() => setRow(p.line, { out: true })}>Leave row {p.line} out</button></div>}
+      <div className="actions">
+        {typable && <>
+          <input aria-label={`Row ${p.line} ${p.field}`} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); use(); } }} placeholder="Type it" />
+          <button type="button" className="btn" disabled={!v.trim()} onClick={use}>Use this</button>
+        </>}
+        {p.code === 'serial_is_one_piece' && <button type="button" className="btn" onClick={() => setRow(p.line, { qty: '1' })}>Use 1</button>}
+        {row && p.code !== 'bill_details' && <button type="button" className="btn" onClick={() => setRow(p.line, { out: true })}>{p.code === 'two_bills' ? `Leave row ${p.line} out` : 'Leave this out'}</button>}
+      </div>
     </div>
   );
 }
 
-function RowsTable({ rows, setRow }) {
+/** A product's rows: every serial, design, quantity and cost can be typed over, and each row left out. */
+function RowsTable({ rows, setRow, hasPrices }) {
   return (
     <div className="scroll-x">
       <table className="small">
-        <thead><tr><th>Row</th><th>Design</th><th>Serial no</th><th>Qty</th><th>Cost</th><th /></tr></thead>
+        <thead><tr><th>Row</th><th>Design</th><th>Serial no</th><th>Qty</th>{hasPrices && <th>Cost</th>}<th /></tr></thead>
         <tbody>{rows.map((r) => (
-          <tr key={r.line} className={r.out ? 'muted' : ''}>
+          <tr key={r.line}>
             <td>{r.line}</td>
-            <td><input aria-label={`Row ${r.line} design`} value={r.design || ''} disabled={r.out} onChange={(e) => setRow(r.line, { design: e.target.value })} /></td>
-            <td><input aria-label={`Row ${r.line} serial`} value={r.serial || ''} disabled={r.out} onChange={(e) => setRow(r.line, { serial: e.target.value })} /></td>
-            <td><input aria-label={`Row ${r.line} qty`} value={r.qty || ''} disabled={r.out} inputMode="decimal" onChange={(e) => setRow(r.line, { qty: e.target.value })} /></td>
-            <td><input aria-label={`Row ${r.line} cost`} value={r.cost || ''} disabled={r.out} inputMode="decimal" onChange={(e) => setRow(r.line, { cost: e.target.value })} /></td>
-            <td><button type="button" className="link-btn" onClick={() => setRow(r.line, { out: !r.out })}>{r.out ? 'Put back' : 'Leave this out'}</button></td>
+            <td><Box label={`Row ${r.line} design`} value={r.design || ''} onDone={(v) => setRow(r.line, { design: v })} /></td>
+            <td><Box label={`Row ${r.line} serial`} value={r.serial || ''} onDone={(v) => setRow(r.line, { serial: v })} /></td>
+            <td><Box label={`Row ${r.line} qty`} value={r.qty || ''} inputMode="decimal" onDone={(v) => setRow(r.line, { qty: v })} /></td>
+            {hasPrices && <td><Box label={`Row ${r.line} cost`} value={r.cost || ''} inputMode="decimal" onDone={(v) => setRow(r.line, { cost: v })} /></td>}
+            <td><button type="button" className="link-btn" onClick={() => setRow(r.line, { out: true })}>Leave this out</button></td>
           </tr>))}</tbody>
       </table>
     </div>
   );
 }
 
-function ProductCard({ p, problems, rows, all, choose, chooseDesign, setRow, switchOn, details, setNew, mode, canAddProducts }) {
-  const [find, setFind] = useState(false);
+const ROW_CODES = ['missing_serial', 'not_read', 'serial_known', 'serial_twice', 'excel_number', 'looks_like_formula', 'too_long', 'bad_number', 'two_ways', 'serial_is_one_piece'];
+
+function NewProduct({ p, problems, rows, details, setNew, mode, hasPrices, choose, setSerials, ask, open, toggle }) {
   const d = { name: p.text, price: p.fromFile.salePrice, gstRateBp: p.fromFile.gstRateBp ?? '', unit: p.fromFile.unit || 'No.', hsn: p.fromFile.hsn, trackSerials: p.hasSerials, ...details };
-  // A new product's details from the file are written in once, so the server checks what the screen shows.
-  useEffect(() => { if (p.isNew && !details) setNew(p.text, d); }, [p.isNew, details]); // eslint-disable-line react-hooks/exhaustive-deps
-  const label = `"${p.text}" · ${plural(p.pieces, 'piece')}`;
-  if (p.isNew) {
-    const paise = parseRupees(d.price);
-    return (
-      <div className="import-card">
-        <div className="small muted">+ New product · {plural(p.pieces, 'piece')}</div>
-        <label className="field"><span>Name</span><input aria-label={`New product name for ${p.text}`} value={d.name} onChange={(e) => setNew(p.text, { name: e.target.value })} /></label>
-        <div className="grid2">
-          <label className="field"><span>Sale price</span><input aria-label={`Sale price of ${p.text}`} inputMode="decimal" value={d.price} onChange={(e) => setNew(p.text, { price: e.target.value })} /></label>
-          <label className="field"><span>GST rate</span><select aria-label={`GST rate of ${p.text}`} value={d.gstRateBp} onChange={(e) => setNew(p.text, { gstRateBp: e.target.value === '' ? '' : Number(e.target.value) })}>
-            <option value="">Pick</option>{GST_RATES_BP.map((bp) => <option key={bp} value={bp}>{formatRate(bp)}</option>)}</select></label>
-          <label className="field"><span>Unit</span><select aria-label={`Unit of ${p.text}`} value={d.unit} onChange={(e) => setNew(p.text, { unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></label>
-          <label className="field"><span>HSN</span><input aria-label={`HSN of ${p.text}`} inputMode="numeric" value={d.hsn} onChange={(e) => setNew(p.text, { hsn: e.target.value })} /></label>
-        </div>
-        {paise != null && d.gstRateBp !== '' && <div className="small">Customer pays {money(mode === 'final' ? paise : withGst(paise, Number(d.gstRateBp)))} for each {d.unit}.</div>}
-        <label className="check"><input type="checkbox" checked={d.trackSerials} onChange={(e) => {
-          if (!e.target.checked && p.hasSerials) for (const r of rows) if (r.serial) setRow(r.line, { serial: '', qty: '1' });
-          setNew(p.text, { trackSerials: e.target.checked });
-        }} /> Each piece has a serial number</label>
-        {!d.trackSerials && p.hasSerials && <div className="small warn">{plural(p.pieces, 'piece')} will be counted. Their serial numbers are not kept.</div>}
-        {problems.map((x, i) => <div key={i} className="small error">{x.message}</div>)}
-        {!canAddProducts && <div className="small error">Adding products is switched off. Turn on Product listing in Settings.</div>}
+  // The details from the file are written in once, so the server checks what the screen shows.
+  useEffect(() => { if (!details) setNew(p.text, d); }, [details]); // eslint-disable-line react-hooks/exhaustive-deps
+  const paise = d.price === '' || d.price == null ? null : parseRupees(d.price);
+  const kept = rows.some((r) => r.keptSerial);
+  const rowIssues = problems.filter((x) => x.line && rows.some((r) => r.line === x.line) && ROW_CODES.includes(x.code));
+  const cardIssues = problems.filter((x) => !rowIssues.includes(x));
+  return (
+    <div className="import-card">
+      <div className="small muted">+ New product · {plural(p.pieces, 'piece')}</div>
+      <label className="field"><span>Name</span><Box label={`New product name for ${p.text}`} value={d.name} onDone={(v) => setNew(p.text, { name: v })} /></label>
+      <div className="import-grid">
+        {hasPrices && <label className="field"><span>Sale price (optional)</span><Box label={`Sale price of ${p.text}`} inputMode="decimal" value={d.price ?? ''} onDone={(v) => setNew(p.text, { price: v })} /></label>}
+        <label className="field"><span>GST rate</span><select aria-label={`GST rate of ${p.text}`} value={d.gstRateBp} onChange={(e) => setNew(p.text, { gstRateBp: e.target.value === '' ? '' : Number(e.target.value) })}>
+          <option value="">Pick</option>{GST_RATES_BP.map((bp) => <option key={bp} value={bp}>{formatRate(bp)}</option>)}</select></label>
+        <label className="field"><span>Unit</span><select aria-label={`Unit of ${p.text}`} value={d.unit} onChange={(e) => setNew(p.text, { unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></label>
+        <label className="field"><span>HSN</span><Box label={`HSN of ${p.text}`} inputMode="numeric" value={d.hsn} onDone={(v) => setNew(p.text, { hsn: v })} /></label>
+      </div>
+      {hasPrices && paise != null && d.gstRateBp !== '' && <div className="small">Customer pays {money(mode === 'final' ? paise : withGst(paise, Number(d.gstRateBp)))} for each {d.unit}.</div>}
+      {hasPrices && paise == null && <div className="small muted">No price yet: New bill asks for it.</div>}
+      <label className="check"><input type="checkbox" checked={Boolean(d.trackSerials)} onChange={(e) => setSerials(p.text, e.target.checked)} /> Each piece has a serial number</label>
+      {!d.trackSerials && kept && <div className="small warn">{plural(p.pieces, 'piece')} will be counted. Their serial numbers are kept aside and not saved; tick the box to use them again.</div>}
+      {cardIssues.map((x, i) => <div key={`${x.code}:${i}`} className="small error">{x.message}</div>)}
+      {rowIssues.map((x) => <RowProblem key={`${x.line}:${x.field}:${x.code}`} p={x} row={rows.find((r) => r.line === x.line)} {...ask} />)}
+      <div className="actions">
+        <button type="button" className="link-btn" onClick={toggle}>{open ? 'Hide rows' : `See and change (${plural(rows.length, 'row')})`}</button>
         <button type="button" className="link-btn" onClick={() => choose(p.text, { ask: true })}>I already have this</button>
       </div>
-    );
-  }
+      {open && <RowsTable rows={rows} setRow={ask.setRow} hasPrices={hasPrices} />}
+    </div>
+  );
+}
+
+function ProductCard({ p, problems, rows, all, choose, chooseDesign, switchOn, ask }) {
+  const [find, setFind] = useState(false);
   const off = problems.find((x) => x.code === 'product_off');
   const counted = problems.find((x) => x.code === 'serials_not_tracked');
   return (
-    <div className="import-card">
-      <div><b>{label}</b>{p.match && <> → {p.match.name}</>}</div>
+    <div className="import-card" data-q>
+      <div><b>"{p.text}" · {plural(p.pieces, 'piece')}</b>{p.match && <> → {p.match.name}</>}</div>
       {!p.match && <>
         <p>Which product is it?</p>
         <div className="actions">
@@ -398,7 +490,7 @@ function ProductCard({ p, problems, rows, all, choose, chooseDesign, setRow, swi
           <option value="">Pick a product</option>{all.map((x) => <option key={x.id} value={x.id}>{x.name}{x.active ? '' : ' (switched off)'}</option>)}</select>}
       </>}
       {p.match && p.designs.filter((d) => !d.designId && !d.isNew).map((d) => (
-        <div key={d.text}>
+        <div key={`d:${d.text}`}>
           <p>Which design is "{d.text || 'no design'}"?</p>
           <div className="actions">
             {d.near.map((n) => <button key={n.designId} type="button" className="btn" onClick={() => chooseDesign(p.text, d.text, { designId: n.designId })}>{n.design || 'Default'}</button>)}
@@ -407,9 +499,9 @@ function ProductCard({ p, problems, rows, all, choose, chooseDesign, setRow, swi
         </div>
       ))}
       {off && <div><div>{off.message}</div><div className="actions"><button type="button" className="btn" onClick={() => switchOn(p.match.productId)}>Switch it on and add the stock</button><button type="button" className="btn" onClick={() => choose(p.text, { ask: true })}>Find another</button></div></div>}
-      {counted && <div><div>{counted.message}</div><div className="actions"><button type="button" className="btn" onClick={() => { for (const r of rows) if (r.serial) setRow(r.line, { serial: '', qty: '1' }); }}>Add {plural(p.pieces, 'piece')} by count</button></div></div>}
-      {problems.filter((x) => !['product_off', 'serials_not_tracked', 'unsettled'].includes(x.code)).map((x, i) => (
-        <RowProblem key={i} p={x} row={rows.find((r) => r.line === x.line)} setRow={setRow} setBill={() => {}} renameProduct={() => {}} />
+      {counted && <div><div>{counted.message}</div><div className="actions"><button type="button" className="btn" onClick={() => { for (const r of rows) if (r.serial) ask.setRow(r.line, { keptSerial: r.serial, keptQty: r.qty ?? '', serial: '', qty: '1' }); }}>Add {plural(p.pieces, 'piece')} by count</button></div></div>}
+      {problems.filter((x) => !['product_off', 'serials_not_tracked', 'unsettled'].includes(x.code)).map((x) => (
+        <RowProblem key={`${x.line}:${x.field}:${x.code}`} p={x} row={rows.find((r) => r.line === x.line)} {...ask} />
       ))}
       {p.match && <button type="button" className="link-btn" onClick={() => choose(p.text, { ask: true })}>Wrong product?</button>}
     </div>

@@ -97,7 +97,7 @@ export const withCheck = (first14) => first14 + check(first14);
 export const key = () => `k${Math.random().toString(36).slice(2)}${Date.now().toString(36)}xxxxxxxx`.slice(0, 32);
 
 /** Adds a product with designs and stock; returns it with its designs. */
-export async function addProduct(c, { name = 'Atta Chakki Classic 200', price = '10338.98', gstRateBp = 1800, hsn = '8437', designs = ['Blue Star', 'Amber'], stock = 5, trackSerials = false, lowStock = '' } = {}) {
+export async function addProduct(c, { name = 'Atta Chakki Classic 200', price = '10450.00', gstRateBp = 1800, hsn = '8437', designs = ['Blue Star', 'Amber'], stock = 5, trackSerials = false, lowStock = '' } = {}) {
   const r = await c.post('/api/products', { name, price, gstRateBp, hsn, unit: 'No.', designs, trackSerials, lowStock });
   if (r.status !== 201) throw new Error(`product: ${r.status} ${JSON.stringify(r.body)}`);
   const p = r.body;

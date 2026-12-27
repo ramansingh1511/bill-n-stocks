@@ -26,6 +26,8 @@ async function shopWith() {
   const mill = await addProduct(owner, { name: 'Spice Mill Classic', trackSerials: true, designs: ['Rose', 'Lily'], stock: 0, price: '15000' });
   return { srv, owner, mill };
 }
+// Save goes with the proof of a finished check of exactly the same body, as the page sends it.
+const saveImp = async (c, body) => { const ck = await c.post('/api/stock/imports/check', body); const sent = { ...body, proof: ck.body.proof }; return { ...(await c.post('/api/stock/imports', sent)), sent }; };
 const read = async (text) => { const r = readRows(text); return { rows: r.rows, rowsKey: await rowsKey(r.rows) }; };
 const newGrain = { text: 'Grain Mill Deluxe', name: 'Grain Mill Deluxe', hsn: '8437', unit: 'No.', gstRateBp: 1800, price: '16000', trackSerials: true };
 const newRoti = { text: 'Roti Press, Small', name: 'Roti Press, Small', hsn: '7323', unit: 'Pcs', gstRateBp: 1800, price: '500', trackSerials: false };
@@ -70,13 +72,13 @@ test('check reads only; nothing near is taken; save adds it all in one go; the s
     assert.equal(ck.body.totals.costPaise, 9750000);
     assert.equal((await owner.get(`/api/products/${mill.id}`)).body.stockMilli, 0, 'a check saves nothing');
     // Unsettled: refused, nothing saved.
-    const half = await owner.post('/api/stock/imports', { ...f, requestKey: key() });
+    const half = await saveImp(owner, { ...f, requestKey: key() });
     assert.equal(half.status, 400); assert.equal(half.body.error.code, 'import_problems');
     const body = { ...f, requestKey: key(), choices: [{ text: 'Grain Mill Deluxe', new: true }, { text: 'Roti Press, Small', new: true }], newProducts: [newGrain, newRoti] };
-    const ok = await owner.post('/api/stock/imports', body);
+    const ok = await saveImp(owner, body);
     assert.equal(ok.status, 201, JSON.stringify(ok.body));
     assert.deepEqual([ok.body.pieces, ok.body.lines, ok.body.newProducts, ok.body.newDesigns], [20, 6, 2, 1]);
-    const again = await owner.post('/api/stock/imports', body);
+    const again = await owner.post('/api/stock/imports', ok.sent);
     assert.equal(again.status, 201); assert.equal(again.body.replayed, true, 'the same press sent again gets the first answer');
     const list = (await owner.get('/api/products')).body.products;
     const by = (n) => list.find((p) => p.name === n);
@@ -85,7 +87,7 @@ test('check reads only; nothing near is taken; save adds it all in one go; the s
     assert.equal(by('Roti Press, Small').stockMilli, 10000);
     assert.equal(by('Grain Mill Deluxe').trackSerials, true);
     // The same file again: refused, whatever is answered.
-    const dup = await owner.post('/api/stock/imports', { ...body, requestKey: key(), choices: [], newProducts: [] });
+    const dup = await saveImp(owner, { ...body, requestKey: key(), choices: [], newProducts: [] });
     assert.equal(dup.status, 409); assert.equal(dup.body.error.code, 'duplicate_file');
     // The same rows with another bill number: asked; Yes with the shown delivery saves... but the serials are in stock now.
     const other = await read(FILE.replace('DW/26-27/101', 'DW/26-27/102'));
@@ -93,10 +95,10 @@ test('check reads only; nothing near is taken; save adds it all in one go; the s
     assert.equal(asked.body.repeats.rows.length, 1);
     assert.ok(asked.body.problems.some((p) => p.code === 'serial_known'));
     // A counted product, same bill number, other rows: asked as another part of the bill.
-    const part = await read([HEAD, 'Demo Wholesale Co,DW/26-27/101,09-09-2026,Roti Press Small,,,5,Pcs,7323,18,250,'].join('\n'));
-    const p2 = await owner.post('/api/stock/imports', { ...part, requestKey: key() });
+    const part = await read([HEAD, 'Demo Wholesale Co,DW/26-27/101,09-09-2026,"Roti Press, Small",,,5,Pcs,7323,18,250,'].join('\n'));
+    const p2 = await saveImp(owner, { ...part, requestKey: key() });
     assert.equal(p2.status, 409); assert.equal(p2.body.error.code, 'duplicate_bill');
-    const p3 = await owner.post('/api/stock/imports', { ...part, requestKey: key(), seen: p2.body.error.receipts.map((r) => r.id) });
+    const p3 = await saveImp(owner, { ...part, requestKey: key(), seen: p2.body.error.receipts.map((r) => r.id) });
     assert.equal(p3.status, 201, JSON.stringify(p3.body));
     assert.equal((await owner.get('/api/products')).body.products.find((p) => p.name === 'Roti Press, Small').stockMilli, 15000);
     // Typed in Add stock received with the same bill: asked from pages that know the question; older pages as before.
@@ -151,13 +153,9 @@ test('the screen: paste rows, settle two new products, Save stock; a Save with n
     page = await ownerIn(srv);
     await page.go('#stock'); await page.waitText('Add from a file');
     await pasteRows(page, FILE);
-    await page.waitText('Needs you (2)');
-    await page.waitText('₹97,500.00');
-    await page.click('Save stock');
-    await page.waitText('2 things need you before saving.');
-    await page.click('New product'); await page.sleep(400);
-    await page.click('New product'); await page.sleep(400);
+    // Nothing near in this shop: both go straight under New products, with nothing to ask.
     await page.waitText('New products (2)');
+    await page.waitText('₹97,500.00');
     assert.equal(page.value('Sale price of Grain Mill Deluxe'), '16000');
     assert.equal(page.value('Unit of Roti Press, Small'), 'Pcs');
     await page.waitFor(() => page.text().includes('Adds 2 products, 1 design'), 'settled');
@@ -198,13 +196,13 @@ test('nothing near is taken by itself; a pick is remembered for that supplier on
     const c1 = (await owner.post('/api/stock/imports/check', f1)).body;
     assert.equal(c1.products[0].match, null);
     assert.deepEqual(c1.products[0].near.map((n) => n.name), ['Golden Leaf Mixer']);
-    const saveTry = await owner.post('/api/stock/imports', { ...f1, requestKey: key() });
+    const saveTry = await saveImp(owner, { ...f1, requestKey: key() });
     assert.equal(saveTry.status, 400, 'a near name is never taken');
     const c2 = (await owner.post('/api/stock/imports/check', { ...f1, choices: [{ text: 'Golden Leaves Mixer', productId: gold.id }] })).body;
     const [leaves, black] = c2.products[0].designs;
     assert.deepEqual(leaves.near.map((d) => d.design), ['Golden Leaf'], 'a near design is asked');
     assert.equal(black.isNew, true, '"Black Beauty" is not near "Blue Beauty": a new design, no question');
-    const ok = await owner.post('/api/stock/imports', { ...f1, requestKey: key(), choices: [{ text: 'Golden Leaves Mixer', productId: gold.id, designs: [{ text: 'Golden Leaves', designId: gold.designs.find((d) => d.design === 'Golden Leaf').id }] }] });
+    const ok = await saveImp(owner, { ...f1, requestKey: key(), choices: [{ text: 'Golden Leaves Mixer', productId: gold.id, designs: [{ text: 'Golden Leaves', designId: gold.designs.find((d) => d.design === 'Golden Leaf').id }] }] });
     assert.equal(ok.status, 201, JSON.stringify(ok.body));
     const after = (await owner.get(`/api/products/${gold.id}`)).body;
     assert.equal(after.stockMilli, 3000);
@@ -221,12 +219,12 @@ test('nothing near is taken by itself; a pick is remembered for that supplier on
     const f3 = await read([HEAD, 'Gamma,G-1,03-10-2026,Golden Leaf Mixer,Golden Leaf,,1,,,,,'].join('\n'));
     const c3 = (await owner.post('/api/stock/imports/check', f3)).body;
     assert.ok(c3.problems.some((p) => p.code === 'product_off'));
-    assert.equal((await owner.post('/api/stock/imports', { ...f3, requestKey: key(), switchOn: [gold.id] })).status, 201);
+    assert.equal((await saveImp(owner, { ...f3, requestKey: key(), switchOn: [gold.id] })).status, 201);
     assert.equal((await owner.get(`/api/products/${gold.id}`)).body.active, true);
     // Product listing off: new products can't be added, and nothing is saved.
     await owner.put('/api/shop/flags/product_listing', { on: false });
     const f4 = await read([HEAD, 'Gamma,G-2,03-10-2026,Brand New Thing,,,1,Nos,8437,18,,100'].join('\n'));
-    const off = await owner.post('/api/stock/imports', { ...f4, requestKey: key(), choices: [{ text: 'Brand New Thing', new: true }], newProducts: [{ text: 'Brand New Thing', name: 'Brand New Thing', hsn: '8437', unit: 'No.', gstRateBp: 1800, price: '100' }] });
+    const off = await saveImp(owner, { ...f4, requestKey: key(), choices: [{ text: 'Brand New Thing', new: true }], newProducts: [{ text: 'Brand New Thing', name: 'Brand New Thing', hsn: '8437', unit: 'No.', gstRateBp: 1800, price: '100' }] });
     assert.equal(off.status, 403);
     assert.equal((await owner.get('/api/products')).body.products.some((p) => p.name === 'Brand New Thing'), false);
   } finally { await srv.close(); }
@@ -243,7 +241,7 @@ test('pieces: one taken off by a correction comes back as the same piece; a sold
     const c = (await owner.post('/api/stock/imports/check', f)).body;
     assert.deepEqual(c.problems.map((p) => [p.code, p.line]), [['serial_known', 3]]);
     const back = await read([HEAD, 'Delta,D-1,04-10-2026,Spice Mill Classic,Lily,DM-0101,,,,,,'].join('\n'));
-    assert.equal((await owner.post('/api/stock/imports', { ...back, requestKey: key() })).status, 201);
+    assert.equal((await saveImp(owner, { ...back, requestKey: key() })).status, 201);
     const now = (await owner.get(`/api/products/${mill.id}/units`)).body.units;
     assert.equal(now.find((u) => u.serial === 'DM-0101').id, u1.id, 'the same piece, now in Lily');
     assert.equal(now.find((u) => u.serial === 'DM-0101').design, 'Lily');
@@ -253,7 +251,7 @@ test('pieces: one taken off by a correction comes back as the same piece; a sold
     assert.equal((await owner.post('/api/stock/imports/check', body)).body.problems.length, 0);
     const before = (await owner.get(`/api/products/${mill.id}`)).body;
     assert.equal((await owner.post('/api/stock/receipts', { lines: [{ designId: mill.designs[1].id, serials: ['DM-0200'] }] })).status, 201);
-    const r = await owner.post('/api/stock/imports', body);
+    const r = await saveImp(owner, body);
     assert.equal(r.status, 400, 'found by the save\'s own check'); assert.ok(r.body.error.problems.some((p) => p.code === 'serial_known'));
     const products = (await owner.get('/api/products?all=1')).body.products;
     assert.equal(products.some((p) => p.name === 'Brand New Cooler'), false, 'no product half-made');
@@ -267,12 +265,12 @@ test('two devices answer "another part" of the same bill at the same moment: one
   try {
     const p = await addProduct(owner, { name: 'Steel Tiffin', designs: [], stock: 0, price: '400' });
     const first = await read([HEAD, 'Echo,E-9,05-10-2026,Steel Tiffin,,,3,,,,100,'].join('\n'));
-    assert.equal((await owner.post('/api/stock/imports', { ...first, requestKey: key() })).status, 201);
+    assert.equal((await saveImp(owner, { ...first, requestKey: key() })).status, 201);
     const a = await read([HEAD, 'Echo,E-9,05-10-2026,Steel Tiffin,,,4,,,,100,'].join('\n'));
     const b = await read([HEAD, 'Echo,E-9,05-10-2026,Steel Tiffin,,,5,,,,100,'].join('\n'));
     const seen = (await owner.post('/api/stock/imports/check', a)).body.repeats.bill.map((r) => r.id);
     assert.equal(seen.length, 1);
-    const [ra, rb] = await Promise.all([owner.post('/api/stock/imports', { ...a, requestKey: key(), seen }), owner.post('/api/stock/imports', { ...b, requestKey: key(), seen })]);
+    const [ra, rb] = await Promise.all([saveImp(owner, { ...a, requestKey: key(), seen }), saveImp(owner, { ...b, requestKey: key(), seen })]);
     const codes = [ra.status, rb.status].sort();
     assert.deepEqual(codes, [201, 409], JSON.stringify([ra.body, rb.body]));
     const asked = ra.status === 409 ? ra : rb;
@@ -297,5 +295,180 @@ test('a serial number that two products have: New bill lists one row for each, n
     await page.go('#new?book=ng');
     await page.matches('Line 1 product', 'ZZ-0003');
     await page.waitFor(() => [...page.doc.querySelectorAll('[role="option"]')].filter((o) => o.textContent.includes('Serial ZZ-0003')).length === 2, 'two rows');
+  } finally { page?.close(); await srv.close(); }
+});
+
+// ---- the check of 5899b08 (27 Dec 2026): causes, not cases ------------------------------------------------------
+import fs from 'node:fs';
+
+test('reader: a different number is never the same product; a row with and without a serial never join; a value that reads two ways is asked', async () => {
+  const motors = checkRows(readRows([HEAD, ',,,Motor 1.5 HP,,,2,,,,,', ',,,Motor 15 HP,,,3,,,,,', ',,,DYNAMIC,,,1,,,,,', ',,,DYNAMIC Talky,,,1,,,,,', ',,,DYNAMIC Talky Vacuum,,,1,,,,,'].join('\n')).rows, '2026-12-27');
+  assert.equal(motors.lines.length, 5);
+  assert.equal(motors.totals.products, 5);
+  const mixed = checkRows(readRows([HEAD, ',,,Mill,Rose,MX-1,,,,,100,', ',,,Mill,Rose,,1,,,,100,'].join('\n')).rows, '2026-12-27');
+  assert.equal(mixed.lines.length, 2, 'the row without a serial is its own line, and is asked about');
+  assert.equal(mixed.totals.pieces, 2);
+  // A comma file with 1,08,898.30 not in quotes: the row has more values than headings, and stops.
+  const moved = checkRows(readRows([HEAD, ',,,Mill,,,1,,,,1,08,898.30,'].join('\n')).rows, '2026-12-27');
+  assert.deepEqual(moved.problems.map((p) => p.code), ['extra_cells']);
+  // Semicolons: 1,5 and 250,50 could be read two ways; 1,08,898.30 and 1,250.50 can't.
+  const semi = checkRows(readRows(['Product;Qty;Cost', 'A;1,5;10', 'B;2;250,50', 'C;1;1,08,898.30', 'D;1;1,250.50'].join('\n')).rows, '2026-12-27');
+  assert.deepEqual(semi.problems.map((p) => `${p.line}:${p.field}:${p.code}`), ['2:qty:two_ways', '3:cost:two_ways']);
+  // Two bills: typing over the bill's details doesn't remove the stop; leaving the other row out does. A left-out
+  // first row still gives the bill's details.
+  const two = readRows([HEAD, 'Alpha,A-1,01-10-2026,X,,,1,,,,,', 'Beta,B-7,02-10-2026,Y,,,1,,,,,'].join('\n')).rows;
+  assert.ok(checkRows(two, '2026-12-27').problems.some((p) => p.code === 'two_bills'));
+  assert.ok(!checkRows(two.map((r) => (r.line === 3 ? { ...r, out: true } : r)), '2026-12-27').problems.some((p) => p.code === 'two_bills'));
+  const firstOut = checkRows(two.map((r) => (r.line === 2 ? { ...r, out: true } : { ...r, supplier: '', billNo: '', billDate: '' })), '2026-12-27');
+  assert.equal(firstOut.bill.billNo, 'A-1');
+});
+
+test('server: the same file saved from two devices at the same moment goes in once; typed deliveries of one bill too', async () => {
+  const { srv, owner } = await shopWith();
+  try {
+    const p = await addProduct(owner, { name: 'Steel Tiffin', designs: [], stock: 0, price: '400' });
+    const f = await read([HEAD, 'Echo,E-1,05-10-2026,Steel Tiffin,,,3,,,,100,'].join('\n'));
+    const ck = (await owner.post('/api/stock/imports/check', f)).body;
+    const [a, b] = await Promise.all([owner.post('/api/stock/imports', { ...f, proof: ck.proof, requestKey: key() }), owner.post('/api/stock/imports', { ...f, proof: ck.proof, requestKey: key() })]);
+    assert.deepEqual([a.status, b.status].sort(), [201, 409], JSON.stringify([a.body, b.body]));
+    assert.equal((await owner.get(`/api/products/${p.id}`)).body.stockMilli, 3000, 'once');
+    const typed = { supplier: 'Foxtrot', billNo: 'F-9', billDate: '2026-10-06', seen: [], lines: [{ designId: p.designs[0].id, qty: '2' }] };
+    const [c, d] = await Promise.all([owner.post('/api/stock/receipts', { ...typed, requestKey: key() }), owner.post('/api/stock/receipts', { ...typed, requestKey: key() })]);
+    assert.deepEqual([c.status, d.status].sort(), [201, 409]);
+    assert.equal((await owner.get(`/api/products/${p.id}`)).body.stockMilli, 5000);
+    // The rule is the database's: two saves that read the same part number can't both go in, however slow the network.
+    const { importsRepo } = await import('../src/repositories/imports.js');
+    const sid = Number((await srv.db.get('SELECT id FROM shops')).id);
+    const repo = importsRepo(await srv.pool.get(sid));
+    const parts = await repo.nextParts(sid, { rowsKey: 'r'.repeat(64), billKey: 'x|y|26-27' });
+    const one = (id) => repo.run([repo.receipt({ receiptId: id, shopId: sid, supplier: 'X', billNo: 'Y', billDate: '2026-10-01', note: '', userId: 1, now: 1, rowsKey: 'r'.repeat(64), rowsPart: parts.rows, billKey: 'x|y|26-27', billPart: parts.bill })]);
+    await one('slow-a-000000000000000000000001');
+    await assert.rejects(one('slow-b-000000000000000000000002'), /UNIQUE/);
+  } finally { await srv.close(); }
+});
+
+test('server: Save goes only with the proof of a finished check of exactly that: a changed row or a match the screen never showed is refused', async () => {
+  const { srv, owner } = await shopWith();
+  try {
+    const f = await read([HEAD, 'Golf,G-1,05-10-2026,Spice Mill Classic,Rose,DM-0901,,,,,,'].join('\n'));
+    const ck = (await owner.post('/api/stock/imports/check', f)).body;
+    const changed = { ...f, rows: f.rows.map((r) => ({ ...r, serial: 'DM-0902' })), proof: ck.proof, requestKey: key() };
+    const r = await owner.post('/api/stock/imports', changed);
+    assert.equal(r.status, 409); assert.equal(r.body.error.code, 'check_changed');
+    assert.equal((await owner.post('/api/stock/imports', { ...f, requestKey: key() })).body.error.code, 'check_changed', 'no proof, no save');
+    assert.equal((await owner.post('/api/stock/imports', { ...f, proof: ck.proof, requestKey: key() })).status, 201);
+  } finally { await srv.close(); }
+});
+
+test('prices are optional: new products from a file without prices have "no price yet" (not 0); New bill asks for the price; a price of 0 is real and billable', async () => {
+  const srv = await startServer();
+  try {
+    const { owner } = await openShop(srv);
+    const noPrice = await read(['Supplier,Product,Design,Serial no,Qty,Unit,HSN,GST %',
+      'Hotel Supply,Flour Mill DYNAMIC-210,Radiant,F 118 2XY-0252,,No.,843780,18',
+      'Hotel Supply,Flour Mill DYNAMIC-210,Radiant,F 118 2XY-0258,,No.,843780,18',
+      'Hotel Supply,Flour Mill DYNAMIC Talky-210,Radiant,F 274 2XY-0252,,No.,843780,18',
+      'Hotel Supply,Flour Mill DYNAMIC Talky Vacuum-210,Jewels,F 300 2XY-0001,,No.,843780,18',
+      'Hotel Supply,Gift Hamper (ABC),,,20,No.,843780,18'].join('\n'));
+    const ck = (await owner.post('/api/stock/imports/check', noPrice)).body;
+    assert.equal(ck.products.length, 4, 'one word apart is never merged');
+    assert.ok(ck.products.every((p) => p.isNew), 'an empty shop: all new, nothing to ask');
+    assert.equal(ck.products[0].designs.length, 1, 'the same design twice under one product is one design');
+    const texts = ck.products.map((p) => p.text);
+    const np = (text, extra = {}) => ({ text, name: text, hsn: '843780', unit: 'No.', gstRateBp: 1800, trackSerials: !/Hamper/.test(text), ...extra });
+    const body = { ...noPrice, choices: texts.map((text) => ({ text, new: true })), newProducts: texts.map((t) => np(t, /Hamper/.test(t) ? { price: '0' } : {})), requestKey: key() };
+    const ok = await saveImp(owner, body);
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    const list = (await owner.get('/api/products')).body.products;
+    const mill = list.find((p) => p.name === 'Flour Mill DYNAMIC-210');
+    const hamper = list.find((p) => /Hamper/.test(p.name));
+    assert.equal(mill.pricePaise, null, 'no price yet');
+    assert.equal(hamper.pricePaise, 0, '0 is a real price');
+    // The serial is kept whole, with its spaces; its last digits find it, and two products that share them are both listed.
+    const found = (await owner.get('/api/units/find?serial=0252')).body;
+    assert.deepEqual(found.units.map((u) => u.serial).sort(), ['F 118 2XY-0252', 'F 274 2XY-0252']);
+    assert.equal(found.unit, null);
+    // New bill: no price yet is asked, never 0; typed, it saves. The hamper bills at ₹0.
+    const unit = (await owner.get('/api/units/find?serial=F 118 2XY-0252')).body.unit;
+    const asked = await owner.post('/api/invoices', { book: 'ng', clientKey: key(), lines: [{ designId: unit.designId, unitIds: [unit.unitId] }] });
+    assert.equal(asked.status, 400); assert.equal(asked.body.error.code, 'price_missing');
+    const typed = await owner.post('/api/invoices', { book: 'ng', clientKey: key(), lines: [{ designId: unit.designId, unitIds: [unit.unitId], rate: '15000' }] });
+    assert.equal(typed.status, 201, JSON.stringify(typed.body));
+    const gift = await owner.post('/api/invoices', { book: 'ng', clientKey: key(), lines: [{ designId: hamper.designs[0].id, qty: '1' }] });
+    assert.equal(gift.status, 201, JSON.stringify(gift.body));
+    assert.equal(gift.body.invoice.totalPaise, 0);
+    // An existing product keeps its price; the owner can add one any time.
+    const cur = (await owner.get(`/api/products/${mill.id}`)).body;
+    assert.equal((await owner.patch(`/api/products/${mill.id}`, { name: cur.name, price: '16500', gstRateBp: 1800, unit: 'No.', hsn: cur.hsn, trackSerials: true, version: cur.version })).status, 200);
+    assert.equal((await owner.get(`/api/products/${mill.id}`)).body.pricePaise, 1650000);
+  } finally { await srv.close(); }
+});
+
+const SAMPLE = '/mnt/project-files/bill-n-stocks-plan/samples/TEST-ONLY-complete-made-up-names.csv';
+test('the made-up sample bill from the plan goes through the whole page, in an empty shop and in one with similar names (run only where the file is, never kept in the repository)', { skip: !fs.existsSync(SAMPLE) }, async () => {
+  const text = fs.readFileSync(SAMPLE, 'utf8');
+  for (const similar of [false, true]) {
+    const srv = await startServer();
+    let page;
+    try {
+      const { owner } = await openShop(srv);
+      const r = readRows(text);
+      if (similar) for (const n of [...new Set(r.rows.map((x) => x.product))]) await addProduct(owner, { name: `${n} X`, designs: [], stock: 0, price: '100' });
+      page = await ownerIn(srv);
+      await pasteRows(page, text);
+      const names = [...new Set(r.rows.map((x) => x.product))];
+      for (let k = 0; k < names.length; k += 1) {
+        await page.waitFor(() => [...page.doc.querySelectorAll('button')].some((b) => b.textContent.trim() === 'New product' && !b.disabled) || page.text().includes(`New products (${names.length})`), 'a question');
+        if (page.text().includes(`New products (${names.length})`)) break;
+        await page.click('New product'); await page.sleep(300);
+      }
+      await page.waitText(`New products (${names.length})`);
+      await page.waitFor(() => page.text().includes('Adds 3 products'), 'settled');
+      await page.click('Save stock');
+      await page.waitText('Saved. 20 pieces');
+      const list = (await owner.get('/api/products')).body.products;
+      assert.equal(list.filter((p) => !p.name.endsWith(' X')).reduce((n, p) => n + p.stockMilli, 0), 20000);
+    } finally { page?.close(); await srv.close(); }
+  }
+});
+
+test('the screen: typed serial numbers stay in their own row\'s box; a price is used when the box is left, and the card doesn\'t move while typing; no price boxes for a file without prices', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    const { owner } = await openShop(srv);
+    page = await ownerIn(srv);
+    await pasteRows(page, ['Product,Serial no,Qty,Unit,HSN,GST %', 'Tea Maker,TM-?1,,No.,8516,18', 'Tea Maker,TM-?2,,No.,8516,18', 'Kettle,,4,No.,8516,18'].join('\n'));
+    await page.waitText('New products (2)');
+    assert.ok(!page.text().includes('Sale price'), 'no price boxes without price columns');
+    assert.ok(page.text().includes('Add sale prices now (optional)'));
+    await page.fill('Row 2 serial', 'TM-001');
+    await page.fill('Row 3 serial', 'TM-002');
+    const use = [...page.doc.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Use this');
+    use[0].dispatchEvent(new page.w.MouseEvent('click', { bubbles: true }));
+    await page.waitFor(() => !page.text().includes('TM-?1'), 'row 2 settled');
+    assert.equal(page.value('Row 3 serial'), 'TM-002', 'the other box keeps what was typed');
+    await page.click('Use this');
+    await page.waitFor(() => page.text().includes('Adds 2 products'), 'settled');
+    // Prices, now: typing doesn't move the card; leaving the box uses it.
+    await page.click('Add sale prices now (optional)');
+    const box = await page.waitFor(() => page.doc.querySelector('[aria-label="Sale price of Kettle"]'), 'price box');
+    const set = Object.getOwnPropertyDescriptor(page.w.HTMLInputElement.prototype, 'value').set;
+    set.call(box, '14'); box.dispatchEvent(new page.w.Event('input', { bubbles: true }));
+    await page.sleep(500);
+    assert.equal(page.doc.querySelector('[aria-label="Sale price of Kettle"]'), box, 'the same box, in its place');
+    set.call(box, '1450'); box.dispatchEvent(new page.w.Event('input', { bubbles: true }));
+    box.dispatchEvent(new page.w.FocusEvent('focusout', { bubbles: true }));
+    await page.waitText('Customer pays');
+    await page.waitFor(() => page.text().includes('Adds 2 products') && !page.text().includes('Checking…'), 'checked');
+    await page.click('Save stock');
+    await page.waitText('Saved. 6 pieces');
+    const list = (await owner.get('/api/products')).body.products;
+    assert.equal(list.find((p) => p.name === 'Kettle').pricePaise, 145000);
+    assert.equal(list.find((p) => p.name === 'Tea Maker').pricePaise, null);
+    // New bill: the Tea Maker asks for its price on the line.
+    await page.go('#new?book=ng');
+    await page.select('Line 1 product', 'Tea Maker');
+    await page.waitText('Tea Maker has no price yet. Type the price for this bill.');
   } finally { page?.close(); await srv.close(); }
 });

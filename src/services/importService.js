@@ -3,7 +3,8 @@ import { publicId } from '../lib/ids.js';
 import { GST_RATES_BP, formatQty, parseRupees } from '../../shared/gst.js';
 import { checkHsn, cleanText } from '../../shared/validate.js';
 import { dayOf, printDate } from '../../shared/dates.js';
-import { FIELDS, IMPORT_LIMITS, NEAR, UNITS, alike, billKey, checkRows, keyOf, rateOf, unitOf } from '../../shared/importCsv.js';
+import { createHash } from 'node:crypto';
+import { FIELDS, IMPORT_LIMITS, NEAR, UNITS, alike, billKey, checkRows, keyOf, nameKey, rateOf, unitOf } from '../../shared/importCsv.js';
 import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
 
 // Stock from a file (plan step 2). The browser reads the file; the owner checks and settles every row on the check
@@ -22,7 +23,7 @@ function cleanRows(rows) {
   if (rows.length > IMPORT_LIMITS.rows) throw new AppError(413, 'too_large', `This file has ${rows.length} rows. The most is ${IMPORT_LIMITS.rows}. Split it, and add the second as another part of the bill.`);
   return rows.map((r, i) => {
     if (!r || typeof r !== 'object') throw badRequest('Reload the page and choose the file again (a row is not understood).');
-    const out = { line: Number.isInteger(r.line) && r.line > 0 && r.line < 1e6 ? r.line : i + 2, out: r.out === true };
+    const out = { line: Number.isInteger(r.line) && r.line > 0 && r.line < 1e6 ? r.line : i + 2, out: r.out === true, ...(r.extra === true ? { extra: true } : {}) };
     for (const f of [...FIELDS, 'supplier', 'billNo', 'billDate']) {
       const v = r[f] == null ? '' : r[f];
       if (typeof v !== 'string' || v.length > 200) throw badRequest(`Row ${out.line}: a value is too long or not text.`);
@@ -43,8 +44,10 @@ function cleanNewProduct(n) {
   if (!unit) fields.unit = 'Pick the unit.';
   const gstRateBp = n?.gstRateBp === '' || n?.gstRateBp == null ? NaN : Number(n.gstRateBp);
   if (!GST_RATES_BP.includes(gstRateBp)) fields.gstRateBp = 'Pick the GST rate.';
-  const pricePaise = parseRupees(n?.price ?? '');
-  if (pricePaise === null || String(n?.price ?? '').trim() === '') fields.price = 'Enter the sale price, like 1250.';
+  // The sale price is optional: none means "no price yet" (New bill asks for it). 0 is a real price, like a free gift.
+  const priceText = String(n?.price ?? '').trim();
+  const pricePaise = priceText === '' ? null : parseRupees(priceText);
+  if (priceText !== '' && pricePaise === null) fields.price = 'Enter the sale price like 1250, or leave it empty for now.';
   if (Object.keys(fields).length) return { fields };
   return { f: { name, hsn, unit, gstRateBp, pricePaise, priceIncludesTax: n.priceIncludesTax === true, trackSerials: n.trackSerials === true } };
 }
@@ -57,6 +60,8 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
   async function analyse(user, body, { forSave = false } = {}) {
     const { catalog, imports } = await shopRepos(user.shopId);
     const rows = cleanRows(body.rows);
+    // Two bills in one file stop it whatever is typed over the bill's details (only leaving rows out settles it).
+    const twoBills = body.bill && typeof body.bill === 'object' ? checkRows(rows, dayOf(clock.now())).problems.filter((x) => x.code === 'two_bills') : [];
     // The bill's details typed over on the screen take the place of the file's.
     if (body.bill && typeof body.bill === 'object') {
       for (const r of rows) { r.supplier = ''; r.billNo = ''; r.billDate = ''; }
@@ -65,12 +70,12 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
     }
     const today = dayOf(clock.now());
     const c = checkRows(rows, today);
-    const problems = [...c.problems];
+    const problems = [...c.problems, ...twoBills];
     const warnings = [...c.warnings];
     const bad = (line, field, code, message, extra = {}) => problems.push({ line, field, code, message, ...extra });
     const supplierKey = keyOf(c.bill.supplier);
-    const choices = new Map((Array.isArray(body.choices) ? body.choices : []).filter((x) => x && typeof x.text === 'string').map((x) => [keyOf(x.text), x]));
-    const newDetails = new Map((Array.isArray(body.newProducts) ? body.newProducts : []).filter((x) => x && typeof x.text === 'string').map((x) => [keyOf(x.text), x]));
+    const choices = new Map((Array.isArray(body.choices) ? body.choices : []).filter((x) => x && typeof x.text === 'string').map((x) => [nameKey(x.text), x]));
+    const newDetails = new Map((Array.isArray(body.newProducts) ? body.newProducts : []).filter((x) => x && typeof x.text === 'string').map((x) => [nameKey(x.text), x]));
     const switchOn = new Set(Array.isArray(body.switchOn) ? body.switchOn.map(String) : []);
     const [all, remembered] = await Promise.all([catalog.listProducts(user.shopId, { includeInactive: true }), imports.remembered(user.shopId, supplierKey)]);
     const byId = new Map(all.map((p) => [p.id, p]));
@@ -79,7 +84,7 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
     // The products of the file, in its order, with their rows and designs.
     const groups = new Map();
     for (const l of c.lines) {
-      const key = keyOf(l.productText);
+      const key = nameKey(l.productText);
       const g = groups.get(key) || { text: l.productText, key, lines: [], designs: new Map() };
       g.lines.push(l);
       const dk = l.design.toLowerCase();
@@ -88,8 +93,8 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
     }
     const products = [];
     for (const g of groups.values()) {
-      const first = live.find((r) => keyOf(r.product) === g.key) || {};
-      const fromFile = { unit: unitOf(first.unit) || '', hsn: (first.hsn || '').trim(), gstRateBp: rateOf(first.gst), salePrice: (live.find((r) => keyOf(r.product) === g.key && r.salePrice.trim())?.salePrice || '').trim() };
+      const first = live.find((r) => nameKey(r.product) === g.key) || {};
+      const fromFile = { unit: unitOf(first.unit) || '', hsn: (first.hsn || '').trim(), gstRateBp: rateOf(first.gst), salePrice: (live.find((r) => nameKey(r.product) === g.key && r.salePrice.trim())?.salePrice || '').trim() };
       const serialRows = g.lines.reduce((n, l) => n + l.serials.length, 0);
       const countedRows = g.lines.filter((l) => !l.serials.length).length;
       const out = { text: g.text, rows: g.lines.flatMap((l) => l.rows), pieces: g.lines.reduce((n, l) => n + l.qtyMilli, 0) / 1000, hasSerials: serialRows > 0, fromFile, match: null, near: [], isNew: false, designs: [], warnings: [] };
@@ -101,13 +106,15 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
       else if (choice?.ask !== true) { // "Wrong product?" or "I already have this": nothing is taken by itself
         const mem = remembered.find((m) => m.productKey === g.key && !m.designKey);
         if (mem && byId.get(mem.productId)) { p = byId.get(mem.productId); how = 'remembered'; }
-        if (!p) { p = all.find((x) => x.sku && keyOf(x.sku) === g.key); if (p) how = 'sku'; }
-        if (!p) { p = all.find((x) => keyOf(x.name) === g.key); if (p) how = 'name'; }
+        if (!p) { p = all.find((x) => x.sku && nameKey(x.sku) === g.key); if (p) how = 'sku'; }
+        if (!p) { p = all.find((x) => nameKey(x.name) === g.key); if (p) how = 'name'; }
       }
       if (!p && !out.isNew) {
         out.near = all.map((x) => ({ productId: x.id, name: x.name, score: alike(x.name, g.text) })).filter((x) => x.score >= NEAR.product)
           .sort((a, b) => b.score - a.score).slice(0, 5).map(({ productId, name }) => ({ productId, name }));
-        if (forSave) bad(firstLine, 'product', 'unsettled', `${g.text}: pick which product it is, or New product.`, { product: g.text });
+        // Nothing near: it goes under New products (never into a product by itself). Something near: asked.
+        if (!out.near.length && choice?.ask !== true) out.isNew = true;
+        else if (forSave) bad(firstLine, 'product', 'unsettled', `${g.text}: pick which product it is, or New product.`, { product: g.text });
       }
       if (p) {
         out.match = { productId: p.id, name: p.name, how, active: p.active, trackSerials: p.trackSerials, unit: p.unit, gstRateBp: p.gstRateBp, stockMilli: p.stockMilli, pricePaise: p.pricePaise, priceIncludesTax: p.priceIncludesTax };
@@ -169,7 +176,7 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
     const used = new Map();
     for (const p of products) {
       const pid = p.match?.productId;
-      for (const l of groups.get(keyOf(p.text)).lines) {
+      for (const l of groups.get(nameKey(p.text)).lines) {
         for (const [i, s] of l.serials.entries()) {
           const line = l.rows[i] ?? l.rows[0];
           const low = s.toLowerCase();
@@ -191,7 +198,10 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
     const rowsKey = typeof body.rowsKey === 'string' && /^[0-9a-f]{64}$/.test(body.rowsKey) ? body.rowsKey : '';
     if (forSave && !rowsKey) throw badRequest('Reload the page and choose the file again (file mark missing).');
     const bKey = billKey(c.bill.supplier, c.bill.billNo, c.bill.billDate);
-    const earlier = await imports.repeats(user.shopId, { rowsKey, billKey: bKey, billNoKey: c.bill.billNo ? c.bill.billNo.toLowerCase().replace(/ /g, '') : '' });
+    const [earlier, parts] = await Promise.all([
+      imports.repeats(user.shopId, { rowsKey, billKey: bKey, billNoKey: c.bill.billNo ? c.bill.billNo.toLowerCase().replace(/ /g, '') : '' }),
+      imports.nextParts(user.shopId, { rowsKey, billKey: bKey }),
+    ]);
     const same = (r) => keyOf(r.supplier) === supplierKey && keyOf(r.billNo) === keyOf(c.bill.billNo) && (r.billDate || '') === (c.bill.billDate || '');
     const repeats = { file: [], rows: [], bill: [] };
     for (const r of earlier) {
@@ -204,12 +214,16 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
     const needs = products.filter((p) => !p.match && !p.isNew).length + products.reduce((n, p) => n + p.designs.filter((d) => !d.designId && !d.isNew).length, 0)
       + products.filter((p) => p.isNew && !p.newProduct).length;
     const totals = { ...c.totals, costPaise: c.totals.costPaise, newProducts: products.filter((p) => p.isNew).length, newDesigns: products.filter((p) => p.match).reduce((n, p) => n + p.designs.filter((d) => d.isNew).length, 0) };
-    return { c, rows, products, problems, warnings, repeats, needs, totals, bill: c.bill, rowsKey, billKey: bKey, supplierKey, comeBack, byId };
+    // What the screen shows, as a fingerprint: Save goes only with the proof of a finished check of exactly this.
+    const proof = createHash('sha256').update(JSON.stringify({ rowsKey, rows: live.map((r) => [r.line, ...FIELDS.map((f) => r[f])]), bill: c.bill,
+      products: products.map((p) => [p.text, p.match?.productId || null, p.match?.active ?? null, p.isNew, p.newProduct || null, p.designs.map((d) => [d.text, d.designId, d.isNew, d.switchOn])]),
+      problems: problems.length, repeats: Object.values(repeats).map((l) => l.map((r) => r.id)) })).digest('hex');
+    return { c, rows, products, problems, warnings, repeats, needs, totals, bill: c.bill, rowsKey, billKey: bKey, supplierKey, comeBack, byId, parts, proof };
   }
 
   const publicCheck = (a) => ({
     bill: a.bill, products: a.products.map(({ newProduct, ...p }) => p), problems: a.problems, warnings: a.warnings,
-    repeats: a.repeats, needs: a.needs, totals: a.totals,
+    repeats: a.repeats, needs: a.needs, totals: a.totals, proof: a.proof,
   });
 
   async function canImport(user) {
@@ -243,6 +257,8 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
       if (changesProducts && !flags.product_listing) throw forbidden('Adding products is switched off. Turn on Product listing in Settings. Nothing was saved.');
       const seen = new Set(Array.isArray(body.seen) ? body.seen.map(String) : []);
       repeatCheck(a, seen);
+      // Only what a finished check showed is saved: a remembered match, a price or a row the screen never showed is refused.
+      if (body.proof !== a.proof) throw conflict('check_changed', 'Something changed since the page was last checked. Nothing was saved. The page checks it again: look at it, then press Save stock.');
 
       const now = clock.now();
       const receiptId = publicId();
@@ -261,10 +277,13 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
         }
         plan.push({ p, pid, designs });
       }
-      st.push(imports.receipt({ receiptId, shopId: user.shopId, supplier: a.bill.supplier, billNo: a.bill.billNo, billDate: a.bill.billDate || null, note: 'From a file', userId: user.id, now, rowsKey: a.rowsKey, billKey: a.billKey || null }));
+      // The part numbers read with the repeats: a delivery saved meanwhile on another device takes the same number,
+      // so the database refuses this one, and the owner is asked again with that delivery listed.
+      st.push(imports.receipt({ receiptId, shopId: user.shopId, supplier: a.bill.supplier, billNo: a.bill.billNo, billDate: a.bill.billDate || null, note: 'From a file', userId: user.id, now,
+        rowsKey: a.rowsKey, rowsPart: a.parts.rows, billKey: a.billKey || null, billPart: a.billKey ? a.parts.bill : null }));
       let pieces = 0; let lines = 0;
       for (const { p, pid, designs } of plan) {
-        for (const l of a.c.lines.filter((x) => keyOf(x.productText) === keyOf(p.text))) {
+        for (const l of a.c.lines.filter((x) => nameKey(x.productText) === nameKey(p.text))) {
           const design = designs.get(l.design.toLowerCase()) ?? '';
           st.push(...imports.stockIn({ shopId: user.shopId, pid, design, qtyMilli: l.serials.length ? l.serials.length * 1000 : l.qtyMilli, receiptId, costPaise: l.cost, userId: user.id, userName: user.name, now }));
           lines += 1; pieces += l.serials.length || l.qtyMilli / 1000;
@@ -275,17 +294,17 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
           }
         }
         // What the owner settled is remembered for this supplier, now that it is saved.
-        if (a.supplierKey && (p.match?.how === 'chosen' || (p.isNew && keyOf(p.newProduct.name) !== keyOf(p.text)))) {
-          st.push(imports.remember({ shopId: user.shopId, supplierKey: a.supplierKey, productKey: keyOf(p.text), productId: pid, now }));
+        if (a.supplierKey && (p.match?.how === 'chosen' || (p.isNew && nameKey(p.newProduct.name) !== nameKey(p.text)))) {
+          st.push(imports.remember({ shopId: user.shopId, supplierKey: a.supplierKey, productKey: nameKey(p.text), productId: pid, now }));
         }
         if (a.supplierKey && p.match) for (const d of p.designs.filter((x) => x.how === 'chosen' && x.designId)) {
-          st.push(imports.remember({ shopId: user.shopId, supplierKey: a.supplierKey, productKey: keyOf(p.text), designKey: d.text.toLowerCase() || '-', productId: pid, designId: d.designId, now }));
+          st.push(imports.remember({ shopId: user.shopId, supplierKey: a.supplierKey, productKey: nameKey(p.text), designKey: d.text.toLowerCase() || '-', productId: pid, designId: d.designId, now }));
         }
       }
       const newProducts = a.products.filter((p) => p.isNew).length;
       const newDesigns = a.totals.newDesigns;
       st.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'stock_imported', target: a.bill.billNo || a.bill.supplier, detail: { lines, pieces, newProducts, newDesigns }, now }));
-      const summary = `${formatQty(Math.round(pieces * 1000))} ${pieces === 1 ? 'piece' : 'pieces'}${a.bill.supplier ? ` from ${a.bill.supplier}` : ''}${a.bill.billNo ? `, bill ${a.bill.billNo}` : ''}.${newProducts ? ` ${newProducts} new ${newProducts === 1 ? 'product' : 'products'}` : ''}${newDesigns ? `${newProducts ? ',' : ''} ${newDesigns} new ${newDesigns === 1 ? 'design' : 'designs'}` : ''}${newProducts || newDesigns ? '.' : ''}`;
+      const summary = `${formatQty(Math.round(pieces * 1000))} ${pieces === 1 ? 'piece' : 'pieces'}${a.bill.supplier ? ` from ${a.bill.supplier.replace(/\.$/, '')}` : ''}${a.bill.billNo ? `, bill ${a.bill.billNo}` : ''}.${newProducts ? ` ${newProducts} new ${newProducts === 1 ? 'product' : 'products'}` : ''}${newDesigns ? `${newProducts ? ',' : ''} ${newDesigns} new ${newDesigns === 1 ? 'design' : 'designs'}` : ''}${newProducts || newDesigns ? '.' : ''}`;
       const result = { receiptId, pieces, lines, newProducts, newDesigns, summary };
       st.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_import', result, now, bodyHash(body)));
       try {
@@ -294,7 +313,11 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
         const msg = String(e?.message);
         if (requestKeys.isClash(e)) return { ...(await this.save(user, body)) };
         // Another device saved the same rows or bill a moment ago: read the repeats again and ask with the new one listed.
-        if (/UNIQUE/i.test(msg) && /stock_receipts/i.test(msg)) { repeatCheck(await analyse(user, body, { forSave: true }), seen); throw conflict('duplicate_bill', 'Another delivery with this bill was saved a moment ago. Nothing was saved now. Check the list and press Save stock again.'); }
+        if (/UNIQUE/i.test(msg) && /stock_receipts/i.test(msg)) {
+          const again = await analyse(user, body, { forSave: true });
+          repeatCheck(again, seen);
+          throw conflict('duplicate_bill', 'Another delivery with this file or bill was saved a moment ago. Nothing was saved now. The page checks it again.', { receipts: [...again.repeats.rows, ...again.repeats.bill] });
+        }
         if (/UNIQUE/i.test(msg) && /products/i.test(msg)) throw conflict('name_taken', 'A product with one of these names was added a moment ago. Nothing was saved. Check again.');
         if (/UNIQUE|units_back_once/i.test(msg)) throw conflict('serial_taken', 'One of these serial numbers was added a moment ago on another device. Nothing was saved. Check again.');
         log.error?.('stock import failed', { code: e?.code, statements: st.length });

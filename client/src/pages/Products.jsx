@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { get, patch, post } from '../api.js';
 import { ErrorBox, Field, OkBox, PanelHead, money, qty, useForm, useLoad } from '../ui.jsx';
 import { hashQuery } from '../App.jsx';
@@ -11,9 +11,11 @@ export default function Products({ ctx }) {
   const { data, error, reload } = useLoad(() => get('/products?all=1'), []);
   // The form: null (closed), 'new', or the product being edited.
   const [editing, setEditing] = useState(() => (hashQuery().get('do') === 'add' ? 'new' : null));
+  const editId = useRef(hashQuery().get('edit')); // #products?edit=ID opens that product ("Add the price" on Stock)
   const [round, setRound] = useState(0); // a new, empty form after each save
   const [saved, setSaved] = useState(null); // the product just saved, to offer adding its stock
   const [conflict, setConflict] = useState(null); // someone else saved first: their version is now in the form
+  useEffect(() => { const p = editId.current && data?.products?.find((x) => x.id === editId.current); if (p) { editId.current = null; setEditing(p); } }, [data]);
   const pick = async (x) => { if (editing && !(await okToLeave())) return; setSaved(null); setConflict(null); setEditing(x); };
   const off = !ctx.me.flags?.product_listing;
   const products = data?.products || [];
@@ -49,7 +51,7 @@ export default function Products({ ctx }) {
                 <thead><tr><th>Product</th><th>HSN</th><th>GST</th><th className="num">Price</th><th>Designs</th><th>Status</th><th /></tr></thead>
                 <tbody>{products.map((p) => (
                   <tr key={p.id}><td><b>{p.name}</b>{p.sku && <div className="small muted">{p.sku}</div>}</td><td>{p.hsn}</td><td>{p.gstRateBp / 100}%</td>
-                    <td className="num">{money(p.pricePaise)}{p.gstRateBp && ctx.me.shop?.gstin ? (p.priceIncludesTax ? ' GST included' : ' GST extra') : ''}</td>
+                    <td className="num">{p.pricePaise == null ? <span className="bad">No price yet</span> : money(p.pricePaise)}{p.pricePaise != null && p.gstRateBp && ctx.me.shop?.gstin ? (p.priceIncludesTax ? ' GST included' : ' GST extra') : ''}</td>
                     <td className="small">{p.designs.filter((d) => d.active && d.design).map((d) => d.design).join(', ')}</td>
                     <td><span className={`tag ${p.active ? 'tag-ok' : 'tag-off'}`}>{p.active ? 'Active' : 'Inactive'}</span></td>
                     <td><div className="row-actions">
@@ -84,7 +86,7 @@ function CustomerPays({ price, rateBp, included, unit }) {
 
 function ProductForm({ product, units, disabled, onSaved, onHide, conflict, onConflict }) {
   const f = useForm(product
-    ? { name: product.name, sku: product.sku || '', hsn: product.hsn, unit: product.unit, gstRateBp: product.gstRateBp, price: formatPaise(product.pricePaise).replace(/,/g, ''),
+    ? { name: product.name, sku: product.sku || '', hsn: product.hsn, unit: product.unit, gstRateBp: product.gstRateBp, price: product.pricePaise == null ? '' : formatPaise(product.pricePaise).replace(/,/g, ''),
       priceIncludesTax: product.priceIncludesTax, trackSerials: product.trackSerials, lowStock: product.lowStockMilli ? formatQty(product.lowStockMilli) : '', active: product.active, newDesigns: '' }
     : { name: '', sku: '', hsn: '', unit: 'No.', gstRateBp: '', price: '', priceIncludesTax: false, trackSerials: false, lowStock: '', active: true, newDesigns: '' }, PRODUCT_CHECKS, { onConflict });
   useLeaveGuard(f.dirty, product ? `Changes to ${product.name} are not saved yet.` : 'The new product is not saved yet.');
@@ -111,7 +113,7 @@ function ProductForm({ product, units, disabled, onSaved, onHide, conflict, onCo
           <Field label="HSN code" id="p-hsn" error={f.errors.hsn} hint={HINTS.hsn}><input id="p-hsn" inputMode="numeric" maxLength={8} value={f.values.hsn} onChange={f.set('hsn')} onBlur={f.blur('hsn')} /></Field>
           <Field label="GST rate" id="p-rate" error={f.errors.gstRateBp}><select id="p-rate" value={f.values.gstRateBp} onChange={f.set('gstRateBp')}>{f.values.gstRateBp === '' && <option value="">Pick the GST rate…</option>}{GST_RATES_BP.map((r) => <option key={r} value={r}>{r / 100}%</option>)}</select></Field>
           <Field label="Unit" id="p-unit" error={f.errors.unit}><select id="p-unit" value={f.values.unit} onChange={f.set('unit')}>{units.map((u) => <option key={u}>{u}</option>)}</select></Field>
-          <Field label="Sale price (₹)" id="p-price" error={f.errors.price} hint="Per unit, like 1250 or 1250.50."><input id="p-price" inputMode="decimal" value={f.values.price} onChange={f.set('price')} /></Field>
+          <Field label="Sale price (₹)" id="p-price" error={f.errors.price} hint="Per unit, like 1250 or 1250.50. Not known yet? Leave it empty: New bill asks for the price. 0 is a real price."><input id="p-price" inputMode="decimal" value={f.values.price} onChange={f.set('price')} /></Field>
           <Field label="Warn me below (optional)" id="p-low" error={f.errors.lowStock} hint="The dashboard warns when stock falls to this."><input id="p-low" inputMode="decimal" value={f.values.lowStock} onChange={f.set('lowStock')} /></Field>
         </div>
         <fieldset className="radios"><legend>The sale price is</legend>

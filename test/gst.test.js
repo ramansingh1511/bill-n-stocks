@@ -5,17 +5,17 @@ import { checkGstin, gstinCheckChar } from '../shared/validate.js';
 import { dayOf, financialYear } from '../shared/dates.js';
 
 test('money: Indian grouping, parsing, words', () => {
-  assert.equal(formatPaise(10889830), '1,08,898.30');
-  assert.equal(formatPaise(12850000, { symbol: true }), '₹1,28,500.00');
+  assert.equal(formatPaise(11050030), '1,10,500.30');
+  assert.equal(formatPaise(13039000, { symbol: true }), '₹1,30,390.00');
   assert.equal(formatPaise(-1), '−0.01');
   assert.equal(parseRupees('1,250.5'), 125050);
   assert.equal(parseRupees('12.345'), null);
   assert.equal(parseRupees('-5'), null);
   assert.equal(parseQty('2.5'), 2500);
   assert.equal(parseQty('0'), null);
-  assert.equal(numberToWords(128500), 'One Lakh Twenty Eight Thousand Five Hundred');
+  assert.equal(numberToWords(130390), 'One Lakh Thirty Thousand Three Hundred Ninety');
   assert.equal(numberToWords(10_00_00_000), 'Ten Crore');
-  assert.equal(rupeesInWords(1960169), 'Indian Rupees Nineteen Thousand Six Hundred One and Sixty Nine paise Only');
+  assert.equal(rupeesInWords(1234567), 'Indian Rupees Twelve Thousand Three Hundred Forty Five and Sixty Seven paise Only');
 });
 
 test('tax: a line\'s tax rounds per line; totals round to the rupee with the round-off shown', () => {

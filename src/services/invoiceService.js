@@ -131,6 +131,8 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           if (!qtyMilli) throw badRequest(`${at}: enter a quantity above zero.`);
         }
         const typed = !(l.rate === undefined || l.rate === '');
+        // A product with no price yet: the price is typed on the line, never taken as 0.
+        if (!typed && v.pricePaise == null) throw badRequest(`${at}: ${v.name} has no price yet. Type the price on the line.`, { code: 'price_missing' });
         const ratePaise = typed ? parseRupees(l.rate) : v.pricePaise;
         if (ratePaise === null) throw badRequest(`${at}: enter the rate like 1250 or 1250.50.`);
         // GST inside the price: a typed rate may say so (Final price on New bill); otherwise the product's own setting.

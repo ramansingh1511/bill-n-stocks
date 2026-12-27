@@ -3,9 +3,10 @@ import { publicId } from '../lib/ids.js';
 // SQL for products, their designs (variants), serial-numbered pieces, deliveries and the stock history.
 // Every query names the shop, so one shop can never read or change another's stock.
 
+// pricePaise null: no price yet (not 0, which is a real price, like a free gift).
 const toProduct = (r) => ({
   id: r.public_id, rowId: Number(r.id), name: r.name, sku: r.sku, hsn: r.hsn, unit: r.unit, gstRateBp: Number(r.gst_rate_bp),
-  pricePaise: Number(r.price_paise), priceIncludesTax: Number(r.price_includes_tax) === 1, trackSerials: Number(r.track_serials) === 1,
+  pricePaise: Number(r.price_set ?? 1) === 0 ? null : Number(r.price_paise), priceIncludesTax: Number(r.price_includes_tax) === 1, trackSerials: Number(r.track_serials) === 1,
   lowStockMilli: Number(r.low_stock_milli), stockMilli: Number(r.stock_milli), active: Number(r.active) === 1,
   isLow: Number(r.is_low) === 1, version: Number(r.version), designs: [],
 });
@@ -43,9 +44,9 @@ export function catalogRepo(db) {
     async createProduct(shopId, f, designs, now, audit) {
       const pid = publicId();
       await db.batch([
-        [`INSERT INTO products (public_id, shop_id, name, name_key, sku, hsn, unit, gst_rate_bp, price_paise, price_includes_tax, track_serials,
-          low_stock_milli, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        pid, shopId, f.name, f.nameKey, f.sku, f.hsn, f.unit, f.gstRateBp, f.pricePaise, f.priceIncludesTax ? 1 : 0, f.trackSerials ? 1 : 0, f.lowStockMilli, now, now],
+        [`INSERT INTO products (public_id, shop_id, name, name_key, sku, hsn, unit, gst_rate_bp, price_paise, price_set, price_includes_tax, track_serials,
+          low_stock_milli, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        pid, shopId, f.name, f.nameKey, f.sku, f.hsn, f.unit, f.gstRateBp, f.pricePaise ?? 0, f.pricePaise == null ? 0 : 1, f.priceIncludesTax ? 1 : 0, f.trackSerials ? 1 : 0, f.lowStockMilli, now, now],
         ...designs.map((d) => ['INSERT INTO variants (public_id, shop_id, product_id, design, created_at) VALUES (?, ?, (SELECT id FROM products WHERE public_id = ?), ?, ?)',
           publicId(), shopId, pid, d, now]),
         audit,
@@ -58,10 +59,10 @@ export function catalogRepo(db) {
      */
     updateProduct(shopId, rowId, version, f, { addDesigns = [], setActive = [] }, now, audit) {
       return db.transaction(async (tx) => {
-        const r = await tx.run(`UPDATE products SET name = ?, name_key = ?, sku = ?, hsn = ?, unit = ?, gst_rate_bp = ?, price_paise = ?,
+        const r = await tx.run(`UPDATE products SET name = ?, name_key = ?, sku = ?, hsn = ?, unit = ?, gst_rate_bp = ?, price_paise = ?, price_set = ${f.pricePaise == null ? 0 : 1},
           price_includes_tax = ?, track_serials = ?, low_stock_milli = ?, active = ?, version = version + 1, updated_at = ?
           WHERE id = ? AND shop_id = ? AND version = ?`,
-        f.name, f.nameKey, f.sku, f.hsn, f.unit, f.gstRateBp, f.pricePaise, f.priceIncludesTax ? 1 : 0, f.trackSerials ? 1 : 0,
+        f.name, f.nameKey, f.sku, f.hsn, f.unit, f.gstRateBp, f.pricePaise ?? 0, f.priceIncludesTax ? 1 : 0, f.trackSerials ? 1 : 0,
         f.lowStockMilli, f.active ? 1 : 0, now, rowId, shopId, version);
         if (r.rowsAffected !== 1) return false;
         await tx.batch([
@@ -87,11 +88,16 @@ export function catalogRepo(db) {
         FROM stock_units u JOIN variants v ON v.id = u.variant_id WHERE u.shop_id = ? AND u.public_id IN (${ids.map(() => '?').join(',')})`, shopId, ...ids);
       return rows.map((r) => ({ rowId: Number(r.id), id: r.public_id, serial: r.serial, status: r.status, variantRowId: Number(r.variant_id), variantId: r.variant_pid, design: r.design }));
     },
-    /** Pieces in stock with exactly this serial number (any capitals): one per product that has it. */
+    /**
+     * Pieces in stock with this serial number (any capitals), or ending with it (4 characters or more): "0252" finds
+     * "F 118 2GL-0252". The whole number first; one row per piece, so a number two products share is never picked silently.
+     */
     async unitsBySerial(shopId, serial) {
       const rows = await db.all(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design, p.public_id AS product_pid, p.name
         FROM stock_units u JOIN variants v ON v.id = u.variant_id JOIN products p ON p.id = u.product_id
-        WHERE u.shop_id = ? AND u.serial = ? COLLATE NOCASE AND u.status = 'in_stock' AND p.active = 1 ORDER BY p.name_key, u.id LIMIT 10`, shopId, serial);
+        WHERE u.shop_id = ? AND u.status = 'in_stock' AND p.active = 1
+          AND (u.serial = ? COLLATE NOCASE OR (length(?) >= 4 AND lower(u.serial) LIKE '%' || lower(?) ESCAPE '\\'))
+        ORDER BY u.serial = ? COLLATE NOCASE DESC, p.name_key, u.serial LIMIT 10`, shopId, serial, serial, serial.replace(/[\\%_]/g, (c) => `\\${c}`), serial);
       return rows.map((r) => ({ unitId: r.public_id, serial: r.serial, designId: r.variant_pid, design: r.design, productId: r.product_pid, productName: r.name }));
     },
     async unitsInStock(shopId, productRowId) {
@@ -140,10 +146,9 @@ export function catalogRepo(db) {
       ];
     },
     /** A delivery. With a bill key (supplier + bill number + year) it gets the next part number of that bill. */
-    receiptInsert: ({ receiptId, shopId, supplier, billNo, billDate, note, userId, now, billKey = null }) => [
-      `INSERT INTO stock_receipts (public_id, shop_id, supplier, bill_no, bill_date, note, created_by, created_at, bill_key, bill_part) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-        CASE WHEN ? IS NULL THEN NULL ELSE (SELECT COALESCE(MAX(bill_part), 0) + 1 FROM stock_receipts WHERE shop_id = ? AND bill_key = ?) END)`,
-      receiptId, shopId, supplier, billNo, billDate, note, userId, now, billKey, billKey, shopId, billKey],
+    receiptInsert: ({ receiptId, shopId, supplier, billNo, billDate, note, userId, now, billKey = null, billPart = null }) => [
+      'INSERT INTO stock_receipts (public_id, shop_id, supplier, bill_no, bill_date, note, created_by, created_at, bill_key, bill_part) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      receiptId, shopId, supplier, billNo, billDate, note, userId, now, billKey, billKey ? billPart : null],
     unitInsert: ({ shopId, variantRowId, productRowId, serial, now }) => [
       'INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at) VALUES (?, ?, ?, ?, ?, ?)',
       publicId(), shopId, variantRowId, productRowId, serial, now],

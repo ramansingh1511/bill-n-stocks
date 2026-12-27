@@ -150,7 +150,7 @@ function under1000(n) {
   const h = Math.floor(n / 100); const r = n % 100;
   return [h ? `${ONES[h]} Hundred` : '', r ? under100(r) : ''].filter(Boolean).join(' ');
 }
-/** 128500 → "One Lakh Twenty Eight Thousand Five Hundred", in the Indian system. */
+/** 130390 → "One Lakh Thirty Thousand Three Hundred Ninety", in the Indian system. */
 export function numberToWords(n) {
   n = Math.floor(Math.abs(n));
   if (n === 0) return 'Zero';

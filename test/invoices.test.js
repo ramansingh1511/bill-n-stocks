@@ -8,20 +8,20 @@ test('a GST bill within the state charges CGST and SGST; to another state IGST; 
   const srv = await startServer();
   try {
     const { owner } = await openShop(srv);
-    const mill = await addProduct(owner, { name: 'Atta Chakki Classic 200', price: '10338.98', designs: ['Blue Star'], stock: 20 });
-    const talky = await addProduct(owner, { name: 'Atta Chakki Pro 300', price: '10932.20', designs: ['Purple Star'], stock: 20 });
-    const hamper = await addProduct(owner, { name: 'Hamper', price: '254.24', designs: [], stock: 20 });
+    const mill = await addProduct(owner, { name: 'Atta Chakki Classic 200', price: '10500.00', designs: ['Blue Star'], stock: 20 });
+    const talky = await addProduct(owner, { name: 'Atta Chakki Pro 300', price: '11000.00', designs: ['Purple Star'], stock: 20 });
+    const hamper = await addProduct(owner, { name: 'Gift Box', price: '300.00', designs: [], stock: 20 });
     const local = await addCustomer(owner);
     const gujarat = await addCustomer(owner, { name: 'Ahmedabad Buyer', gstin: withCheck('24AAACK4821F1Z') });
     const lines = [{ designId: mill.designs[0].id, qty: '5' }, { designId: talky.designs[0].id, qty: '5' }, { designId: hamper.designs[0].id, qty: '10' }];
 
     const inter = (await bill(owner, { book: 'gst', customerId: gujarat.id, lines })).body.invoice;
-    // The same figures as a sample invoice: 1,08,898.30 + IGST 19,601.69, round off 0.01, total 1,28,500.
-    assert.equal(inter.taxablePaise, 10889830);
-    assert.equal(inter.igstPaise, 1960169);
+    // Made-up figures: 1,10,500.00 + IGST 19,890.00, total 1,30,390.00.
+    assert.equal(inter.taxablePaise, 11050000);
+    assert.equal(inter.igstPaise, 1989000);
     assert.equal(inter.cgstPaise + inter.sgstPaise, 0);
-    assert.equal(inter.roundOffPaise, 1);
-    assert.equal(inter.totalPaise, 12850000);
+    assert.equal(inter.roundOffPaise, 0);
+    assert.equal(inter.totalPaise, 13039000);
     assert.equal(inter.taxMode, 'inter');
     assert.equal(inter.placeOfSupply, '24');
 

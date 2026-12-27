@@ -188,7 +188,7 @@ test('faults 16 and 19: every design has a name in Add stock; a wrong discount s
     page = await signIn(srv);
     await page.go(`#stock?do=add&product=${p.id}`);
     await page.waitText('Add stock received');
-    const opts = [...page.doc.querySelector('[aria-label="Line 1 design"]').options].map((o) => o.textContent);
+    const opts = [...(await page.waitFor(() => page.doc.querySelector('[aria-label="Line 1 design"]'), 'the design box')).options].map((o) => o.textContent);
     assert.deepEqual(opts, ['Pick the design…', 'Default', 'Red']);
     await page.go('#new?book=ng');
     await page.select('Line 1 product', 'Fan');

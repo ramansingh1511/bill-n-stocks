@@ -10,7 +10,12 @@ const COUNTED_UNITS = ['No.', 'Pcs', 'Set', 'Box', 'Pair', 'Roll', 'Bag', 'Dozen
 export const IMPORT_LIMITS = Object.freeze({ rows: 500, lines: 200, pieces: 500, bytes: 256 * 1024 });
 export const FIELDS = ['product', 'design', 'serial', 'qty', 'unit', 'hsn', 'gst', 'cost', 'salePrice'];
 
-/** A name with capitals, spaces and signs taken out: how names are compared. Letters of any script are kept. */
+/**
+ * A name with only capitals and spaces ignored: how names are matched and rows put together. "Motor 1.5 HP" and
+ * "Motor 15 HP" stay two products; "DYNAMIC" and "DYNAMIC Talky" too.
+ */
+export const nameKey = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+/** A name with capitals, spaces and signs taken out: only for offering near names, and for a supplier's name. */
 export const keyOf = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}%]+/gu, '');
 const tidy = (s) => String(s ?? '').normalize('NFC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().replace(/\s+/g, ' ');
 
@@ -123,7 +128,9 @@ export function readRows(text0) {
   if (!body.length) return { error: 'no_rows' };
   if (body.length > IMPORT_LIMITS.rows) return { error: 'too_many_rows', rows: body.length };
   const ignored = head.cells.map((h) => tidy(h)).filter((h, i) => h && !cols[i]);
-  const rows = body.map((r) => ({ line: r.line, ...Object.fromEntries(cols.map((c, i) => [c, tidy(r.cells[i])]).filter(([c]) => c)) }));
+  // A row with more filled cells than headings: a comma inside a number or a name moved its values. Never guessed.
+  const rows = body.map((r) => ({ line: r.line, ...Object.fromEntries(cols.map((c, i) => [c, tidy(r.cells[i])]).filter(([c]) => c)),
+    ...(r.cells.slice(cols.length).some((x) => String(x).trim()) ? { extra: true } : {}) }));
   return { rows, ignored };
 }
 
@@ -139,6 +146,16 @@ export function fileErrorWords(e) {
     case 'too_large': return 'This file is too large. Split it into two files.';
     default: return 'There are no products in this file.';
   }
+}
+
+/**
+ * Commas in an amount are taken only as Indian (1,08,898.30) or thousands (108,898.30) grouping. Anything else, like 1,5
+ * or 250,50 (a decimal comma?), could be read two ways, so it is asked, never chosen.
+ */
+export function amountOk(t) {
+  const s = String(t ?? '').replace(/[₹\s]/g, '');
+  if (!s.includes(',')) return true;
+  return /^\d{1,2}(,\d{2})*,\d{3}(\.\d+)?$/.test(s) || /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s);
 }
 
 const FIELD_WORDS = { supplier: 'supplier', billNo: 'bill number', billDate: 'bill date', product: 'product', design: 'design', serial: 'serial number', qty: 'quantity', unit: 'unit', hsn: 'HSN', gst: 'GST %', cost: 'cost', salePrice: 'sale price' };
@@ -157,12 +174,14 @@ export function checkRows(allRows, today) {
   const bill = { supplier: '', billNo: '', billDate: '' };
   for (const f of ['supplier', 'billNo', 'billDate']) {
     const vals = [];
-    for (const r of rows) {
+    // A row left out still tells the bill's details; only rows kept can be from another bill.
+    for (const r of [...rows, ...allRows.filter((x) => x.out)]) {
       const v = tidy(r[f]); if (!v) continue;
       const key = f === 'billDate' ? (dateOf(v) ?? v) : keyOf(v);
       if (!vals.some((x) => x.key === key)) vals.push({ key, v, line: r.line });
     }
-    if (vals.length > 1) bad(vals[1].line, f, 'two_bills', `Row ${vals[1].line} is from another bill. Use one file for each bill.`);
+    const kept = vals.filter((v) => rows.some((r) => r.line === v.line) || vals.indexOf(v) === 0);
+    if (kept.length > 1) bad(kept[1].line, f, 'two_bills', `Row ${kept[1].line} is from another bill. Use one file for each bill, or leave that row out.`);
     bill[f] = vals[0]?.v || '';
     if (bill[f].includes('?')) bad(vals[0].line, f, 'not_read', `Row ${vals[0].line}: the photo didn't show all of the ${FIELD_WORDS[f]}: ${bill[f]}. Type it from the paper.`);
     else if (f !== 'billDate' && [...bill[f]].length > MAX[f]) bad(vals[0].line, f, 'too_long', `Row ${vals[0].line}: the ${FIELD_WORDS[f]} is longer than ${MAX[f]} letters.`);
@@ -181,9 +200,13 @@ export function checkRows(allRows, today) {
   if (bill.billNo && (dateOf(bill.billNo) || /^[A-Za-z]{3}-\d{2}$/.test(bill.billNo))) warnings.push({ line: null, code: 'looks_like_date', message: `Check: the bill number ${bill.billNo} looks like a date. Excel may have changed it.` });
 
   let costPaise = 0; let pieces = 0; const lines = new Map(); const seen = new Map(); const lens = new Map();
+  for (const r of rows) if (r.extra) bad(r.line, '', 'extra_cells', `Row ${r.line} has more values than there are headings: a comma inside a number or a name may have moved them. Put that value in quotes, or remove the comma, and choose the file again. Or leave this row out.`);
   const namesAsked = new Set(); // a product name the photo didn't show is asked once, for all its rows
   for (const r of rows) {
     const p = tidy(r.product);
+    for (const f of ['qty', 'cost', 'salePrice']) {
+      if (tidy(r[f]) && !amountOk(r[f])) bad(r.line, f, 'two_ways', `Row ${r.line}: ${tidy(r[f])} could be read two ways. Type the ${FIELD_WORDS[f]} with a dot for the decimals, like 1.5 or 250.50.`);
+    }
     if (!p) bad(r.line, 'product', 'missing_product', `Row ${r.line}: no product name.`);
     for (const f of ['product', 'design', 'serial']) {
       const v = tidy(r[f]);
@@ -202,12 +225,13 @@ export function checkRows(allRows, today) {
     const label = p ? `${p}${tidy(r.design) ? ` (${tidy(r.design)})` : ''}` : 'this row';
     let q = null;
     if (serial) {
-      if (/^\d+(\.\d+)?E\+?\d+$/i.test(serial)) bad(r.line, 'serial', 'excel_number', `Row ${r.line}: Excel changed this serial to ${serial}. Type it from the paper.`);
+      if (/^\d+([.,]\d+)?E\+?\d+$/i.test(serial)) bad(r.line, 'serial', 'excel_number', `Row ${r.line}: Excel changed this serial to ${serial}. Type it from the paper.`);
+      if (/^\d{16,}$/.test(serial) && /0$/.test(serial)) warnings.push({ line: r.line, code: 'excel_rounded', message: `Check row ${r.line}: Excel keeps only 15 digits of a long number, so ${serial} may have been changed. Compare it with the paper.` });
       if (tidy(r.qty) && parseQty(r.qty) !== 1000) bad(r.line, 'qty', 'serial_is_one_piece', `Row ${r.line}: a serial number is one piece, but the quantity says ${tidy(r.qty)}.`);
       q = 1000;
-      const key = `${keyOf(p)}|${serial.toLowerCase()}`;
+      const key = `${nameKey(p)}|${serial.toLowerCase()}`;
       if (seen.has(key)) bad(r.line, 'serial', 'serial_twice', `${serial} is on rows ${seen.get(key)} and ${r.line}.`); else seen.set(key, r.line);
-      const l = lens.get(keyOf(p)) || { name: p, sizes: new Set() }; l.sizes.add([...serial].length); lens.set(keyOf(p), l);
+      const l = lens.get(nameKey(p)) || { name: p, sizes: new Set() }; l.sizes.add([...serial].length); lens.set(nameKey(p), l);
     } else if (!tidy(r.qty)) bad(r.line, 'qty', 'missing_qty', `Row ${r.line}, ${label}: no quantity and no serial number.`);
     else { q = parseQty(r.qty); if (q === null) bad(r.line, 'qty', 'bad_number', `Row ${r.line}: ${tidy(r.qty)} is not a quantity. Like 10 or 2.5.`); }
     const cost = tidy(r.cost) ? parseRupees(r.cost) : null;
@@ -219,7 +243,8 @@ export function checkRows(allRows, today) {
       const unit = unitOf(r.unit);
       if (serial || COUNTED_UNITS.includes(unit ?? 'No.')) pieces += q / 1000;
       if (cost !== null) costPaise += Math.round((cost * q) / 1000);
-      const lk = [keyOf(p), tidy(r.design).toLowerCase(), cost].join('|');
+      // Rows with and without a serial number never join, so a row missing its serial is asked, not lost.
+      const lk = [nameKey(p), tidy(r.design).toLowerCase(), cost, serial ? 's' : 'q'].join('|');
       const l = lines.get(lk) || { productText: p, design: tidy(r.design), cost, qtyMilli: 0, serials: [], rows: [] };
       l.qtyMilli += q; if (serial) l.serials.push(serial); l.rows.push(r.line); lines.set(lk, l);
     }
@@ -232,7 +257,7 @@ export function checkRows(allRows, today) {
   if (serials > IMPORT_LIMITS.pieces) bad(null, null, 'too_many_pieces', `This file has ${serials} serial numbers. The most is ${IMPORT_LIMITS.pieces}. Split it into two parts of the bill.`);
   return {
     bill, problems, warnings, lines: [...lines.values()],
-    totals: { pieces, lines: lines.size, products: new Set(rows.map((r) => keyOf(r.product)).filter(Boolean)).size, costPaise, rows: rows.length, leftOut: allRows.length - rows.length },
+    totals: { pieces, lines: lines.size, products: new Set(rows.map((r) => nameKey(r.product)).filter(Boolean)).size, costPaise, rows: rows.length, leftOut: allRows.length - rows.length },
   };
 }
 

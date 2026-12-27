@@ -37,7 +37,7 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
   useEffect(() => { // a whole serial number typed: look for that piece
     setSerialHit(null);
     const t = query.trim();
-    if (!findSerial || !open || t.length < 3 || /\s/.test(t) || !/\d/.test(t)) return undefined;
+    if (!findSerial || !open || t.length < 3 || !/\d/.test(t)) return undefined; // serials may have spaces, like "F 118 2GL-0252"
     let live = true;
     const timer = setTimeout(async () => { const hit = await findSerial(t).catch(() => null); if (live) setSerialHit(hit && !Array.isArray(hit) ? [hit] : hit?.length ? hit : null); }, 250);
     return () => { live = false; clearTimeout(timer); };

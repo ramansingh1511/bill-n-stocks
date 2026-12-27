@@ -57,7 +57,8 @@ export default function Stock({ ctx }) {
               <thead><tr><th>Product</th><th>Designs and stock</th><th className="num">In stock</th><th className="num">Low at</th><th /></tr></thead>
               <tbody>{products.map((p) => (
                 <tr key={p.id}>
-                  <td><b>{p.name}</b>{p.trackSerials && <div className="small muted">Serial numbers</div>}</td>
+                  <td><b>{p.name}</b>{p.trackSerials && <div className="small muted">Serial numbers</div>}
+                    {p.pricePaise == null && <div className="small bad">No price yet{ctx.isOwner && <> · <a href={`#products?edit=${p.id}`}>Add the price</a></>}</div>}</td>
                   <td className="small">{p.designs.some((d) => d.design) ? p.designs.filter((d) => d.design || d.stockMilli).map((d) => `${d.design || 'Default'} ${qty(d.stockMilli)}`).join(' · ') : '—'}</td>
                   <td className={`num ${p.isLow ? 'bad' : ''}`}><b>{qty(p.stockMilli)}</b> {p.unit}</td>
                   <td className="num">{p.lowStockMilli ? qty(p.lowStockMilli) : ''}</td>

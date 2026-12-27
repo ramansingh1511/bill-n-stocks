@@ -113,7 +113,7 @@ test('a good send: the bill is saved first, then its PDF goes to the customer wi
     assert.equal(sent.json.to, '919876543210');
     assert.equal(sent.token, FAKE.token);
     const params = sent.json.template.components.find((c) => c.type === 'body').parameters.map((p) => p.text);
-    assert.deepEqual(params, ['राम कुमार', 'Gwalior Traders', r.body.invoice.number, '₹12,200.00']);
+    assert.deepEqual(params, ['राम कुमार', 'Gwalior Traders', r.body.invoice.number, '₹12,331.00']);
     const header = sent.json.template.components.find((c) => c.type === 'header').parameters[0];
     assert.equal(header.document.filename, `Bill-${r.body.invoice.number.replace(/\//g, '-')}.pdf`);
     const upload = meta.calls.find((c) => c.path.endsWith('/media'));

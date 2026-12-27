@@ -29,6 +29,12 @@ export function importsRepo(db) {
       shopId, rowsKey || '', rowsKey || '', billKey || '', billKey || '', billNoKey || '', billNoKey || '');
       return rows.map(toReceipt);
     },
+    /** The next part numbers for these marks, read now and saved as they are, so two saves at once can't both go in. */
+    async nextParts(shopId, { rowsKey, billKey }) {
+      const r = await db.get(`SELECT (SELECT COALESCE(MAX(rows_part), 0) + 1 FROM stock_receipts WHERE shop_id = ? AND rows_key = ?) AS rows_part,
+        (SELECT COALESCE(MAX(bill_part), 0) + 1 FROM stock_receipts WHERE shop_id = ? AND bill_key = ?) AS bill_part`, shopId, rowsKey || '', shopId, billKey || '');
+      return { rows: Number(r.rows_part), bill: Number(r.bill_part) };
+    },
     async remembered(shopId, supplierKey) {
       if (!supplierKey) return [];
       return (await db.all('SELECT product_key, design_key, product_id, design_id FROM import_matches WHERE shop_id = ? AND supplier_key = ?', shopId, supplierKey))
@@ -48,19 +54,18 @@ export function importsRepo(db) {
     },
 
     // ---- statements for the one batch ------------------------------------------------------------------------
-    newProduct: ({ shopId, pid, f, now }) => [`INSERT INTO products (public_id, shop_id, name, name_key, sku, hsn, unit, gst_rate_bp, price_paise,
-        price_includes_tax, track_serials, low_stock_milli, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-    pid, shopId, f.name, f.name.toLowerCase(), f.hsn, f.unit, f.gstRateBp, f.pricePaise, f.priceIncludesTax ? 1 : 0, f.trackSerials ? 1 : 0, now, now],
+    /** A new product; without a sale price it has "no price yet" (not 0), and New bill asks for one on the line. */
+    newProduct: ({ shopId, pid, f, now }) => [`INSERT INTO products (public_id, shop_id, name, name_key, sku, hsn, unit, gst_rate_bp, price_paise, price_set,
+        price_includes_tax, track_serials, low_stock_milli, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+    pid, shopId, f.name, f.name.toLowerCase(), f.hsn, f.unit, f.gstRateBp, f.pricePaise ?? 0, f.pricePaise == null ? 0 : 1, f.priceIncludesTax ? 1 : 0, f.trackSerials ? 1 : 0, now, now],
     switchOnProduct: ({ shopId, pid, now }) => ['UPDATE products SET active = 1, version = version + 1, updated_at = ? WHERE public_id = ? AND shop_id = ?', now, pid, shopId],
     /** A design, new or switched off, made ready to take stock: one design per name, whatever its capitals (matched before). */
     design: ({ shopId, pid, design, now }) => [`INSERT INTO variants (public_id, shop_id, product_id, design, created_at) VALUES (?, ?, ${productSel}, ?, ?)
         ON CONFLICT (product_id, design) DO UPDATE SET active = 1`, publicId(), shopId, pid, shopId, design, now],
-    receipt: ({ receiptId, shopId, supplier, billNo, billDate, note, userId, now, rowsKey, billKey }) => [
+    receipt: ({ receiptId, shopId, supplier, billNo, billDate, note, userId, now, rowsKey, rowsPart, billKey, billPart }) => [
       `INSERT INTO stock_receipts (public_id, shop_id, supplier, bill_no, bill_date, note, created_by, created_at, rows_key, rows_part, bill_key, bill_part)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-          CASE WHEN ? IS NULL THEN NULL ELSE (SELECT COALESCE(MAX(rows_part), 0) + 1 FROM stock_receipts WHERE shop_id = ? AND rows_key = ?) END, ?,
-          CASE WHEN ? IS NULL THEN NULL ELSE (SELECT COALESCE(MAX(bill_part), 0) + 1 FROM stock_receipts WHERE shop_id = ? AND bill_key = ?) END)`,
-      receiptId, shopId, supplier, billNo, billDate, note, userId, now, rowsKey, rowsKey, shopId, rowsKey, billKey, billKey, shopId, billKey],
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      receiptId, shopId, supplier, billNo, billDate, note, userId, now, rowsKey, rowsKey ? rowsPart : null, billKey, billKey ? billPart : null],
     /** Stock of a design found by its product's public id and its name: it may have been made in this same batch. */
     stockIn({ shopId, pid, design, qtyMilli, receiptId, costPaise, userId, userName, now }) {
       return [

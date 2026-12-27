@@ -9,7 +9,7 @@ import BillWhatsApp from './BillWhatsApp.jsx';
 
 const LAYOUTS = { standard: StandardLayout, compact: StandardLayout };
 
-/** "2 Atta Chakki (Blue Star), 1 Hamper": what the bill took off stock; a long bill is cut short. */
+/** "2 Atta Chakki (Blue Star), 1 Gift Box": what the bill took off stock; a long bill is cut short. */
 function stockSummary(items) {
   const parts = items.map((it) => `${formatQty(it.qtyMilli)} ${it.description}${it.design ? ` (${it.design})` : ''}`);
   return parts.length > 3 ? `${parts.slice(0, 3).join(', ')} and ${parts.length - 3} more ${parts.length - 3 === 1 ? 'line' : 'lines'}` : parts.join(', ');

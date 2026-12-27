@@ -18,7 +18,7 @@ export default function ProductHistory({ ctx, id }) {
     <div className="page">
       <BackButton fallback="stock" />
       <div className="head">
-        <div><h1>{p.name}</h1><div className="muted">{[p.sku && `SKU ${p.sku}`, p.hsn && `HSN ${p.hsn}`, `GST ${p.gstRateBp / 100}%`, `${money(p.pricePaise)} per ${p.unit}`].filter(Boolean).join(' · ')}</div></div>
+        <div><h1>{p.name}</h1><div className="muted">{[p.sku && `SKU ${p.sku}`, p.hsn && `HSN ${p.hsn}`, `GST ${p.gstRateBp / 100}%`, p.pricePaise == null ? "No price yet" : `${money(p.pricePaise)} per ${p.unit}`].filter(Boolean).join(' · ')}</div></div>
         <div className="actions">
           <a className="btn primary" href={`#stock?do=add&product=${p.id}`}>Add stock</a>
           {ctx?.isOwner && <a className="btn" href={`#stock?do=fix&product=${p.id}`}>Correct stock</a>}

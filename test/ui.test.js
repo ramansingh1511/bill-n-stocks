@@ -43,8 +43,8 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.fill('Product name', 'Atta Chakki Classic 200');
     await page.fill('HSN code', '8437');
     await page.select('GST rate', '18%');
-    await page.fill('Sale price (₹)', '10338.98');
-    await page.waitText('Customer pays ₹12,200.00 for each No.: ₹10,338.98 + 18% GST ₹1,861.02.');
+    await page.fill('Sale price (₹)', '10450.00');
+    await page.waitText('Customer pays ₹12,331.00 for each No.: ₹10,450.00 + 18% GST ₹1,881.00.');
     await page.fill('Warn me below (optional)', '2');
     await page.fill('Designs or colours (optional)', 'Blue Star\nGold Leaf');
     await page.click('Save product');
@@ -78,7 +78,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.click('Save bill');
     await page.waitText('GST/26-27/0001');
     await page.waitText('IGST Collected on Sales');
-    assert.ok(page.text().includes('Indian Rupees Twenty Four Thousand Four Hundred Only'), page.text().slice(0, 2000));
+    assert.ok(page.text().includes('Indian Rupees Twenty Four Thousand Six Hundred Sixty Two Only'), page.text().slice(0, 2000));
     await page.click('Print or save as PDF');
     assert.equal(page.w.__printed, true);
 

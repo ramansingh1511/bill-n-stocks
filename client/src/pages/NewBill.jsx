@@ -26,6 +26,7 @@ const basis = (l, p) => ({ ...p, pricePaise: l.keptPaise ?? p.pricePaise, priceI
  * are (with GST inside, or GST extra) when the bill has the "Prices are" choice. `want` is true, false, or null (no choice).
  */
 export function shownPrice(p, want, taxMode) {
+  if (p.pricePaise == null) return null; // no price yet: the box stays empty and asks for one
   if (want === null || taxMode === 'none' || !p.gstRateBp || want === Boolean(p.priceIncludesTax)) return p.pricePaise;
   return want ? withGst(p.pricePaise, p.gstRateBp) : splitIncluded(p.pricePaise, p.gstRateBp, taxMode).taxable;
 }
@@ -317,6 +318,13 @@ export default function NewBill({ ctx }) {
       window.document.querySelector(`[aria-label="Line ${loose + 1} product"]`)?.focus();
       return;
     }
+    // A product with no price yet: the price is typed on the line, never taken as 0.
+    const noPrice = lines.findIndex((l) => l.productId && !isTyped(l) && byId.get(l.productId) && basis(l, byId.get(l.productId)).pricePaise == null);
+    if (noPrice >= 0) {
+      setError({ message: `Line ${noPrice + 1}: ${byId.get(lines[noPrice].productId).name} has no price yet. Type the price for this bill.` });
+      window.document.querySelector(`[aria-label="Line ${noPrice + 1} rate"]`)?.focus();
+      return;
+    }
     const noDesign = lines.findIndex((l) => l.productId && !l.designId);
     if (noDesign >= 0) {
       setError({ message: `Line ${noDesign + 1}: pick the design of ${byId.get(lines[noDesign].productId)?.name || 'the product'}.` });
@@ -585,7 +593,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   const design = designs.find((d) => d.id === line.designId);
   // The price as it stands now is kept on the line: the bill doesn't change if the owner changes it meanwhile.
   // A product not in the page's list yet (added a moment ago): nothing of the line's earlier product stays (check B).
-  const keep = (p) => (p ? { keptPaise: p.pricePaise, keptIncl: Boolean(p.priceIncludesTax), productName: p.name } : { keptPaise: null, keptIncl: null, productName: '' });
+  const keep = (p) => (p ? { keptPaise: p.pricePaise ?? null, keptIncl: Boolean(p.priceIncludesTax), productName: p.name } : { keptPaise: null, keptIncl: null, productName: '' });
   const pickProduct = (id, serial) => {
     const p = products.find((x) => x.id === id);
     if (serial) { // a serial number typed in full: that very piece, unless another line already has it
@@ -612,7 +620,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
               ? `All of ${p.name} in stock is already on this bill (line ${(others.linesOf.get(p.id) || []).join(' and ')}). Raise the quantity there.`
               : `${p.name} is out of stock, so it can't go on a bill. Add the stock you received first; this bill stays here while you do.`;
             // With the "Prices are" choice, the list shows the price that will land in the box, and which kind it is.
-            const price = want === null || !p.gstRateBp ? undefined : `${money(shownPrice(p, want, taxMode))} ${want ? 'GST included' : 'GST extra'}`;
+            const price = p.pricePaise == null ? 'No price yet' : want === null || !p.gstRateBp ? undefined : `${money(shownPrice(p, want, taxMode))} ${want ? 'GST included' : 'GST extra'}`;
             return { note: stockNote(left, others.product.has(p.id), p.stockMilli), disabled, why, price };
           }} />
         {designs.length > 1 && (
@@ -649,10 +657,14 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
       <td className="c-qty" data-label="Qty">{product?.trackSerials ? <span className="qty-fixed">{line.unitIds.length}</span>
         : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={line.qty} {...selectOnTap} onChange={(e) => update(i, { qty: e.target.value })} />}</td>
       <td className="c-rate" data-label={want ? 'Final price (₹)' : 'Rate (₹)'}><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" {...selectOnTap}
-        value={(line.typedRate ?? line.rate !== '') || !product ? line.rate : asBox(shownPrice(basis(line, product), want, taxMode))}
+        placeholder={product && basis(line, product).pricePaise == null ? 'Type the price' : undefined}
+        aria-invalid={product && basis(line, product).pricePaise == null && !isTyped(line) ? true : undefined}
+        value={(line.typedRate ?? line.rate !== '') || !product || basis(line, product).pricePaise == null ? line.rate : asBox(shownPrice(basis(line, product), want, taxMode))}
         onChange={(e) => update(i, { rate: e.target.value, typedRate: true })}
         onBlur={() => { if (line.rate.trim() === '' && line.typedRate) update(i, { rate: '', typedRate: false }); }} />
-        {product && <div className="small muted rate-note">{rateNote(basis(line, product), taxMode, want, !isTyped(line))}</div>}</td>
+        {product && (basis(line, product).pricePaise == null && !isTyped(line)
+          ? <div className="bad small rate-note">{product.name} has no price yet. Type the price for this bill.</div>
+          : <div className="small muted rate-note">{rateNote(basis(line, product), taxMode, want, !isTyped(line))}</div>)}</td>
       {flags.line_discounts && <td className="c-disc" data-label="Discount %"><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" {...selectOnTap} aria-invalid={parseDiscount(line.discountPct) === null || undefined} value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} />
         {parseDiscount(line.discountPct) === null && <div className="bad small">A percent from 0 to 100, like 2.5.</div>}</td>}
       {taxMode !== 'none' && <td className="pad c-gst" data-label="GST">{product ? `${product.gstRateBp / 100}%` : '—'}</td>}
