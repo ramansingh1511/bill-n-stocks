@@ -19,13 +19,15 @@
    "Open the bill, Cancel bill, type a reason, confirm. Look at Stock, the dashboard and the file again."
   ],
   "expected": "By hand: 3 × 2,499.50 = 7,498.50, less 10% = 6,748.65; CGST 607.38, SGST 607.38; 7,963.41, round off −0.41, total ₹7,963.00. Number GST/…/0001. Stock 7, dashboard ₹7,963.00. After cancelling: stock 10, dashboard ₹0.00, file empty.",
-  "status": "Fail",
-  "actual": "The page never showed Mixer Grinder is saved and shows in New bill.. It says: \"Asha Traders Shop ID SH-ZEJYMZ Dashboard New bill Bills Customers Stock Products Settings Asha Sharma · Owner Change password Sign out Products What you sell. Active products show in the New bill list. Add product Update stock Add product ✕ Hide panel Please fix the highlighted fields. Product name As it should print on the bill, like Atta Chakki C\"",
-  "ms": 19849,
+  "status": "Pass",
+  "actual": "Every figure as worked out by hand: ₹7,963.00, stock 10 → 7 → 10, dashboard and file agree; 1 printed page; no browser errors.",
+  "ms": 9617,
   "shots": [
    "E2E-01-a-empty.jpg",
    "E2E-01-b-shop-added.jpg",
-   "E2E-01-fail.jpg"
+   "E2E-01-c-new-bill.jpg",
+   "E2E-01-d-bill.jpg",
+   "E2E-01-e-cancelled.jpg"
   ],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -44,7 +46,7 @@
   "expected": "The form opens every time; the bill is ₹500.00, headed BILL, with no GST anywhere on it.",
   "status": "Pass",
   "actual": "Form opened all three times; bill ₹500.00 headed \"BILL\".",
-  "ms": 1004,
+  "ms": 1186,
   "shots": [
    "E2E-04-new-bill.jpg",
    "E2E-04-bill.jpg"
@@ -65,7 +67,7 @@
   "expected": "B2B taxable 1,000 + 2,000 = 3,000.00; B2CS 500.00; HSN B2B 3,000.00, HSN B2C 500.00; the cancelled bill in none.",
   "status": "Pass",
   "actual": "3,000.00, 3,000.00, 500.00 and 500.00.",
-  "ms": 754,
+  "ms": 931,
   "shots": [
    "E2E-07-bills.jpg"
   ],
@@ -85,7 +87,7 @@
   "expected": "The same to the paisa.",
   "status": "Pass",
   "actual": "Live Total ₹1,314.00, saved 1,314.00.",
-  "ms": 1042,
+  "ms": 1645,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -105,7 +107,7 @@
   "expected": "Atta Chakki found both times; \"No product matches\" for zzz.",
   "status": "Pass",
   "actual": "Found both times.",
-  "ms": 878,
+  "ms": 1186,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -124,7 +126,7 @@
   "where": "client/src/pages/NewBill.jsx: the product list reloads after a failed save; if that reload fails too, the products vanish from the lines",
   "status": "Pass",
   "actual": "Message shown, lines kept, one bill, stock 6.",
-  "ms": 895,
+  "ms": 1084,
   "shots": [
    "UI-BILL-08.jpg"
   ],
@@ -144,7 +146,7 @@
   "expected": "The mistake is explained; the new customer is on the bill and in Customers.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 778,
+  "ms": 979,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -162,7 +164,7 @@
   "expected": "The bill is saved at the 100.00 shown on the screen.",
   "status": "Pass",
   "actual": "₹100.00 on screen and on the bill.",
-  "ms": 21512,
+  "ms": 21856,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -179,7 +181,7 @@
   "expected": "Saved without touching the mouse.",
   "status": "Pass",
   "actual": "Saved with quantity 2.",
-  "ms": 472,
+  "ms": 645,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -196,7 +198,7 @@
   "expected": "Two or more pages, all 60 lines, the total and signature at the end, column headings on each page.",
   "status": "Pass",
   "actual": "3 pages, 60 lines.",
-  "ms": 549,
+  "ms": 734,
   "shots": [
    "UI-PRINT-02.jpg"
   ],
@@ -216,7 +218,7 @@
   "where": "client/src/styles.css, .bill: long words don't break (overflow-wrap)",
   "status": "Pass",
   "actual": "All inside.",
-  "ms": 430,
+  "ms": 607,
   "shots": [
    "UI-PRINT-05.jpg"
   ],
@@ -235,7 +237,7 @@
   "expected": "To becomes 10/11/2026.",
   "status": "Pass",
   "actual": "To moved to 10/11/2026.",
-  "ms": 433,
+  "ms": 571,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -252,7 +254,7 @@
   "expected": "60 rows, no repeats, and the button goes away.",
   "status": "Pass",
   "actual": "60 rows.",
-  "ms": 1516,
+  "ms": 1773,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -270,7 +272,7 @@
   "expected": "Asked to pick the design; nothing saved.",
   "status": "Pass",
   "actual": "Pointed out.",
-  "ms": 764,
+  "ms": 911,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -288,7 +290,7 @@
   "where": "client/src/pages/Customers.jsx: the server says there are more (next) but the screen doesn't use it",
   "status": "Pass",
   "actual": "50 shown, then all 60, with all 18 Ravi Kumars.",
-  "ms": 1443,
+  "ms": 1666,
   "shots": [
    "UI-CUST-01.jpg"
   ],
@@ -308,7 +310,7 @@
   "expected": "Warning first, none after saving.",
   "status": "Pass",
   "actual": "Warned once, then closed freely.",
-  "ms": 1977,
+  "ms": 2284,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -326,7 +328,7 @@
   "expected": "Customers again; the dashboard for the others.",
   "status": "Pass",
   "actual": "As expected.",
-  "ms": 663,
+  "ms": 949,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -345,7 +347,7 @@
   "where": "client/src/App.jsx: /me is read once at start and not again",
   "status": "Pass",
   "actual": "Gone.",
-  "ms": 35508,
+  "ms": 35650,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -361,12 +363,13 @@
    "Make a bill with Send on WhatsApp to 98765 43210.",
    "Look at the bill."
   ],
-  "expected": "Connected and Approved; the bill says Sent to +91 98765 43210; one message at the stand-in.",
-  "status": "Fail",
-  "actual": "The page never showed WhatsApp is connected.. It says: \"Gwalior Traders Shop ID SH-CK6FAU Dashboard New bill Bills Customers Stock Products Settings owner1 name · Owner Change password Sign out Settings Switches Product listing You can add and change products Bills to customers without GSTIN Shows the \"Customer without GSTIN\" option on New bill Allow negative stock A sale saves even when stock shows zer\"",
-  "ms": 8510,
+  "expected": "Connected and Approved; the bill says Given to WhatsApp, not confirmed yet, to +91 98765 43210; one message at the stand-in.",
+  "status": "Pass",
+  "actual": "Connected, sent once, shown as given to WhatsApp and not confirmed yet.",
+  "ms": 3747,
   "shots": [
-   "UI-SET-01-fail.jpg"
+   "UI-SET-01-settings.jpg",
+   "UI-SET-01-bill.jpg"
   ],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -383,7 +386,7 @@
   "expected": "Only the sign-in page.",
   "status": "Pass",
   "actual": "Only the sign-in page.",
-  "ms": 1322,
+  "ms": 1459,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -403,7 +406,7 @@
   "where": "client/src/App.jsx, the \"again\" box: unlike the other pop-ups in dialog.jsx it doesn't keep Tab inside",
   "status": "Pass",
   "actual": "Explained; Tab stayed inside; the bill stayed.",
-  "ms": 732,
+  "ms": 1040,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -422,7 +425,7 @@
   "where": "client/src/pages/NewBill.jsx: after a failed save the serial list is read again and the piece, now sold on this very bill, is taken off the line, so the second press no longer sends the same bill",
   "status": "Pass",
   "actual": "The saved bill opened both times.",
-  "ms": 8852,
+  "ms": 9150,
   "shots": [
    "UI-BILL-24-one.jpg",
    "UI-BILL-24-two.jpg"
@@ -444,7 +447,7 @@
   "expected": "Told that the customer was already saved without the change; only the next press adds another.",
   "status": "Pass",
   "actual": "Told; one customer until pressed again, then two.",
-  "ms": 642,
+  "ms": 772,
   "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
@@ -463,7 +466,7 @@
   "expected": "First: the saved bill opens with no alarm. Second: told that the bill was already saved with its number; nothing more is saved.",
   "status": "Pass",
   "actual": "The bill opened after 25 seconds; with a change the page named bill 0002, and 3 more were refused, as none is left.",
-  "ms": 27721,
+  "ms": 27919,
   "shots": [
    "UI-BILL-30-lost.jpg",
    "UI-BILL-30-waited.jpg"
@@ -484,7 +487,7 @@
   "where": "client/src/styles.css: only .desc and .party may break inside a word",
   "status": "Fail",
   "actual": "Something reaches 230 dots past the paper",
-  "ms": 447,
+  "ms": 615,
   "shots": [
    "UI-PRINT-10.jpg",
    "UI-PRINT-10-fail.jpg"
@@ -504,7 +507,7 @@
   "expected": "The whole IRN is on the paper; the names keep a readable width.",
   "status": "Pass",
   "actual": "Fits; the names have 360 dots of 718.",
-  "ms": 417,
+  "ms": 594,
   "shots": [
    "UI-PRINT-12.jpg"
   ],
@@ -518,17 +521,14 @@
   "title": "Save correction, the connection drops, press it again: corrected once",
   "data": "A product with 10 in stock.",
   "steps": [
-   "Correct stock: -2, reason Recount. The connection breaks after the server saved it.",
+   "Correct stock: count 8, reason Recount. The connection breaks after the server saved it.",
    "Press Save correction again."
   ],
   "expected": "8 in stock.",
-  "crash": "locator.fill: Timeout 8000ms exceeded.\nCall log:\n  - waiting for getByLabel('Change (like -2 or 3)')\n\n    at /home/runner/work/bill-n-stocks/bill-n-stocks/e2e/browser/05-after-fixes.js:51:489\n    at async Object.fn (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/bworld.js:9:97)\n    at async runCases (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/cases.js:36:20)\n    at async file:///home/runner/work/bill-n-stocks/bill-n-stocks/e2e/run.js:30:14",
-  "status": "Fail",
-  "actual": "TimeoutError: locator.fill: Timeout 8000ms exceeded. Call log:   - waiting for getByLabel('Change (like -2 or 3)') ",
-  "ms": 8364,
-  "shots": [
-   "UI-STK-07-fail.jpg"
-  ],
+  "status": "Pass",
+  "actual": "8 in stock.",
+  "ms": 674,
+  "shots": [],
   "how": "Real Chrome on GitHub, by script"
  },
  {
@@ -545,7 +545,7 @@
   "where": "client/src/pages/ProductHistory.jsx asks for up to `limit` rows from the start, and catalogService.history stops at 1,000; the same in Settings > Activity",
   "status": "Fail",
   "actual": "Rows, buttons left: got [1000,1], expected [1020,0]",
-  "ms": 16395,
+  "ms": 18313,
   "shots": [
    "UI-HIST-03-fail.jpg"
   ],
@@ -566,9 +566,187 @@
   "where": "client/src/pages/NewBill.jsx, save: discountPct is still sent when the switch is off",
   "status": "Pass",
   "actual": "Saved at the total shown, Total ₹118.00.",
-  "ms": 2246,
+  "ms": 2400,
   "shots": [
    "UI-LIVE-04.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-33",
+  "area": "New bill: the screen",
+  "type": "positive",
+  "severity": "High",
+  "title": "Tapping a filled box on a phone and typing replaces what is there",
+  "data": "New bill on a phone, 360 wide, with touch, and on a laptop with a mouse. Pen at ₹100 on line 1.",
+  "steps": [
+   "Tap Quantity (1) and type 5.",
+   "Tap Rate (100.00) and type 90. Tap Buyer name (Cash customer) and type Asha.",
+   "Tap Quantity twice, so the cursor stands in it, and type 0."
+  ],
+  "expected": "5, 90 and Asha, never 15 or 51; after the second tap the 0 is added to the 5.",
+  "status": "Pass",
+  "actual": "phone: 5, 90, Asha, 50; laptop: 5, 90, Asha, 50",
+  "ms": 5113,
+  "shots": [
+   "UI-BILL-33.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-36",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "The WhatsApp number follows the customer, and is offered only when there is one",
+  "data": "WhatsApp connected, \"Tick Send on WhatsApp\" on. Asha has 91111 22222, Bina has none, Cash customer.",
+  "steps": [
+   "Open New bill.",
+   "Pick Asha, then take her off, pick Bina.",
+   "Add new customer Chetan with phone 93333 44444.",
+   "Save the bill."
+  ],
+  "expected": "Not ticked for Cash customer and Bina; ticked with Asha's number for Asha; never her number on another customer; Chetan's own at the end, and one message to it.",
+  "status": "Pass",
+  "actual": "not ticked > ticked 9111122222 > not ticked > not ticked > ticked 9333344444",
+  "ms": 2381,
+  "shots": [
+   "UI-BILL-36.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-39",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "A bill whose answer got lost is saved with the second press: the next New bill is empty",
+  "data": "New bill > Customer without GSTIN. Pen, 10 in stock.",
+  "steps": [
+   "Press Save bill; the connection breaks after the server saved it.",
+   "Press Save bill again: the bill opens.",
+   "Press New bill.",
+   "If a bill is there, press Save bill."
+  ],
+  "expected": "New bill is empty. There is one bill and 9 pens.",
+  "where": "client/src/pages/NewBill.jsx, save: setWaiting(false) starts the keep-the-bill effect again after the kept bill was removed, with the lines still there and a new key",
+  "status": "Pass",
+  "actual": "Empty; one bill, 9 pens.",
+  "ms": 1851,
+  "shots": [
+   "UI-BILL-39.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-42",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Things changed while the bill was kept: a piece was sold and a product was taken off the list",
+  "data": "A kept bill with serial M1 of a mill and one Pen; meanwhile M1 is sold on another device and Pen is made inactive.",
+  "steps": [
+   "Press New bill and save.",
+   "Do what the messages say."
+  ],
+  "expected": "Each is named in words; the bill can be put right and saved; M1 is never sold twice.",
+  "status": "Fail",
+  "actual": "Making Pen inactive ({\"error\":{\"code\":\"invalid_input\",\"message\":\"No such address.\"}}): got 400, expected 200",
+  "ms": 3633,
+  "shots": [
+   "UI-BILL-42.jpg",
+   "UI-BILL-42-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-10",
+  "area": "Stock: the screen",
+  "type": "positive",
+  "severity": "High",
+  "title": "On a phone every press at Stock shows its result without scrolling",
+  "data": "Rice, 10 in stock. A phone, 360 wide, and 30 more products.",
+  "steps": [
+   "Press Add stock received.",
+   "Type 5 and press Save stock.",
+   "Scroll to the end of the page and press Add stock on the last product."
+  ],
+  "expected": "The form comes into view; the message \"Added 5 No. Rice, now 15 in stock\" is on the screen; the form comes into view again.",
+  "status": "Pass",
+  "actual": "In view all three times.",
+  "ms": 5434,
+  "shots": [
+   "UI-STK-10.jpg",
+   "UI-STK-10-again.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-13",
+  "area": "Stock: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A bill comes in between typing the count and saving it",
+  "data": "Rice, 10 in stock. The owner counts 12 and types it.",
+  "steps": [
+   "On another device sell 1.",
+   "Wait 25 seconds, so the page reads the stock again. Save the correction."
+  ],
+  "expected": "Told that the stock moved while counting, before anything is saved.",
+  "where": "client/src/pages/Stock.jsx, Adjust: expectedMilli is the stock shown when Save is pressed, which the page renews every 20 seconds, not the stock shown when the count was typed",
+  "status": "Fail",
+  "actual": "Saved without a warning: \"Saved: Rice went from 9 to 12 (+3). Logged with the reason.\". The count was made before the sale, so 11 are on the shelf and the app says 12. The line under the box had quietly become \"9 to 12 (+3)\"",
+  "ms": 26820,
+  "shots": [
+   "UI-STK-13.jpg",
+   "UI-STK-13-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PROD-03",
+  "area": "Products",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "On a phone \"saved\" is on the screen after saving a product, a customer and the shop details",
+  "data": "A phone, 360 wide; 25 products and 25 customers.",
+  "steps": [
+   "Edit the last product and save.",
+   "Add a customer and save.",
+   "Change the city in Settings and save."
+  ],
+  "expected": "Each time the message is on the screen without scrolling.",
+  "status": "Pass",
+  "actual": "On the screen all three times.",
+  "ms": 4864,
+  "shots": [
+   "UI-PROD-03-product.jpg",
+   "UI-PROD-03-customer.jpg",
+   "UI-PROD-03-settings.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-SET-06",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "edge",
+  "severity": "High",
+  "title": "The dashboard says that a WhatsApp bill didn't go, and its button shows that bill",
+  "data": "Connected. A shop with a GSTIN. A bill to a customer without GSTIN failed at Meta.",
+  "steps": [
+   "As the owner open the dashboard and press See those bills.",
+   "As staff open the dashboard."
+  ],
+  "expected": "The notice counts 1 bill and gives the reason; the list shows that bill. Staff see no notice.",
+  "where": "client/src/pages/Dashboard.jsx and Bills.jsx: the link #bills?wa=problem always opens the GST book; the notice doesn't say which book",
+  "status": "Fail",
+  "actual": "The button opens Bills on \"Customers with GSTIN\" with 0 bills and the words \"Bill no. Date Customer GSTIN Taxable GST Total Status No bills in these dates. A cancelled bill keeps its number and its stock went back.\". The bill, NG/26-27/0001, is under \"Customers without GSTIN\"",
+  "ms": 2832,
+  "shots": [
+   "UI-SET-06-dashboard.jpg",
+   "UI-SET-06-list.jpg",
+   "UI-SET-06-fail-1.jpg",
+   "UI-SET-06-fail-2.jpg"
   ],
   "how": "Real Chrome on GitHub, by script"
  }
