@@ -26,6 +26,9 @@ export function loadConfig(env = process.env) {
     },
     sessionDays: Number(env.SESSION_DAYS || 30),
     logSlowMs: env.LOG_SLOW_MS !== undefined ? Number(env.LOG_SLOW_MS) : 500,
+    // Meta's WhatsApp Cloud API. Another address only outside production (tests use a stand-in for Meta).
+    whatsappApiBase: (!isProd && env.WHATSAPP_API_BASE) || 'https://graph.facebook.com/v26.0',
+    whatsappTimeoutMs: Number(env.WHATSAPP_TIMEOUT_MS || 20000),
     logSummaryMinutes: env.LOG_SUMMARY_MINUTES !== undefined ? Number(env.LOG_SUMMARY_MINUTES) : 15,
   };
 

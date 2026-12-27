@@ -77,6 +77,13 @@ export async function openPage(base) {
     async fill(label, value) { const el = await waitFor(() => byLabel(label), `field ${label}`); setValue(el, value); await sleep(10); },
     async select(label, optionText) {
       const el = await waitFor(() => byLabel(label), `select ${label}`);
+      if (el.getAttribute('role') === 'combobox') { // a product search box: type, then tap the match
+        el.dispatchEvent(new w.FocusEvent('focusin', { bubbles: true })); setValue(el, optionText); await sleep(10);
+        const opt = await waitFor(() => [...(doc.getElementById(el.getAttribute('aria-controls'))?.querySelectorAll('[role="option"]') || [])]
+          .find((o) => o.textContent.toLowerCase().includes(optionText.toLowerCase()) && o.getAttribute('aria-disabled') !== 'true'), `match ${optionText} in ${label}`);
+        opt.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await sleep(20);
+        return;
+      }
       const opt = await waitFor(() => [...el.options].find((o) => o.textContent.includes(optionText)), `option ${optionText} in ${label}`);
       setValue(el, opt.value); await sleep(10);
     },
@@ -90,6 +97,20 @@ export async function openPage(base) {
       const el = await waitFor(() => [...doc.querySelectorAll('label')].find((l) => l.textContent.trim() === label)?.querySelector('input'), `checkbox ${label}`);
       el.click(); await sleep(10);
     },
+    async blur(label) { const el = await waitFor(() => byLabel(label), `field ${label}`); el.dispatchEvent(new w.FocusEvent('focusout', { bubbles: true })); await sleep(10); },
+    async answer(name) {
+      const el = await waitFor(() => [...doc.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent.trim() === name), `pop-up button ${name}`);
+      el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await sleep(30);
+    },
+    dialogText: () => doc.querySelector('[role="alertdialog"]')?.textContent || '',
+    value: (label) => byLabel(label)?.value,
+    /** The rows a product search box lists for `typed` (all rows when empty); it stays open. */
+    async matches(label, typed = '') {
+      const el = await waitFor(() => byLabel(label), `search ${label}`);
+      el.dispatchEvent(new w.FocusEvent('focusin', { bubbles: true })); setValue(el, typed); await sleep(30);
+      return [...(doc.getElementById(el.getAttribute('aria-controls'))?.querySelectorAll('li') || [])];
+    },
+    async key(k) { w.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true })); await sleep(30); },
     go: async (hash) => { w.location.hash = hash; await sleep(30); },
     close: () => { root.unmount(); w.close(); globalThis.fetch = realFetch; },
   };

@@ -1,4 +1,4 @@
-import { STATE_CODES, formatPaise, formatQty, rupeesInWords } from '../../../shared/gst.js';
+import { STATE_CODES, billTitle, formatPaise, formatQty, printedRate, rupeesInWords } from '../../../shared/gst.js';
 import { printDate } from '../../../shared/dates.js';
 import { INVOICE_META_FIELDS } from '../../../shared/validate.js';
 
@@ -13,6 +13,8 @@ export default function StandardLayout({ inv }) {
   const s = inv.seller;
   const b = inv.buyer;
   const isTax = inv.kind === 'tax_invoice';
+  /** A date typed with the date picker prints like the bill date; anything else as typed. */
+const showMeta = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? printDate(v) : v || '');
   const metaCells = INVOICE_META_FIELDS.filter(([k]) => k !== 'irn');
   const hsn = new Map();
   for (const it of inv.items) {
@@ -26,7 +28,7 @@ export default function StandardLayout({ inv }) {
   return (
     <article className="bill">
       <div className="bill-top">
-        <div className="bill-title">{isTax ? 'GST INVOICE' : 'BILL OF SUPPLY'}</div>
+        <div className="bill-title">{billTitle({ taxMode: inv.taxMode, sellerGstin: inv.seller?.gstin })}</div>
         <div className="bill-copy">(ORIGINAL FOR RECIPIENT)</div>
       </div>
       {inv.meta.irn && <div className="bill-irn">IRN: {inv.meta.irn}</div>}
@@ -46,7 +48,7 @@ export default function StandardLayout({ inv }) {
             <td><small>Dated</small><br /><b>{printDate(inv.date)}</b></td>
           </tr>
           {[0, 2, 4].map((n) => (
-            <tr key={n}>{metaCells.slice(n, n + 2).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{inv.meta[k] || ''}</b></td>)}</tr>
+            <tr key={n}>{metaCells.slice(n, n + 2).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{showMeta(inv.meta[k])}</b></td>)}</tr>
           ))}
           <tr>
             <td rowSpan={4} className="party">
@@ -57,10 +59,10 @@ export default function StandardLayout({ inv }) {
               State Name : {state(b.stateCode)}<br />
               Place of Supply : {STATE_CODES[inv.placeOfSupply]}
             </td>
-            {metaCells.slice(6, 8).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{inv.meta[k] || ''}</b></td>)}
+            {metaCells.slice(6, 8).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{showMeta(inv.meta[k])}</b></td>)}
           </tr>
           {[8, 10].map((n) => (
-            <tr key={n}>{metaCells.slice(n, n + 2).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{inv.meta[k] || ''}</b></td>)}</tr>
+            <tr key={n}>{metaCells.slice(n, n + 2).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{showMeta(inv.meta[k])}</b></td>)}</tr>
           ))}
           <tr><td colSpan={2}><small>Terms of Delivery</small><br /><b>{inv.meta.termsOfDelivery || ''}</b></td></tr>
         </tbody>
@@ -72,11 +74,11 @@ export default function StandardLayout({ inv }) {
           {inv.items.map((it) => (
             <tr key={it.pos}>
               <td>{it.pos}</td>
-              <td><b>{it.description}</b>{it.design && !it.serials.length ? <div className="sub">{it.design}</div> : null}
+              <td className="desc"><b>{it.description}</b>{it.design && !it.serials.length ? <div className="sub">{it.design}</div> : null}
                 {it.serials.map((s2) => <div key={s2.id} className="sub">{s2.serial} {s2.design}</div>)}</td>
               <td>{it.hsn}</td>
               <td className="num"><b>{formatQty(it.qtyMilli)} {unitOf(it)}</b></td>
-              <td className="num">{formatPaise(it.ratePaise)}</td>
+              <td className="num">{formatPaise(printedRate(it))}</td>
               <td>{unitOf(it)}</td>
               <td className="num">{it.discountBp ? rate(it.discountBp) : ''}</td>
               <td className="num"><b>{formatPaise(it.taxablePaise)}</b></td>

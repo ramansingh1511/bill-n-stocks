@@ -6,16 +6,18 @@ A multi-shop GST billing and inventory web app for Indian retailers and distribu
 
 ## Features
 
-- **Two document types:** GST tax invoices (CGST + SGST within the state, IGST across states, chosen from the place of supply) and bills of supply, each numbered in its own series per financial year (`GST/26-27/0001`, `NG/26-27/0001`).
+- **Customers with and without a GSTIN:** GST tax invoices for both (CGST + SGST within the state, IGST across states, chosen from the place of supply), each list numbered in its own series per financial year (`GST/26-27/0001` with GSTIN, `NG/26-27/0001` without). A bill of supply with no tax is a per-shop setting for customers without a GSTIN, for exempt goods or composition dealers.
 - **Inventory tied to billing:** every bill takes stock off the exact design sold; serial-numbered items are picked
   one by one; purchases, adjustments and cancellations all land in the product's stock history.
 - **Printable invoice** in the standard Indian layout: HSN summary, tax and total in words, round-off, bank details,
   declaration, optional e-way bill and dispatch fields. Print or save as PDF.
 - **Multi-shop admin portal:** a platform admin adds shops under a unique shop code; owners run their own products,
   stock, staff and feature switches.
-- **Exports** for the accountant: B2B, B2C and HSN summaries as CSV.
+- **Exports** for the accountant: GSTR-1 B2B, B2CL, B2CS and HSN summaries (B2B and B2C) as CSV.
+- **Bills on WhatsApp (optional):** each shop connects its own WhatsApp Business number (Meta's Cloud API); a bill goes to the customer as a PDF when the person billing chooses it, with Sent, Delivered, Read or Failed shown on the bill. Keys are stored encrypted, delivery reports are signature-checked, and a bill is never sent twice by accident. See [docs/WHATSAPP.md](docs/WHATSAPP.md).
+- **Find a product by typing** a few letters, a design or a serial number, on New bill and Add stock.
 
-**Tax note:** A bill of supply is meant only for exempt goods or composition dealers. GST-registered shops must charge GST on taxable goods, including sales to buyers without a GSTIN. This app does not generate e-invoices (IRN). Shops should confirm their setup with a tax professional.
+**Tax note:** A shop with a GSTIN charges GST to customers without a GSTIN too, by default. A bill of supply is meant only for exempt goods or composition dealers. A shop with no GSTIN is not registered and its bills carry no GST. This app does not generate e-invoices (IRN). Shops should confirm their setup with a tax professional.
 
 ## Architecture
 

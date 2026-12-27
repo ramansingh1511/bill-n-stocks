@@ -1,5 +1,5 @@
 import express from 'express';
-import { badRequest } from '../lib/errors.js';
+import { AppError, badRequest } from '../lib/errors.js';
 import {
   SHOP_ROLES, clearSessionCookie, jsonBody, requestMeta, requireAuth, requireRole, setSessionCookie,
 } from './middleware.js';
@@ -14,7 +14,9 @@ const shop = requireRole(...SHOP_ROLES);
 const owner = requireRole('owner');
 const platform = requireRole('platform_admin');
 
-export function apiRoutes({ config, auth, shops, cache, catalog, customers, invoices, exportsService }) {
+const bigJson = express.json({ limit: '256kb' });
+
+export function apiRoutes({ config, auth, shops, cache, catalog, customers, invoices, exportsService, whatsapp, importsService }) {
   const r = express.Router();
 
   r.get('/health', (req, res) => res.json({ ok: true }));
@@ -41,19 +43,26 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.get('/me', requireAuth, wrap(async (req, res) => {
     if (!req.user.shopId) return res.json({ user: publicUser(req.user), shop: null, flags: null });
     const { shop: s, flags } = await cache.get(req.user.shopId);
-    res.json({ user: publicUser(req.user), shop: publicShop(s), flags });
+    res.json({ user: publicUser(req.user), shop: publicShop(s), flags, whatsapp: await whatsapp.status(req.user) });
   }));
 
   // ---- the shop's day -------------------------------------------------------------------------------------------
   r.get('/dashboard', shop, wrap(async (req, res) => res.json(await invoices.dashboard(req.user))));
 
   r.get('/products', shop, wrap(async (req, res) => res.json({ products: await catalog.list(req.user, { all: req.query.all === '1' }), units: catalog.UNITS })));
+  // Products with no price yet, by name: to read before going back to an app version older than this, which bills them at ₹0.
+  r.get('/products/without-price', owner, wrap(async (req, res) => res.json({ products: (await catalog.list(req.user, { all: true })).filter((p) => p.pricePaise == null).map((p) => ({ id: p.id, name: p.name })) })));
   r.get('/products/:id', shop, wrap(async (req, res) => res.json(await catalog.get(req.user, req.params.id))));
   r.post('/products', owner, wrap(async (req, res) => res.status(201).json(await catalog.create(req.user, jsonBody(req)))));
   r.patch('/products/:id', owner, wrap(async (req, res) => res.json(await catalog.update(req.user, req.params.id, jsonBody(req)))));
+  // Two products can have the same serial number (two suppliers): then `unit` is null and `units` lists one per product.
+  r.get('/units/find', shop, wrap(async (req, res) => { const units = await catalog.findSerial(req.user, req.query.serial); res.json({ unit: units.length === 1 ? units[0] : null, units }); }));
   r.get('/products/:id/units', shop, wrap(async (req, res) => res.json({ units: await catalog.units(req.user, req.params.id) })));
-  r.get('/products/:id/history', shop, wrap(async (req, res) => res.json(await catalog.history(req.user, req.params.id, req.query.before))));
+  r.get('/products/:id/history', shop, wrap(async (req, res) => res.json(await catalog.history(req.user, req.params.id, req.query.before, req.query.limit))));
   r.post('/stock/receipts', shop, wrap(async (req, res) => res.status(201).json(await catalog.addStock(req.user, jsonBody(req)))));
+  // Stock from a file: the owner is checked before the larger body is read.
+  r.post('/stock/imports/check', owner, bigJson, wrap(async (req, res) => res.json(await importsService.check(req.user, jsonBody(req)))));
+  r.post('/stock/imports', owner, bigJson, wrap(async (req, res) => res.status(201).json(await importsService.save(req.user, jsonBody(req)))));
   r.post('/stock/adjustments', owner, wrap(async (req, res) => res.status(201).json(await catalog.adjust(req.user, jsonBody(req)))));
 
   r.get('/customers', shop, wrap(async (req, res) => res.json(await customers.list(req.user, req.query))));
@@ -62,10 +71,27 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
 
   r.get('/invoices', shop, wrap(async (req, res) => res.json(await invoices.list(req.user, req.query))));
   r.post('/invoices', shop, wrap(async (req, res) => {
-    const out = await invoices.create(req.user, jsonBody(req));
+    const body = jsonBody(req);
+    const out = await invoices.create(req.user, body);
+    // Sending on WhatsApp comes after the save and never undoes it: a problem is reported beside the saved bill.
+    if (body.whatsapp?.send === true) {
+      try {
+        out.whatsapp = await whatsapp.send(req.user, out.invoice.id, { phone: body.whatsapp.phone, requestKey: `bill-${body.clientKey}` });
+      } catch (err) {
+        out.whatsapp = { error: err instanceof AppError ? err.message : 'The bill was saved, but it could not be queued for WhatsApp. Open the bill and press Send on WhatsApp.' };
+        // Kept on the bill and counted for the owner, unless it is only busy or already sent (a repeat).
+        if (!['whatsapp_busy', 'whatsapp_already_sent'].includes(err?.code)) {
+          await whatsapp.recordNotSent(req.user, out.invoice.id, { phone: body.whatsapp.phone, requestKey: `bill-${body.clientKey}`, reason: out.whatsapp.error }).catch(() => {});
+        }
+      }
+    }
     res.status(out.replayed ? 200 : 201).json(out);
   }));
+  r.get('/invoices/by-key/:key', shop, wrap(async (req, res) => res.json(await invoices.byClientKey(req.user, req.params.key))));
   r.get('/invoices/:id', shop, wrap(async (req, res) => res.json(await invoices.get(req.user, req.params.id))));
+  r.get('/invoices/:id/whatsapp', shop, wrap(async (req, res) => res.json(await whatsapp.list(req.user, req.params.id))));
+  r.post('/invoices/:id/whatsapp/dismiss', owner, wrap(async (req, res) => res.json(await whatsapp.dismiss(req.user, req.params.id))));
+  r.post('/invoices/:id/whatsapp', shop, wrap(async (req, res) => res.status(202).json(await whatsapp.send(req.user, req.params.id, jsonBody(req)))));
   r.post('/invoices/:id/cancel', shop, wrap(async (req, res) => res.json(await invoices.cancel(req.user, req.params.id, jsonBody(req)))));
 
   r.get('/exports/:kind.csv', owner, wrap(async (req, res) => {
@@ -82,7 +108,14 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.patch('/shop/users/:id', owner, wrap(async (req, res) => res.json(await shops.updateStaff(req.user, req.params.id, jsonBody(req)))));
   r.post('/shop/users/:id/password', owner, wrap(async (req, res) => res.json(await shops.resetStaffPassword(req.user, req.params.id, jsonBody(req).password))));
   r.post('/shop/users/:id/sign-out', owner, wrap(async (req, res) => res.json(await shops.signOutStaff(req.user, req.params.id))));
-  r.get('/shop/activity', owner, wrap(async (req, res) => res.json({ entries: await shops.audit(req.user, req.query.before) })));
+  r.get('/shop/whatsapp', owner, wrap(async (req, res) => res.json(await whatsapp.get(req.user))));
+  r.put('/shop/whatsapp', owner, wrap(async (req, res) => res.json(await whatsapp.connect(req.user, jsonBody(req)))));
+  r.patch('/shop/whatsapp', owner, wrap(async (req, res) => res.json(await whatsapp.setOptions(req.user, jsonBody(req)))));
+  r.post('/shop/whatsapp/template-check', owner, wrap(async (req, res) => res.json(await whatsapp.checkTemplate(req.user))));
+  r.post('/shop/whatsapp/test', owner, wrap(async (req, res) => res.json(await whatsapp.sendTest(req.user, jsonBody(req)))));
+  r.get('/shop/whatsapp/problems', owner, wrap(async (req, res) => res.json(await whatsapp.problems(req.user))));
+  r.post('/shop/whatsapp/disconnect', owner, wrap(async (req, res) => res.json(await whatsapp.disconnect(req.user))));
+  r.get('/shop/activity', owner, wrap(async (req, res) => res.json(await shops.audit(req.user, req.query.before, req.query.limit))));
 
   // ---- the platform admin's portal ------------------------------------------------------------------------------
   r.get('/admin/shops', platform, wrap(async (req, res) => res.json({ shops: await shops.listShops() })));

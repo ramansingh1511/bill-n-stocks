@@ -2,7 +2,7 @@
 // batch: one round trip to the database, all or nothing.
 
 const toInvoice = (r) => r && ({
-  id: r.id, book: r.book, fy: r.fy, seq: Number(r.seq), number: r.number, date: r.date, kind: r.kind,
+  requestHash: r.request_hash || '', id: r.id, book: r.book, fy: r.fy, seq: Number(r.seq), number: r.number, date: r.date, kind: r.kind,
   seller: JSON.parse(r.seller), buyer: JSON.parse(r.buyer), placeOfSupply: r.place_of_supply, taxMode: r.tax_mode,
   taxablePaise: Number(r.taxable_paise), cgstPaise: Number(r.cgst_paise), sgstPaise: Number(r.sgst_paise), igstPaise: Number(r.igst_paise),
   roundOffPaise: Number(r.round_off_paise), totalPaise: Number(r.total_paise), totalQtyMilli: Number(r.total_qty_milli),
@@ -15,6 +15,7 @@ const toItem = (r) => ({
   hsn: r.hsn, unit: r.unit, qtyMilli: Number(r.qty_milli), ratePaise: Number(r.rate_paise), rateIncludesTax: Number(r.rate_includes_tax) === 1,
   discountBp: Number(r.discount_bp), taxablePaise: Number(r.taxable_paise), gstRateBp: Number(r.gst_rate_bp), cgstPaise: Number(r.cgst_paise),
   sgstPaise: Number(r.sgst_paise), igstPaise: Number(r.igst_paise), amountPaise: Number(r.amount_paise), serials: JSON.parse(r.serials),
+  rateBeforeTaxPaise: r.rate_before_tax_paise == null ? null : Number(r.rate_before_tax_paise),
 });
 
 export function invoicesRepo(db) {
@@ -29,17 +30,17 @@ export function invoicesRepo(db) {
         [`INSERT INTO invoice_counters (shop_id, book, fy, last) VALUES (?, ?, ?, 1)
           ON CONFLICT (shop_id, book, fy) DO UPDATE SET last = last + 1`, shopId, inv.book, inv.fy],
         [`INSERT INTO invoices (id, shop_id, book, fy, seq, number, date, kind, customer_id, seller, buyer, place_of_supply, tax_mode, taxable_paise,
-            cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, total_qty_milli, meta, note, client_key, created_by, created_by_name, created_at)
-          VALUES (?, ?, ?, ?, (${counter}), ? || printf('%04d', (${counter})), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, total_qty_milli, meta, note, client_key, created_by, created_by_name, created_at, request_hash)
+          VALUES (?, ?, ?, ?, (${counter}), ? || printf('%04d', (${counter})), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         inv.id, shopId, inv.book, inv.fy, shopId, inv.book, inv.fy, `${prefix}/${inv.fy}/`, shopId, inv.book, inv.fy, inv.date, inv.kind,
         inv.customerRowId, JSON.stringify(inv.seller), JSON.stringify(inv.buyer), inv.placeOfSupply, inv.taxMode, inv.taxablePaise, inv.cgstPaise, inv.sgstPaise,
-        inv.igstPaise, inv.roundOffPaise, inv.totalPaise, inv.totalQtyMilli, JSON.stringify(inv.meta), inv.note, inv.clientKey, inv.createdBy, inv.createdByName, now],
+        inv.igstPaise, inv.roundOffPaise, inv.totalPaise, inv.totalQtyMilli, JSON.stringify(inv.meta), inv.note, inv.clientKey, inv.createdBy, inv.createdByName, now, inv.requestHash || ''],
         ...items.map((it, i) => [`INSERT INTO invoice_items (invoice_id, pos, product_id, variant_id, description, design, hsn, unit, qty_milli,
-            rate_paise, rate_includes_tax, discount_bp, taxable_paise, gst_rate_bp, cgst_paise, sgst_paise, igst_paise, amount_paise, serials)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            rate_paise, rate_includes_tax, discount_bp, taxable_paise, gst_rate_bp, cgst_paise, sgst_paise, igst_paise, amount_paise, serials, rate_before_tax_paise)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         inv.id, i + 1, it.productRowId, it.variantRowId, it.description, it.design, it.hsn, it.unit, it.qtyMilli, it.ratePaise,
         it.rateIncludesTax ? 1 : 0, it.discountBp, it.taxablePaise, it.gstRateBp, it.cgstPaise, it.sgstPaise, it.igstPaise, it.amountPaise,
-        JSON.stringify(it.serials)]),
+        JSON.stringify(it.serials), it.rateBeforeTaxPaise ?? null]),
         this.dailyStatement({ shopId, book: inv.book, date: inv.date, sign: 1, inv }),
       ];
     },
@@ -66,10 +67,11 @@ export function invoicesRepo(db) {
       return { ...toInvoice(r), items: items.map(toItem) };
     },
     /** One page of a book, newest first, through the (shop_id, book, date, seq) index. */
-    async list(shopId, book, { from, to, status = '', q = '', before = null, limit = 50 }) {
+    async list(shopId, book, { from, to, status = '', q = '', before = null, limit = 50, ids = null }) {
+      const only = ids ? ` AND id IN (${ids.slice(0, 1000).map(() => '?').join(',')})` : '';
       const rows = await db.all(`SELECT * FROM invoices WHERE shop_id = ? AND book = ? AND date BETWEEN ? AND ?
-        AND (? = '' OR status = ?) AND (? IS NULL OR (date || printf('%08d', seq)) < ?)
-        ORDER BY date DESC, seq DESC LIMIT ?`, shopId, book, from, to, status, status, before, before, q ? 2000 : limit);
+        AND (? = '' OR status = ?) AND (? IS NULL OR (date || printf('%08d', seq)) < ?)${only}
+        ORDER BY date DESC, seq DESC LIMIT ?`, shopId, book, from, to, status, status, before, before, ...(ids ? ids.slice(0, 1000) : []), q ? 2000 : limit);
       let out = rows.map(toInvoice);
       if (q) { // number or buyer name, within the dates asked for
         const k = q.toLowerCase();

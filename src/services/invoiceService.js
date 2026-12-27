@@ -1,7 +1,8 @@
-import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId } from '../lib/ids.js';
-import { computeInvoice, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
-import { dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
+import { computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
+import { bodyHash } from '../repositories/requestKeys.js';
+import { checkDateRange, checkPastDate, dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
 import { INVOICE_META_FIELDS, cleanText } from '../../shared/validate.js';
 
 const MAX_LINES = 100;
@@ -33,6 +34,11 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       if (v === null) throw badRequest('Keep each bill detail under 100 characters.', { fields: { [k]: 'Too long.' } });
       if (v) out[k] = v;
     }
+    // Dates on the bill's header: a real day, not after the bill's own day.
+    for (const [k, label] of [['buyerOrderDate', "buyer's order date"], ['deliveryNoteDate', 'delivery note date']]) {
+      const why = checkPastDate(out[k], dayOf(clock.now()), label);
+      if (why) throw badRequest(why, { fields: { [k]: why } });
+    }
     return out;
   }
 
@@ -43,17 +49,50 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
      * one atomic batch, and the database itself refuses stock below zero or a piece sold twice, so two devices can
      * never oversell or share a number. The same clientKey sent again returns the first bill instead of a second one.
      */
+    /**
+     * A bill. Before any refusal, the bill's key is looked for once more: a Save sent again while its first Save was
+     * still being written (or saved before a switch or a setting changed) gets that bill back, never a refusal that
+     * would let the page make a second bill.
+     */
     async create(user, body) {
+      try {
+        return await this.createOnce(user, body);
+      } catch (e) {
+        const k = String(body?.clientKey || '');
+        if (e instanceof AppError && e.code !== 'repeat_changed' && /^[A-Za-z0-9_-]{16,64}$/.test(k)) {
+          const { invoices } = await shopRepos(user.shopId);
+          if (await invoices.findByClientKey(user.shopId, k)) return this.createOnce(user, body); // now found: that bill
+        }
+        throw e;
+      }
+    },
+
+    async createOnce(user, body) {
       const { shop, flags } = await cache.get(user.shopId);
       const { catalog, customers, invoices } = await shopRepos(user.shopId);
       const book = body.book;
-      if (!['gst', 'ng'].includes(book)) throw badRequest('Pick GST or non-GST.');
-      if (book === 'ng' && !flags.non_gst_billing) throw forbidden('Non-GST bills are switched off for this shop.');
-      if (book === 'gst' && !shop.gstin) throw badRequest('Add the shop\'s GSTIN (ask the administrator) before making GST bills.');
       const clientKey = String(body.clientKey || '');
       if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientKey)) throw badRequest('Reload the page and try again (bill key missing).');
+      const requestHash = bodyHash(body, ['clientKey', 'whatsapp', 'startedBy', 'expectedTotalPaise']); // who started it, and the total shown, are not part of the bill
+      // The same Save sent again (a retry) gets the first bill back. If the bill was changed in between, the first
+      // one stands and the change is not taken: say so, never "saved".
+      const replay = async (inv) => {
+        const full = publicInvoice(await invoices.get(user.shopId, inv.id));
+        if (inv.requestHash && inv.requestHash !== requestHash) {
+          throw conflict('repeat_changed', `Bill ${full.number} was already saved a moment ago, before your change (total ₹${formatPaise(full.totalPaise)}). Your change was not saved. Open that bill to check it; press Save bill again to make a new bill with what is on screen now.`, { invoiceId: full.id, number: full.number });
+        }
+        return { invoice: full, replayed: true };
+      };
       const earlier = await invoices.findByClientKey(user.shopId, clientKey);
-      if (earlier) return { invoice: publicInvoice(await invoices.get(user.shopId, earlier.id)), replayed: true };
+      if (earlier) return replay(earlier); // already saved by its first Save: that answer stands, whoever asks again
+      // The book and its switch are checked after the key, so a bill saved before the owner switched its book off still opens.
+      if (!['gst', 'ng'].includes(book)) throw badRequest('Pick GST or non-GST.');
+      if (book === 'ng' && !flags.non_gst_billing) throw forbidden('Bills to customers without GSTIN are switched off for this shop. The owner can switch them on in Settings.');
+      if (book === 'gst' && !shop.gstin) throw badRequest('Add the shop\'s GSTIN (ask the administrator) before making GST bills.');
+      // A bill started by one person and saved after someone else signed in on this device (another tab) is refused.
+      if (typeof body.startedBy === 'string' && body.startedBy && body.startedBy !== user.publicId) {
+        throw conflict('user_changed', 'Someone else is signed in on this device now, so this bill, started by another person, was not saved. Start a new bill.');
+      }
 
       // The buyer: a saved customer of this book, or (non-GST only) a name typed in.
       let customer = null;
@@ -63,7 +102,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         if (!customer || customer.book !== book) throw badRequest('Pick a customer from this book.');
         buyer = { name: customer.name, gstin: customer.gstin, stateCode: customer.stateCode, address: customer.address, city: customer.city, phone: customer.phone };
       } else if (book === 'gst') {
-        throw badRequest('A GST bill needs a customer with a GSTIN.', { fields: { customer: 'Pick or add a customer.' } });
+        throw badRequest('A bill to a customer with a GSTIN needs that customer picked or added.', { fields: { customer: 'Pick or add a customer.' } });
       } else {
         const name = cleanText(body.buyer?.name || 'Cash customer', { max: 80 });
         const stateCode = body.buyer?.stateCode || shop.stateCode;
@@ -71,15 +110,25 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         buyer = { name, gstin: null, stateCode, address: '', city: '', phone: '' };
       }
       const placeOfSupply = body.placeOfSupply && STATE_CODES[body.placeOfSupply] ? body.placeOfSupply : buyer.stateCode;
-      const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
+      const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopHasGstin: Boolean(shop.gstin), shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
 
       const lines = body.lines;
       if (!Array.isArray(lines) || !lines.length) throw badRequest('Add at least one product.');
       if (lines.length > MAX_LINES) throw badRequest(`A bill can have at most ${MAX_LINES} lines.`);
+      const empty = lines.findIndex((l) => !l || typeof l !== 'object' || Array.isArray(l));
+      if (empty >= 0) throw badRequest(`Line ${empty + 1}: pick a product.`);
+      const note = body.note === undefined || body.note === null ? '' : cleanText(String(body.note), { max: 300, multiline: true });
+      if (note === null) throw badRequest('Keep the note on the bill to 300 letters or fewer.', { fields: { note: 'Keep it to 300 letters or fewer.' } });
       const variants = new Map((await catalog.variantsByIds(user.shopId, [...new Set(lines.map((l) => String(l.designId)))])).map((v) => [v.variantId, v]));
       const allUnitIds = lines.flatMap((l) => (Array.isArray(l.unitIds) ? l.unitIds.map(String) : []));
-      if (new Set(allUnitIds).size !== allUnitIds.length) throw badRequest('The same piece is picked twice.');
-      const units = new Map((await catalog.unitsByIds(user.shopId, allUnitIds)).map((u) => [u.id, u]));
+      const units = new Map((await catalog.unitsByIds(user.shopId, [...new Set(allUnitIds)])).map((u) => [u.id, u]));
+      const twice = allUnitIds.find((id, k) => allUnitIds.indexOf(id) !== k);
+      if (twice !== undefined) {
+        const onLines = lines.map((l, k) => (Array.isArray(l.unitIds) && l.unitIds.map(String).includes(twice) ? k + 1 : null)).filter(Boolean);
+        const u = units.get(twice);
+        const v = u && variants.get(u.variantId);
+        throw badRequest(`Serial ${u?.serial ?? 'number'}${v ? ` of ${v.name}` : ''} is ticked on ${onLines.length > 1 ? `lines ${onLines.join(' and ')}` : 'one line twice'}. One piece can be sold only once: untick it on one line and save again.`);
+      }
 
       const prepared = lines.map((l, i) => {
         const v = variants.get(String(l.designId));
@@ -92,7 +141,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           serials = ids.map((id) => {
             const u = units.get(id);
             if (!u || u.variantRowId !== v.variantRowId) throw badRequest(`${at}: a picked piece is not this product and design.`);
-            if (u.status !== 'in_stock') throw conflict('unit_not_available', `${at}: serial ${u.serial} is no longer in stock.`);
+            if (u.status !== 'in_stock') throw conflict('unit_not_available', `${at}: serial ${u.serial} of ${v.name} was sold or removed a moment ago, so it is taken off this bill. Pick another piece, or remove the line, and save again.`, { soldUnitIds: [u.id] });
             return { rowId: u.rowId, id: u.id, serial: u.serial, design: u.design };
           });
           qtyMilli = serials.length * 1000;
@@ -100,28 +149,45 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           qtyMilli = parseQty(l.qty);
           if (!qtyMilli) throw badRequest(`${at}: enter a quantity above zero.`);
         }
-        const ratePaise = l.rate === undefined || l.rate === '' ? v.pricePaise : parseRupees(l.rate);
+        const typed = !(l.rate === undefined || l.rate === '');
+        // A product with no price yet: the price is typed on the line, never taken as 0.
+        if (!typed && v.pricePaise == null) throw badRequest(`${at}: ${v.name} has no price yet. Type the price on the line.`, { code: 'price_missing' });
+        const ratePaise = typed ? parseRupees(l.rate) : v.pricePaise;
         if (ratePaise === null) throw badRequest(`${at}: enter the rate like 1250 or 1250.50.`);
+        // GST inside the price: a typed rate may say so (Final price on New bill); otherwise the product's own setting.
+        if (l.rateIncludesTax !== undefined && (typeof l.rateIncludesTax !== 'boolean' || !typed)) {
+          throw badRequest(`${at}: "rateIncludesTax" goes only with a typed rate, as true or false.`);
+        }
+        const rateIncludesTax = typeof l.rateIncludesTax === 'boolean' ? l.rateIncludesTax : v.priceIncludesTax;
         let discountBp = 0;
         if (l.discountPct !== undefined && l.discountPct !== '' && Number(l.discountPct) !== 0) {
           if (!flags.line_discounts) throw badRequest('Discounts are switched off for this shop.');
-          const d = Number(l.discountPct);
-          if (!Number.isFinite(d) || d < 0 || d > 100 || Math.round(d * 100) !== d * 100) throw badRequest(`${at}: a discount is a percent from 0 to 100.`);
-          discountBp = Math.round(d * 100);
+          const bp = parseDiscount(l.discountPct);
+          if (bp === null) throw badRequest(`${at}: a discount is a percent from 0 to 100, with at most 2 decimals, like 2.5.`);
+          discountBp = bp;
         }
         return { productRowId: v.rowId, variantRowId: v.variantRowId, description: v.name, design: v.design, hsn: v.hsn, unit: v.unit,
-          qtyMilli, ratePaise, discountBp, gstRateBp: v.gstRateBp, rateIncludesTax: v.priceIncludesTax,
+          qtyMilli, ratePaise, discountBp, gstRateBp: v.gstRateBp, rateIncludesTax,
           serials, name: v.name };
       });
 
       const sums = computeInvoice(prepared, taxMode);
+      // The page sends the total it showed: a price or GST rate changed meanwhile (or an older server's maths) never
+      // saves a bill for another amount than the one on the screen.
+      if (body.expectedTotalPaise !== undefined) {
+        const want = Number(body.expectedTotalPaise);
+        if (!Number.isInteger(want) || want < 0) throw badRequest('The total sent with the bill is not a whole number of paise.');
+        if (want !== sums.totalPaise) {
+          throw conflict('total_changed', `The total is now ${formatPaise(sums.totalPaise, { symbol: true })}, not ${formatPaise(want, { symbol: true })}: the price or GST rate changed a moment ago. Check the bill and save again.`, { totalPaise: sums.totalPaise });
+        }
+      }
       const now = clock.now();
       const date = dayOf(now);
       const inv = {
         id: publicId(), book, fy: financialYear(date), date, kind: taxMode === 'none' ? 'bill_of_supply' : 'tax_invoice', customerRowId: customer?.rowId ?? null,
         seller: sellerOf(shop), buyer, placeOfSupply, taxMode, taxablePaise: sums.taxablePaise, cgstPaise: sums.cgstPaise, sgstPaise: sums.sgstPaise,
         igstPaise: sums.igstPaise, roundOffPaise: sums.roundOffPaise, totalPaise: sums.totalPaise, totalQtyMilli: sums.totalQtyMilli,
-        meta: cleanMeta(body.meta), note: cleanText(body.note ?? '', { max: 300, multiline: true }) ?? '', clientKey, createdBy: user.id, createdByName: user.name,
+        meta: cleanMeta(body.meta), note, clientKey, requestHash, createdBy: user.id, createdByName: user.name,
       };
       const items = sums.lines.map((l) => ({ ...l, serials: l.serials.map(({ id, serial, design }) => ({ id, serial, design })) }));
       const statements = [
@@ -144,16 +210,29 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           for (const l of prepared) need.set(l.variantRowId, (need.get(l.variantRowId) || 0) + l.qtyMilli);
           const short = [...need].filter(([id, q]) => (now2.get(id)?.variantStockMilli ?? 0) < q)
             .map(([id]) => { const v = now2.get(id); return { designId: v.variantId, name: v.name, design: v.design, stockMilli: v.variantStockMilli }; });
-          throw conflict('insufficient_stock', `Not enough stock: ${short.map((s) => `${s.name}${s.design ? ` (${s.design})` : ''} has ${s.stockMilli / 1000}`).join(', ') || 'a product sold out a moment ago'}.`, { short });
+          throw conflict('insufficient_stock', `Not enough stock: ${short.map((s) => `${s.name}${s.design ? ` (${s.design})` : ''} has only ${s.stockMilli / 1000} left`).join(', ') || 'a product sold out a moment ago'}. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.`, { short });
         }
-        if (/unit_not_available/.test(m)) throw conflict('unit_not_available', 'One of the picked serial numbers was sold a moment ago on another device. Pick again.');
+        if (/unit_not_available/.test(m)) {
+          const gone = (await catalog.unitsByIds(user.shopId, [...new Set(allUnitIds)])).filter((u) => u.status !== 'in_stock');
+          const named = gone.map((u) => { const v = variants.get(u.variantId); return `serial ${u.serial}${v ? ` of ${v.name}` : ''}`; });
+          throw conflict('unit_not_available', `${named.length ? named.join(', ') : 'A picked serial number'} was sold a moment ago on another device, so it is taken off this bill. Pick another piece, or remove that line, and save again.`, { soldUnitIds: gone.map((u) => u.id) });
+        }
         if (/UNIQUE/.test(m) && /client_key/.test(m)) {
           const first = await invoices.findByClientKey(user.shopId, clientKey);
-          if (first) return { invoice: publicInvoice(await invoices.get(user.shopId, first.id)), replayed: true };
+          if (first) return replay(first);
         }
         throw e;
       }
       return { invoice: publicInvoice(await invoices.get(user.shopId, inv.id)), replayed: false };
+    },
+
+    /** The bill saved with this clientKey, or null: how a page whose Save got no answer finds out whether it went through. */
+    async byClientKey(user, key) {
+      const { invoices } = await shopRepos(user.shopId);
+      const k = String(key || '');
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(k)) throw badRequest('That is not a bill key.');
+      const inv = await invoices.findByClientKey(user.shopId, k);
+      return { invoice: inv ? publicInvoice(await invoices.get(user.shopId, inv.id)) : null };
     },
 
     async get(user, id) {
@@ -164,14 +243,25 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
     },
 
     async list(user, q) {
-      const { invoices } = await shopRepos(user.shopId);
+      const { invoices, whatsapp } = await shopRepos(user.shopId);
       const book = q.book === 'ng' ? 'ng' : 'gst';
       const today = dayOf(clock.now());
-      const from = isIsoDate(q.from) ? q.from : `${today.slice(0, 8)}01`;
-      const to = isIsoDate(q.to) ? q.to : today;
+      // "WhatsApp didn't go": the bills whose newest send failed or may not have gone, from any date unless dates are given.
+      const waProblem = q.wa === 'problem';
+      const from = q.from === undefined || q.from === '' ? (waProblem ? '2000-01-01' : `${today.slice(0, 8)}01`) : q.from;
+      const to = q.to === undefined || q.to === '' ? today : q.to;
+      const bad = checkDateRange(String(from), String(to), '9999-12-31'); // the page keeps to past days; the server refuses only a broken range
+      if (bad) throw badRequest(bad.message, { fields: { [bad.field]: bad.message } });
       const status = ['saved', 'cancelled'].includes(q.status) ? q.status : '';
       const search = typeof q.q === 'string' ? q.q.trim().slice(0, 60) : '';
       const before = typeof q.before === 'string' && /^\d{4}-\d{2}-\d{2}\d{8}$/.test(q.before) ? q.before : null;
+      if (waProblem) { // both lists at once, newest first, every one of them (no pages)
+        const ids = await whatsapp.problemInvoiceIds(user.shopId);
+        if (!ids.length) return { invoices: [], next: null, from, to };
+        const both = (await Promise.all(['gst', 'ng'].map((b) => invoices.list(user.shopId, b, { from, to, status, q: search, ids, limit: 1000 })))).flat()
+          .sort((x, y) => (y.date + String(y.seq).padStart(8, '0')).localeCompare(x.date + String(x.seq).padStart(8, '0')));
+        return { invoices: both.map(publicInvoice), next: null, from, to };
+      }
       const rows = await invoices.list(user.shopId, book, { from, to, status, q: search, before });
       const last = rows[rows.length - 1];
       return { invoices: rows.map(publicInvoice), next: rows.length === 50 && last ? `${last.date}${String(last.seq).padStart(8, '0')}` : null, from, to };
@@ -182,6 +272,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const { flags } = await cache.get(user.shopId);
       if (user.role !== 'owner' && !flags.staff_can_cancel) throw forbidden('Only the shop owner can cancel bills.');
       const reason = cleanText(body.reason ?? '', { max: 200 });
+      if (reason === null) throw badRequest('Keep the reason to 200 letters or fewer.', { fields: { reason: 'Keep it to 200 letters or fewer.' } });
       if (!reason) throw badRequest('Write why this bill is cancelled.', { fields: { reason: 'Write the reason.' } });
       const { catalog, invoices, audit } = await shopRepos(user.shopId);
       const inv = await invoices.get(user.shopId, String(id));
@@ -211,11 +302,12 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const { flags } = await cache.get(user.shopId);
       const { catalog, invoices } = await shopRepos(user.shopId);
       const today = dayOf(clock.now());
-      const [totals, recent, low] = await Promise.all([
+      const [totals, recent, low, lowCount] = await Promise.all([
         invoices.daily(user.shopId, today), invoices.recent(user.shopId, 6),
         flags.low_stock_alerts ? catalog.lowStock(user.shopId, 8) : Promise.resolve([]),
+        flags.low_stock_alerts ? catalog.lowCount(user.shopId) : Promise.resolve(0),
       ]);
-      return { today, totals, recent: recent.map(publicInvoice),
+      return { today, totals, recent: recent.map(publicInvoice), lowCount, // the list shows the 8 lowest; the count is all of them
         lowStock: low.map((p) => ({ id: p.id, name: p.name, stockMilli: p.stockMilli, lowStockMilli: p.lowStockMilli, unit: p.unit })) };
     },
   };

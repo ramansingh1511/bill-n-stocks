@@ -54,7 +54,7 @@ test('products: names unique per shop, designs added and switched off only when 
     assert.equal((await owner.post('/api/products', { name: 'atta chakki classic 200', price: '1', gstRateBp: 1800, unit: 'No.' })).status, 409);
     assert.equal((await owner.post('/api/products', { name: 'Bad', price: '1', gstRateBp: 1700, unit: 'No.' })).status, 400);
     assert.equal((await owner.post('/api/products', { name: 'Bad', price: '1', gstRateBp: 1800, unit: 'No.', hsn: '12' })).status, 400);
-    const base = { name: p.name, price: '10338.98', gstRateBp: 1800, unit: 'No.', hsn: '8437' };
+    const base = { name: p.name, price: '10450.00', gstRateBp: 1800, unit: 'No.', hsn: '8437' };
     const add = await owner.patch(`/api/products/${p.id}`, { ...base, version: p.version, addDesigns: ['Amber', 'Silver'] });
     assert.equal(add.status, 200);
     assert.deepEqual(add.body.designs.map((d) => d.design), ['Amber', 'Blue', 'Silver']);

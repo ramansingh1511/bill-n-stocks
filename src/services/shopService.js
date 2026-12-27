@@ -1,9 +1,10 @@
+import { STATE_CODES } from '../../shared/gst.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId, shopCode } from '../lib/ids.js';
 import { checkShopDbUrl } from '../db/shopPool.js';
 import { FLAG_DEFAULTS } from '../repositories/shops.js';
 import {
-  checkGstin, checkIfsc, checkName, checkPan, checkPassword, checkPhone, checkStateCode, checkUsername, cleanText, normalizeUsername,
+  checkGstin, checkIfsc, compactId, checkName, checkPan, checkPassword, checkPhone, checkStateCode, checkUsername, cleanText, normalizeUsername,
 } from '../../shared/validate.js';
 
 // Details the platform admin sets when opening a shop. The owner can change the rest (address, phone, bank, terms).
@@ -23,20 +24,26 @@ function cleanShopFields(body, allowed) {
     if (body[k] === undefined) continue;
     if (k === 'name') { const e = checkName(body.name); if (e) errors.name = e; else out.name = cleanText(body.name, { max: 80 }); continue; }
     if (k === 'gstin') {
-      const g = String(body.gstin ?? '').trim().toUpperCase();
+      const g = compactId(body.gstin);
       if (!g) { out.gstin = null; continue; }
       const e = checkGstin(g); if (e) errors.gstin = e; else out.gstin = g;
       continue;
     }
     if (k === 'stateCode') { const e = checkStateCode(body.stateCode); if (e) errors.stateCode = e; else out.stateCode = body.stateCode; continue; }
-    if (k === 'pan') { const v = String(body.pan ?? '').trim().toUpperCase(); const e = checkPan(v); if (e) errors.pan = e; else out.pan = v; continue; }
+    if (k === 'pan') { const v = compactId(body.pan); const e = checkPan(v); if (e) errors.pan = e; else out.pan = v; continue; }
     if (k === 'phone') { const v = String(body.phone ?? '').trim(); const e = checkPhone(v); if (e) errors.phone = e; else out.phone = v; continue; }
-    if (k === 'bankIfsc') { const v = String(body.bankIfsc ?? '').trim().toUpperCase(); const e = checkIfsc(v); if (e) errors.bankIfsc = e; else out.bankIfsc = v; continue; }
-    if (k === 'nonGstMode') { if (!['bill_of_supply', 'tax_invoice'].includes(body.nonGstMode)) errors.nonGstMode = 'Pick how non-GST bills are made.'; else out.nonGstMode = body.nonGstMode; continue; }
+    if (k === 'bankIfsc') { const v = compactId(body.bankIfsc); const e = checkIfsc(v); if (e) errors.bankIfsc = e; else out.bankIfsc = v; continue; }
+    if (k === 'nonGstMode') { if (!['bill_of_supply', 'tax_invoice'].includes(body.nonGstMode)) errors.nonGstMode = 'Pick how bills without GST are made.'; else out.nonGstMode = body.nonGstMode; continue; }
     if (k === 'invoiceLayout') { if (!['standard', 'compact'].includes(body.invoiceLayout)) errors.invoiceLayout = 'Pick a bill layout.'; else out.invoiceLayout = body.invoiceLayout; continue; }
+    if (k === 'email') {
+      const v = String(body.email ?? '').trim();
+      if (v && (v.length > 120 || !/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[A-Za-z]{2,}$/.test(v))) errors.email = 'Enter an email address like shop@example.com, or leave it empty.';
+      else out.email = v;
+      continue;
+    }
     if (['address', 'terms', 'declaration'].includes(k)) text(k, 500, true); else text(k);
   }
-  if (out.gstin && out.stateCode && out.gstin.slice(0, 2) !== out.stateCode) errors.stateCode = 'The state must match the first two digits of the GSTIN.';
+  if (out.gstin && out.stateCode && out.gstin.slice(0, 2) !== out.stateCode) errors.stateCode = `The GSTIN is registered in ${STATE_CODES[out.gstin.slice(0, 2)]} (code ${out.gstin.slice(0, 2)}). Pick that state, or check the GSTIN.`;
   if (Object.keys(errors).length) throw badRequest('Please fix the highlighted fields.', { fields: errors });
   return out;
 }
@@ -51,7 +58,7 @@ export const publicShop = (s) => ({
 const adminShop = (s) => ({ ...publicShop(s), database: { url: s.dbUrl, status: s.dbStatus, error: s.dbError, checkedAt: s.dbCheckedAt, hasToken: Boolean(s.dbTokenEnc) } });
 const publicStaff = (u) => ({ id: u.publicId, username: u.username, name: u.name, role: u.role, active: u.active, mustChangePassword: u.mustChangePassword });
 
-export function createShopService({ shops, users, sessions, audit, auth, clock, cache, pool, box, config, shopRepos }) {
+export function createShopService({ shops, users, sessions, audit, auth, clock, cache, pool, box, config, shopRepos, clearLoginPause }) {
   async function newUserFields(body, role) {
     const username = normalizeUsername(body.username);
     const errors = {};
@@ -89,6 +96,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
         if (fields.gstin) fields.stateCode = fields.gstin.slice(0, 2);
         else throw badRequest('Please fix the highlighted fields.', { fields: { stateCode: 'Pick the state the shop is in.' } });
       }
+
       let owner;
       try { owner = await newUserFields(body.owner || {}, 'owner'); } catch (e) {
         // The owner's fields have their own names on the form, apart from the shop's name.
@@ -100,6 +108,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
       const now = clock.now();
       let code;
       for (let i = 0; i < 5 && !code; i++) { const c = shopCode(); if (!(await shops.findByCode(c))) code = c; }
+      fields.nonGstMode = 'tax_invoice'; // bills to buyers without a GSTIN carry GST (no effect while the shop has no GSTIN)
       const id = await shops.createWithOwner({ code, fields, dbUrl: database.url, dbTokenEnc: database.tokenEnc, owner: { ...owner, publicId: publicId() }, now });
       await audit.add({ shopId: id, userId: admin.id, userName: admin.name, action: 'shop_created', target: code, detail: { name: fields.name }, now });
       await pool.get(id).catch(() => {}); // sets the shop up in its database; a failure shows on the admin page
@@ -168,7 +177,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
     },
 
     async setFlag(user, key, on) {
-      if (!(key in FLAG_DEFAULTS)) throw notFound('No such setting.');
+      if (!Object.hasOwn(FLAG_DEFAULTS, key)) throw notFound('No such setting.');
       if (typeof on !== 'boolean') throw badRequest('Send on as true or false.');
       const now = clock.now();
       if (key === 'allow_negative_stock') {
@@ -221,6 +230,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
       const now = clock.now();
       await users.setPassword(target.id, await auth.hashPassword(password), true, now);
       await sessions.removeAllForUser(target.id);
+      await clearLoginPause?.(target.username); // a new temporary password lets them in straight away
       await audit.add({ shopId, userId: by.id, userName: by.name, action: 'password_reset', target: target.username, now });
       return { reset: true };
     },

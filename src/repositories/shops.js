@@ -7,6 +7,8 @@ export const FLAG_DEFAULTS = Object.freeze({
   line_discounts: true, // a discount column on bill lines
   staff_can_cancel: false, // staff may cancel bills (owners always can)
   low_stock_alerts: true, // running-low products on the dashboard
+  staff_see_costs: false, // staff see purchase costs in stock history (owners always do)
+  final_price_billing: false, // New bill offers "Final price" (GST inside the price typed) or "GST extra"
 });
 
 const SHOP_FIELDS = ['name', 'address', 'city', 'state_code', 'gstin', 'pan', 'phone', 'email', 'bank_name', 'bank_account',
@@ -62,7 +64,7 @@ export function shopsRepo(db) {
     async flags(shopId) {
       const out = { ...FLAG_DEFAULTS };
       for (const r of await db.all('SELECT key, is_on FROM shop_flags WHERE shop_id = ?', shopId)) {
-        if (r.key in out) out[r.key] = Number(r.is_on) === 1;
+        if (Object.hasOwn(out, r.key)) out[r.key] = Number(r.is_on) === 1;
       }
       return out;
     },
@@ -78,10 +80,11 @@ export function auditRepo(db) {
     statement: ({ shopId, userId, userName = '', action, target = '', detail = {}, now }) =>
       ['INSERT INTO audit_log (shop_id, at, user_id, user_name, action, target, detail) VALUES (?, ?, ?, ?, ?, ?, ?)', shopId, now, userId, userName, action, target, JSON.stringify(detail)],
     add(entry) { const [sql, ...args] = this.statement(entry); return db.run(sql, ...args); },
-    async list(shopId, { before = null, limit = 50 } = {}) {
+    /** Newest first; `beforeAt` (milliseconds) gives the page of older entries. */
+    async list(shopId, { beforeAt = null, limit = 50 } = {}) {
       const rows = await db.all(`SELECT id, at, action, target, detail, user_name FROM audit_log
-        WHERE shop_id IS ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`,
-      shopId, before, before, limit);
+        WHERE shop_id IS ? AND (? IS NULL OR at < ?) ORDER BY at DESC, id DESC LIMIT ?`,
+      shopId, beforeAt, beforeAt, limit);
       return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), action: r.action, target: r.target, detail: JSON.parse(r.detail), userName: r.user_name }));
     },
   };

@@ -21,3 +21,44 @@ export function printDate(iso) {
   const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1];
   return `${Number(d)}-${mon}-${y.slice(2)}`;
 }
+
+const shown = (iso) => iso.split('-').reverse().join('/');
+
+/**
+ * Checks a From and To date range of past days (bills, exports). Returns null when it is fine, or
+ * { field: 'from' | 'to', message } in plain words. `today` is the shop's today, as "2026-12-26".
+ */
+export function checkDateRange(from, to, today) {
+  if (!from) return { field: 'from', message: 'Pick the From date.' };
+  if (!isIsoDate(from)) return { field: 'from', message: 'The From date is not a real date. Pick it from the calendar.' };
+  if (!to) return { field: 'to', message: 'Pick the To date.' };
+  if (!isIsoDate(to)) return { field: 'to', message: 'The To date is not a real date. Pick it from the calendar.' };
+  if (from > today) return { field: 'from', message: `The From date is after today (${shown(today)}). There are no bills from the future.` };
+  if (to > today) return { field: 'to', message: `The To date is after today (${shown(today)}). Pick today or an earlier day.` };
+  if (to < from) return { field: 'to', message: `The To date is before the From date. Pick ${shown(from)} or a later day.` };
+  return null;
+}
+
+/** Checks one optional past date, like the date on a supplier's bill. Returns a message or null. */
+export function checkPastDate(value, today, label) {
+  if (!value) return null;
+  if (!isIsoDate(value)) return `The ${label} is not a real date. Pick it from the calendar.`;
+  if (value > today) return `The ${label} is after today (${shown(today)}). Pick today or an earlier day.`;
+  if (value < '2000-01-01') return `The ${label} is too far back. Check the year.`;
+  return null;
+}
+
+/** Quick date ranges for Bills: today, this month, last month, this financial year (April to March). */
+export function quickRanges(today) {
+  const [y, m] = today.split('-').map(Number);
+  const pad = (n) => String(n).padStart(2, '0');
+  const lastDay = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  const [ly, lm] = m === 1 ? [y - 1, 12] : [y, m - 1];
+  const fyStart = m >= 4 ? y : y - 1;
+  return [
+    ['Today', today, today],
+    ['This month', `${y}-${pad(m)}-01`, today],
+    ['Last month', `${ly}-${pad(lm)}-01`, `${ly}-${pad(lm)}-${pad(lastDay(ly, lm))}`],
+    ['This financial year', `${fyStart}-04-01`, today],
+  ];
+}

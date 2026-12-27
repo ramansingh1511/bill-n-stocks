@@ -1,90 +1,207 @@
-import { useMemo, useState } from 'react';
-import { get, post } from '../api.js';
-import { ErrorBox, Field, qty, useLoad } from '../ui.jsx';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { get, newClientKey, post } from '../api.js';
+import { ErrorBox, Field, OkBox, PanelHead, qty, todayIso, useLoad, when } from '../ui.jsx';
+import { parseQty } from '../../../shared/gst.js';
+import { checkPastDate } from '../../../shared/dates.js';
+import { hashQuery } from '../App.jsx';
+import ProductPicker from '../ProductPicker.jsx';
+import { okToLeave, useLeaveGuard } from '../dialog.jsx';
 
 export default function Stock({ ctx }) {
   const { data, error, reload } = useLoad(() => get('/products'), [], { pollMs: 20000 });
   const [q, setQ] = useState('');
-  const [panel, setPanel] = useState('add');
-  const products = (data?.products || []).filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()) || (p.sku || '').toLowerCase().includes(q.toLowerCase()));
+  // "Saved. 20 pieces from ..." after stock from a file, shown once.
+  const [flash] = useState(() => { try { const f = window.sessionStorage.getItem('stock-flash'); window.sessionStorage.removeItem('stock-flash'); return f || ''; } catch { return ''; } });
+  const query = hashQuery();
+  // Which panel is open: 'add' (stock received), 'fix' (correction, owner only) or none.
+  const [panel, setPanel] = useState(() => (query.get('do') === 'fix' && ctx.isOwner ? 'fix' : query.get('do') === 'add' ? 'add' : null));
+  const [forProduct, setForProduct] = useState(query.get('product') || '');
+  const [nudge, setNudge] = useState(0); // each press of a panel's button brings the panel into view, open or not
+  const aside = useRef(null);
+  useEffect(() => { if (nudge) aside.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, [nudge]);
+  const open = async (which, productId = '') => {
+    const same = panel === which && (!productId || productId === forProduct);
+    if (panel && !same && !(await okToLeave())) return;
+    if (!same) { setForProduct(productId); setPanel(which); }
+    setNudge((n) => n + 1);
+  };
+  const close = async () => { if (await okToLeave()) setPanel(null); };
+  const all = data?.products || [];
+  const products = all.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()) || (p.sku || '').toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="page">
       <div className="head">
-        <div><h1>Stock</h1><div className="muted">{data?.products.length ?? 0} products · shared by GST and non-GST bills</div></div>
-        <input aria-label="Search products" placeholder="Search name or SKU" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 280 }} />
+        <div><h1>Stock</h1><div className="muted">{all.length} {all.length === 1 ? 'product' : 'products'} · one stock for every bill</div></div>
+        <div className="actions">
+          <button type="button" className="btn primary" onClick={() => open('add')} disabled={!all.length}>Add stock received</button>
+          {ctx.isOwner && <button type="button" className="btn" onClick={() => open('fix')} disabled={!all.length}>Correct stock</button>}
+          {ctx.isOwner && <a className="btn" href="#stock-file">Add from a file</a>}
+          {ctx.isOwner && <a className="btn" href="#products?do=add">Add product</a>}
+        </div>
       </div>
+      {!ctx.isOwner && all.length > 0 && <p className="hint">Counted a different number, or found damaged goods? Ask the shop owner to correct the stock: only the owner can.</p>}
+      <OkBox show={Boolean(flash)}>{flash}</OkBox>
       <ErrorBox error={error} />
-      <div className="row">
-        <section className="card grow2 scroll-x">
-          <table>
-            <thead><tr><th>Product</th><th>Designs and stock</th><th className="num">In stock</th><th className="num">Low at</th></tr></thead>
-            <tbody>{products.map((p) => (
-              <tr key={p.id}>
-                <td><a href={`#product/${p.id}`}><b>{p.name}</b></a>{p.trackSerials && <div className="small muted">Serial numbers</div>}</td>
-                <td className="small">{p.designs.filter((d) => d.design).map((d) => `${d.design} ${qty(d.stockMilli)}`).join(' · ') || '—'}</td>
-                <td className={`num ${p.isLow ? 'bad' : ''}`}><b>{qty(p.stockMilli)}</b> {p.unit}</td>
-                <td className="num">{p.lowStockMilli ? qty(p.lowStockMilli) : ''}</td>
-              </tr>))}</tbody>
-          </table>
-          {data && !data.products.length && <p className="muted">No products yet. {ctx.isOwner ? <a href="#products">Add your first product</a> : 'Ask the shop owner to add products.'}</p>}
+      {data && !all.length ? (
+        <section className="card empty">
+          <p><b>No products yet.</b></p>
+          {ctx.isOwner
+            ? <><p className="muted">First add the products you sell. Then add the stock you have of each.</p><a className="btn primary" href="#products?do=add">Add your first product</a> <a className="btn" href="#stock-file">or add products and stock from a file</a></>
+            : <p className="muted">The shop owner adds products first. Then stock can be added here.</p>}
         </section>
-        <aside className="card grow1">
-          {ctx.isOwner && <div className="tabs" role="group" aria-label="Stock change">
-            <button type="button" aria-pressed={panel === 'add'} className={panel === 'add' ? 'active' : ''} onClick={() => setPanel('add')}>Add stock</button>
-            <button type="button" aria-pressed={panel === 'fix'} className={panel === 'fix' ? 'active' : ''} onClick={() => setPanel('fix')}>Correct stock</button>
-          </div>}
-          {panel === 'add' || !ctx.isOwner ? <AddStock products={data?.products || []} onDone={reload} /> : <Adjust products={data?.products || []} onDone={reload} />}
-        </aside>
-      </div>
+      ) : (
+        <div className="row">
+          <section className="card grow2 scroll-x">
+            <input aria-label="Search products" placeholder="Search by name or SKU" value={q} onChange={(e) => setQ(e.target.value)} />
+            <table>
+              <thead><tr><th>Product</th><th>Designs and stock</th><th className="num">In stock</th><th className="num">Low at</th><th /></tr></thead>
+              <tbody>{products.map((p) => (
+                <tr key={p.id}>
+                  <td><b>{p.name}</b>{p.trackSerials && <div className="small muted">Serial numbers</div>}
+                    {p.pricePaise == null && <div className="small bad">No price yet{ctx.isOwner && <> · <a href={`#products?edit=${p.id}`}>Add the price</a></>}</div>}</td>
+                  <td className="small">{p.designs.some((d) => d.design) ? p.designs.filter((d) => d.design || d.stockMilli).map((d) => `${d.design || 'Default'} ${qty(d.stockMilli)}`).join(' · ') : '—'}</td>
+                  <td className={`num ${p.isLow ? 'bad' : ''}`}><b>{qty(p.stockMilli)}</b> {p.unit}</td>
+                  <td className="num">{p.lowStockMilli ? qty(p.lowStockMilli) : ''}</td>
+                  <td><div className="row-actions">
+                    <button type="button" className="link-btn" onClick={() => open('add', p.id)}>Add stock</button>
+                    <a className="link-btn" href={`#product/${p.id}`}>History</a>
+                  </div></td>
+                </tr>))}</tbody>
+            </table>
+            {q && !products.length && <p className="muted">No product matches "{q}".</p>}
+          </section>
+          {panel && data && (
+            <aside className="card grow1" ref={aside}>
+              {panel === 'add'
+                ? <AddStock key={`add-${forProduct}`} products={all} productId={forProduct} onDone={reload} onHide={close} />
+                : <Adjust key={`fix-${forProduct}`} products={all} productId={forProduct} onDone={reload} onHide={close} />}
+            </aside>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 /** "Add stock": one delivery from a supplier, a line per product and design. */
-function AddStock({ products, onDone }) {
+function AddStock({ products, productId, onDone, onHide }) {
   const [head, setHead] = useState({ supplier: '', billNo: '', billDate: '' });
-  const [lines, setLines] = useState([{ productId: '', designId: '', qty: '', cost: '', serials: '' }]);
+  const firstLine = () => { const p = products.find((x) => x.id === productId); return { productId: p ? p.id : '', designId: p?.designs.length === 1 ? p.designs[0].id : '', qty: '', cost: '', serials: '' }; };
+  const [lines, setLines] = useState(() => [firstLine()]);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const requestKey = useRef(newClientKey()); // the same key for every press of this delivery, so it is saved once
   const [err, setErr] = useState(null);
-  const [ok, setOk] = useState('');
+  const [ok, setOk] = useState(null);
+  // The same supplier bill saved before (typed, or from a file): asked once, and the owner's Yes is sent with it.
+  const [ask, setAsk] = useState(null);
+  const seen = useRef([]);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  useLeaveGuard(lines.some((l) => l.qty || l.serials) || Boolean(head.supplier || head.billNo), 'The stock you typed is not saved yet.');
   const up = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   async function save() {
-    setErr(null); setOk('');
+    setErr(null); setOk(null); setAsk(null);
+    // Every line that has anything in it must be complete, so no stock is left out without a word.
+    const problems = [];
+    lines.forEach((l, i) => {
+      const p = byId.get(l.productId);
+      const started = l.productId || l.qty || l.serials || l.cost;
+      if (!started) return;
+      if (!p) problems.push(`Product ${i + 1}: pick the product.`);
+      else if (!l.designId) problems.push(`Product ${i + 1}: pick the design or colour of ${p.name}.`);
+      else if (p.trackSerials ? !l.serials.trim() : !l.qty) problems.push(`Product ${i + 1}: ${p.trackSerials ? 'add the serial numbers' : 'enter how many came in'}.`);
+    });
+    if (!lines.some((l) => l.designId) && !problems.length) problems.push('Pick a product and how many came in.');
+    if (problems.length) {
+      setErr({ message: problems.join(' ') });
+      const first = Number((problems[0].match(/Product (\d+)/) || [])[1] || 1);
+      document.getElementById(`sl-p-${first - 1}`)?.focus();
+      return;
+    }
+    if (running.current) return; // a second press before the page redraws
+    running.current = true; setBusy(true);
     try {
-      await post('/stock/receipts', { ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
+      await post('/stock/receipts', { requestKey: requestKey.current, seen: seen.current, ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
         ? { designId: l.designId, cost: l.cost, serials: l.serials.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean) }
         : { designId: l.designId, qty: l.qty, cost: l.cost })) });
-      setOk('Stock added.'); setLines([{ productId: '', designId: '', qty: '', cost: '', serials: '' }]); setHead({ supplier: '', billNo: '', billDate: '' }); onDone();
-    } catch (e) { setErr(e); }
+      requestKey.current = newClientKey(); seen.current = [];
+      // Say what was saved, so the empty form that follows doesn't look like nothing happened.
+      const added = new Map();
+      for (const l of lines.filter((x) => x.designId)) {
+        const pr = byId.get(l.productId); const d = pr?.designs.find((x) => x.id === l.designId);
+        const n = pr?.trackSerials ? l.serials.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean).length * 1000 : (parseQty(l.qty) || 0);
+        const k = l.designId; const was = added.get(k);
+        added.set(k, { name: `${pr?.name || ''}${pr && pr.designs.length > 1 ? ` (${d?.design || 'Default'})` : ''}`, unit: pr?.trackSerials ? '' : pr?.unit || '', n: (was?.n || 0) + n, before: d?.stockMilli ?? null });
+      }
+      const parts = [...added.values()].map((a) => `${qty(a.n)}${a.unit ? ` ${a.unit}` : ''} ${a.name}${a.before != null ? `, now ${qty(a.before + a.n)} in stock` : ''}`);
+      setOk({ text: `Saved. Added ${parts.join('; ')}. The form is empty again for the next delivery.`, at: Date.now() });
+      setLines([firstLine()]); setHead({ supplier: '', billNo: '', billDate: '' }); onDone();
+    } catch (e) {
+      if (e.code === 'repeat_changed') requestKey.current = newClientKey();
+      if (e.code === 'duplicate_bill') setAsk(e.extra.receipts || []); else setErr(e);
+    } finally { running.current = false; setBusy(false); }
   }
   return (
-    <div>
-      <h2>Add stock</h2>
-      <ErrorBox error={err} />{ok && <div className="ok" role="status">{ok}</div>}
-      <Field label="Supplier" id="sup"><input id="sup" value={head.supplier} onChange={(e) => setHead({ ...head, supplier: e.target.value })} /></Field>
+    <div className="panel">
+      {ask && (
+        <div className="card warn-box" role="alert">
+          <b>Bill {head.billNo} from {head.supplier} is already saved.</b>
+          {ask.map((r) => <div key={r.id} className="small">{r.byName || 'Someone'} saved it on {when(r.savedAt)}: {qty(Math.round(r.pieces * 1000))} {r.pieces === 1 ? 'piece' : 'pieces'}.</div>)}
+          <p>Is this another part of that bill?</p>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => { seen.current = ask.map((r) => r.id); save(); }}>Yes, another part</button>
+            <button type="button" className="btn" onClick={() => setAsk(null)}>No, don't add it</button>
+          </div>
+        </div>
+      )}
+      <PanelHead title="Add stock received" onHide={onHide} />
+      <p className="hint">For goods that came in: from a supplier, or stock you already had when you started.</p>
+      <ErrorBox error={err} /><OkBox show={Boolean(ok)} id={ok?.at}>{ok?.text}</OkBox>
+      <Field label="Supplier (optional)" id="sup"><input id="sup" value={head.supplier} onChange={(e) => setHead({ ...head, supplier: e.target.value })} /></Field>
       <div className="grid2">
-        <Field label="Supplier bill no." id="sbn"><input id="sbn" value={head.billNo} onChange={(e) => setHead({ ...head, billNo: e.target.value })} /></Field>
-        <Field label="Bill date" id="sbd"><input id="sbd" type="date" value={head.billDate} onChange={(e) => setHead({ ...head, billDate: e.target.value })} /></Field>
+        <Field label="Supplier's bill no. (optional)" id="sbn"><input id="sbn" value={head.billNo} onChange={(e) => setHead({ ...head, billNo: e.target.value })} /></Field>
+        <Field label="Bill date (optional)" id="sbd" error={checkPastDate(head.billDate, todayIso(), "supplier's bill date") || undefined}><input id="sbd" type="date" max={todayIso()} value={head.billDate} onChange={(e) => setHead({ ...head, billDate: e.target.value })} /></Field>
       </div>
       {lines.map((l, i) => {
         const p = byId.get(l.productId);
+        const serials = l.serials.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
         return (
           <div key={i} className="stock-line">
-            <select aria-label={`Line ${i + 1} product`} value={l.productId} onChange={(e) => { const np = byId.get(e.target.value); up(i, { productId: e.target.value, designId: np?.designs.length === 1 ? np.designs[0].id : '' }); }}>
-              <option value="">Pick a product…</option>{products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-            {p && p.designs.length > 1 && <select aria-label={`Line ${i + 1} design`} value={l.designId} onChange={(e) => up(i, { designId: e.target.value })}>
-              <option value="">Pick the design…</option>{p.designs.map((d) => <option key={d.id} value={d.id}>{d.design}</option>)}</select>}
-            {p?.trackSerials
-              ? <textarea aria-label={`Line ${i + 1} serial numbers`} rows={3} placeholder="One serial number per line" value={l.serials} onChange={(e) => up(i, { serials: e.target.value })} />
-              : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" placeholder="Quantity" value={l.qty} onChange={(e) => up(i, { qty: e.target.value })} />}
-            <input aria-label={`Line ${i + 1} cost per unit`} inputMode="decimal" placeholder="Cost per unit (optional)" value={l.cost} onChange={(e) => up(i, { cost: e.target.value })} />
+            <div className="stock-line-head"><b>Product {i + 1}</b>{lines.length > 1 && <button type="button" className="link-btn" onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</button>}</div>
+            <Field label="Product" id={`sl-p-${i}`}>
+              <ProductPicker id={`sl-p-${i}`} label={`Line ${i + 1} product`} products={products} value={l.productId}
+                describe={(x) => ({ note: `${qty(x.stockMilli)} in stock` })}
+                onPick={(id) => { if (id === l.productId) return; const np = byId.get(id); up(i, { productId: id, designId: np?.designs.length === 1 ? np.designs[0].id : '', qty: '', serials: '' }); }} />
+            </Field>
+            {p && p.designs.length > 1 && (
+              <Field label="Design or colour" id={`sl-d-${i}`}>
+                <select id={`sl-d-${i}`} aria-label={`Line ${i + 1} design`} value={l.designId} onChange={(e) => up(i, { designId: e.target.value })}>
+                  <option value="">Pick the design…</option>{p.designs.map((d) => <option key={d.id} value={d.id}>{d.design || 'Default'}</option>)}</select>
+              </Field>
+            )}
+            {p?.trackSerials ? (
+              <>
+                <Field label="Serial numbers" id={`sl-s-${i}`} hint="This product is tracked piece by piece, so each piece needs its own serial number. Type or paste one per line.">
+                  <textarea id={`sl-s-${i}`} aria-label={`Line ${i + 1} serial numbers`} rows={4} placeholder={'SN1001\nSN1002'} value={l.serials} onChange={(e) => up(i, { serials: e.target.value })} />
+                </Field>
+                <Field label="Quantity" id={`sl-q-${i}`} hint="Counted from the serial numbers.">
+                  <input id={`sl-q-${i}`} readOnly value={serials.length ? `${serials.length} ${serials.length === 1 ? 'piece' : 'pieces'}, from ${serials.length} serial ${serials.length === 1 ? 'number' : 'numbers'}` : '0 pieces: add serial numbers above'} />
+                </Field>
+              </>
+            ) : (
+              <Field label="Quantity" id={`sl-q-${i}`} hint={p ? `In ${p.unit}` : undefined}>
+                <input id={`sl-q-${i}`} aria-label={`Line ${i + 1} quantity`} inputMode="decimal" placeholder="How many came in" value={l.qty} onChange={(e) => up(i, { qty: e.target.value })} disabled={!p} />
+              </Field>
+            )}
+            <Field label="Cost per unit (₹, optional)" id={`sl-c-${i}`} hint="What you paid. Kept in the history, not printed on bills.">
+              <input id={`sl-c-${i}`} aria-label={`Line ${i + 1} cost per unit`} inputMode="decimal" value={l.cost} onChange={(e) => up(i, { cost: e.target.value })} />
+            </Field>
           </div>
         );
       })}
       <div className="actions">
-        <button type="button" className="btn soft" onClick={() => setLines([...lines, { productId: '', designId: '', qty: '', cost: '', serials: '' }])}>+ Another line</button>
-        <button type="button" className="btn primary" onClick={save}>Save stock</button>
+        <button type="button" className="btn" onClick={() => setLines([...lines, { productId: '', designId: '', qty: '', cost: '', serials: '' }])}>Another product</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save stock'}</button>
       </div>
       <p className="hint">Sales and cancelled bills change stock by themselves. Every change is kept in the product's history.</p>
     </div>
@@ -92,27 +209,56 @@ function AddStock({ products, onDone }) {
 }
 
 /** A correction after a count, or damaged goods: owner only, always with a reason. */
-function Adjust({ products, onDone }) {
-  const [v, setV] = useState({ productId: '', designId: '', kind: 'correction', qty: '', reason: '', unitIds: [] });
+function Adjust({ products, productId, onDone, onHide }) {
+  const start = products.find((x) => x.id === productId);
+  const [v, setV] = useState({ productId: start ? start.id : '', designId: start?.designs.length === 1 ? start.designs[0].id : '', kind: 'correction', qty: '', count: '', reason: '', unitIds: [] });
+  useLeaveGuard(Boolean(v.qty || v.count || v.reason || v.unitIds.length), 'The stock correction is not saved yet.');
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const requestKey = useRef(newClientKey());
   const [err, setErr] = useState(null);
-  const [ok, setOk] = useState('');
+  const [ok, setOk] = useState(null);
   const p = products.find((x) => x.id === v.productId);
+  const d = p?.designs.find((x) => x.id === v.designId);
+  const label = p ? `${p.name}${p.designs.length > 1 && d ? ` (${d.design || 'Default'})` : ''}` : '';
   const units = useLoad(() => (p?.trackSerials ? get(`/products/${p.id}/units`) : Promise.resolve({ units: [] })), [p?.id]);
+  // A count is typed as it is ("12"), and the page works out the change from the stock shown.
+  const countText = v.count.replace(/[,\s]/g, '');
+  const counted = countText === '' ? null : /^0+(\.0+)?$/.test(countText) ? 0 : parseQty(countText);
+  const change = d && counted != null ? counted - d.stockMilli : null;
+  const counting = v.kind === 'correction' && !p?.trackSerials;
   async function save() {
-    setErr(null); setOk('');
+    setErr(null); setOk(null);
+    if (counting && d && counted != null && change === 0) { setErr({ message: `${label} already has ${qty(counted)} in stock, so there is nothing to correct.` }); return; }
+    if (running.current) return; // a second press before the page redraws
+    running.current = true; setBusy(true);
     try {
-      await post('/stock/adjustments', { designId: v.designId, kind: v.kind, qty: v.qty, reason: v.reason, unitIds: v.unitIds });
-      setOk('Stock corrected.'); setV({ ...v, qty: '', reason: '', unitIds: [] }); onDone(); units.reload();
-    } catch (e) { setErr(e); }
+      const body = counting
+        ? { requestKey: requestKey.current, designId: v.designId, kind: v.kind, count: v.count, expectedMilli: d?.stockMilli, reason: v.reason }
+        : { requestKey: requestKey.current, designId: v.designId, kind: v.kind, qty: v.qty, reason: v.reason, unitIds: v.unitIds };
+      const r = await post('/stock/adjustments', body);
+      requestKey.current = newClientKey();
+      const text = r?.stockMilli != null && d
+        ? `Saved: ${label} went from ${qty(r.stockMilli - r.deltaMilli)} to ${qty(r.stockMilli)} (${r.deltaMilli > 0 ? '+' : ''}${qty(r.deltaMilli)}). Logged with the reason.`
+        : 'Correction saved and logged.';
+      setOk({ text, at: Date.now() }); setV({ ...v, qty: '', count: '', reason: '', unitIds: [] }); onDone(); units.reload();
+    } catch (e) {
+      if (e.code === 'repeat_changed') requestKey.current = newClientKey();
+      if (e.code === 'stock_moved') onDone(); // show the stock as it is now
+      setErr(e);
+    } finally { running.current = false; setBusy(false); }
   }
   return (
-    <div>
-      <h2>Correct stock</h2>
-      <ErrorBox error={err} />{ok && <div className="ok" role="status">{ok}</div>}
-      <Field label="Product" id="ap"><select id="ap" value={v.productId} onChange={(e) => { const np = products.find((x) => x.id === e.target.value); setV({ ...v, productId: e.target.value, designId: np?.designs.length === 1 ? np.designs[0].id : '', unitIds: [] }); }}>
-        <option value="">Pick a product…</option>{products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+    <div className="panel">
+      <PanelHead title="Correct stock" onHide={onHide} />
+      <p className="hint">After counting, or for damaged goods. Sales and cancelled bills change stock by themselves.</p>
+      <ErrorBox error={err} /><OkBox show={Boolean(ok)} id={ok?.at}>{ok?.text}</OkBox>
+      <Field label="Product" id="ap"><ProductPicker id="ap" label="Product" products={products} value={v.productId}
+        describe={(x) => ({ note: `${qty(x.stockMilli)} in stock` })}
+        onPick={(id) => { if (id === v.productId) return; const np = products.find((x) => x.id === id); setV({ ...v, productId: id, designId: np?.designs.length === 1 ? np.designs[0].id : '', unitIds: [] }); }} /></Field>
       {p && p.designs.length > 1 && <Field label="Design" id="ad"><select id="ad" value={v.designId} onChange={(e) => setV({ ...v, designId: e.target.value })}>
-        <option value="">Pick the design…</option>{p.designs.map((d) => <option key={d.id} value={d.id}>{d.design} · {qty(d.stockMilli)}</option>)}</select></Field>}
+        <option value="">Pick the design…</option>{p.designs.map((x) => <option key={x.id} value={x.id}>{x.design || 'Default'} · {qty(x.stockMilli)}</option>)}</select></Field>}
+      {d && <p className="stock-now">In stock now: <b>{qty(d.stockMilli)}</b>{p.trackSerials ? '' : ` ${p.unit}`}</p>}
       <fieldset className="radios"><legend>Type</legend>
         <label><input type="radio" name="kind" checked={v.kind === 'correction'} onChange={() => setV({ ...v, kind: 'correction' })} /> Correction after a count</label>
         <label><input type="radio" name="kind" checked={v.kind === 'damaged'} onChange={() => setV({ ...v, kind: 'damaged' })} /> Damaged or returned to supplier</label>
@@ -122,11 +268,21 @@ function Adjust({ products, onDone }) {
           {(units.data?.units || []).filter((u) => u.variantId === v.designId).map((u) => (
             <label key={u.id}><input type="checkbox" checked={v.unitIds.includes(u.id)} onChange={(e) => setV({ ...v, unitIds: e.target.checked ? [...v.unitIds, u.id] : v.unitIds.filter((x) => x !== u.id) })} /> {u.serial}</label>))}
         </fieldset>
+      ) : counting ? (
+        <Field label="How many are there now?" id="aq" hint="The number you counted, like 12. The change is worked out for you.">
+          <input id="aq" inputMode="decimal" value={v.count} onChange={(e) => setV({ ...v, count: e.target.value })} />
+          {d && counted != null && (
+            <div className={`small ${change ? '' : 'muted'}`} role="status">{change
+              ? `${qty(d.stockMilli)} to ${qty(counted)} (${change > 0 ? '+' : ''}${qty(change)})`
+              : `Already ${qty(counted)} in stock: nothing to correct.`}</div>
+          )}
+          {countText !== '' && counted == null && <div className="bad small">A number, like 12. Enter 0 if there are none.</div>}
+        </Field>
       ) : (
-        <Field label={v.kind === 'damaged' ? 'How many' : 'Change (like -2 or 3)'} id="aq"><input id="aq" inputMode="decimal" value={v.qty} onChange={(e) => setV({ ...v, qty: e.target.value })} /></Field>
+        <Field label="How many to take off stock" id="aq"><input id="aq" inputMode="decimal" value={v.qty} onChange={(e) => setV({ ...v, qty: e.target.value })} /></Field>
       )}
       <Field label="Reason" id="ar"><input id="ar" value={v.reason} maxLength={200} onChange={(e) => setV({ ...v, reason: e.target.value })} placeholder="Recount found 3, motor burnt…" /></Field>
-      <button type="button" className="btn primary" onClick={save}>Save change</button>
+      <div className="actions"><button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save correction'}</button></div>
       <p className="hint">Logged with your name, the time and the reason.</p>
     </div>
   );

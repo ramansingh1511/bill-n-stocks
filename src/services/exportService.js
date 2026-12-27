@@ -1,6 +1,6 @@
 import { badRequest } from '../lib/errors.js';
-import { STATE_CODES } from '../../shared/gst.js';
-import { isIsoDate } from '../../shared/dates.js';
+import { B2CL_LIMIT_PAISE, STATE_CODES } from '../../shared/gst.js';
+import { checkDateRange } from '../../shared/dates.js';
 
 // CSV files for the GST return, in the columns of the GST offline tool's B2B, B2CS and HSN sheets.
 
@@ -18,10 +18,11 @@ const gstDate = (iso) => {
   return `${d}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1]}-${y}`;
 };
 
-export function createExportService({ shopRepos }) {
+export function createExportService({ shopRepos, shopState, clock = { now: () => Date.now() } }) {
   return {
     async gstr1(user, kind, from, to) {
-      if (!isIsoDate(from) || !isIsoDate(to) || from > to) throw badRequest('Pick a from and to date.');
+      const bad = checkDateRange(from, to, '9999-12-31'); // a range that runs past today is fine: no bills there yet
+      if (bad) throw badRequest(bad.message);
       const { invoices } = await shopRepos(user.shopId);
       if (kind === 'b2b') {
         const rows = [['GSTIN/UIN of Recipient', 'Receiver Name', 'Invoice Number', 'Invoice date', 'Invoice Value', 'Place Of Supply',
@@ -36,11 +37,23 @@ export function createExportService({ shopRepos }) {
         }
         return csv(rows);
       }
-      if (kind === 'b2cs') {
-        // Sales to buyers without a GSTIN, on tax invoices (the non-GST book when it charges GST).
+      // Bills to buyers without a GSTIN that carry GST. Inter-state bills above B2CL_LIMIT_PAISE are listed one by one
+      // (B2CL, GSTR-1 Table 5); everything else is summed by place of supply and rate (B2CS, Table 7).
+      const isLarge = (inv, shopState) => inv.placeOfSupply !== shopState && inv.totalPaise > B2CL_LIMIT_PAISE;
+      if (kind === 'b2cs' || kind === 'b2cl') {
+        const shop = await shopState(user);
+        const taxed = (await invoices.forExport(user.shopId, 'ng', from, to)).filter((inv) => inv.taxMode !== 'none');
+        if (kind === 'b2cl') {
+          const rows = [['Invoice Number', 'Invoice date', 'Invoice Value', 'Place Of Supply', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount', 'E-Commerce GSTIN']];
+          for (const inv of taxed.filter((i) => isLarge(i, shop))) {
+            const byRate = new Map();
+            for (const it of inv.items) byRate.set(it.gstRateBp, (byRate.get(it.gstRateBp) || 0) + it.taxablePaise);
+            for (const [rate, taxable] of byRate) rows.push([inv.number, gstDate(inv.date), rupees(inv.totalPaise), pos(inv.placeOfSupply), '', (rate / 100).toFixed(2), rupees(taxable), '0.00', '']);
+          }
+          return csv(rows);
+        }
         const sums = new Map();
-        for (const inv of await invoices.forExport(user.shopId, 'ng', from, to)) {
-          if (inv.taxMode === 'none') continue;
+        for (const inv of taxed.filter((i) => !isLarge(i, shop))) {
           for (const it of inv.items) {
             const k = `${inv.placeOfSupply}|${it.gstRateBp}`;
             sums.set(k, (sums.get(k) || 0) + it.taxablePaise);
@@ -49,9 +62,11 @@ export function createExportService({ shopRepos }) {
         return csv([['Type', 'Place Of Supply', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount', 'E-Commerce GSTIN'],
           ...[...sums].map(([k, v]) => { const [p, r] = k.split('|'); return ['OE', pos(p), '', (Number(r) / 100).toFixed(2), rupees(v), '0.00', '']; })]);
       }
-      if (kind === 'hsn') {
+      // GSTR-1 Table 12 is reported in two parts since the February 2025 return period: supplies to registered buyers
+      // (B2B, the with-GSTIN list) and to unregistered buyers (B2C, the without-GSTIN list).
+      if (kind === 'hsn_b2b' || kind === 'hsn_b2c') {
         const sums = new Map();
-        for (const book of ['gst', 'ng']) {
+        for (const book of [kind === 'hsn_b2b' ? 'gst' : 'ng']) {
           for (const inv of await invoices.forExport(user.shopId, book, from, to)) {
             if (inv.taxMode === 'none') continue;
             for (const it of inv.items) {
@@ -67,7 +82,7 @@ export function createExportService({ shopRepos }) {
         ...[...sums].map(([k, h]) => { const [hsn, unit, r] = k.split('|'); return [hsn, h.desc, unit === 'No.' ? 'NOS-NUMBERS' : unit.toUpperCase(),
           (h.qty / 1000).toString(), rupees(h.value), (Number(r) / 100).toFixed(2), rupees(h.taxable), rupees(h.igst), rupees(h.cgst), rupees(h.sgst), '0.00']; })]);
       }
-      throw badRequest('Pick b2b, b2cs or hsn.');
+      throw badRequest('Pick b2b, b2cl, b2cs, hsn_b2b or hsn_b2c.');
     },
   };
 }

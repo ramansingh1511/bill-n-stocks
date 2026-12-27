@@ -33,7 +33,7 @@ export function createAuthService({ config, clock, users, sessions, limiter, has
       await limiter.enforce(`login:ip:${ip}`, 50, 15 * MIN, 'Too many log-in attempts from your network. Please wait a few minutes.');
       const failKey = `login-fail:${username.slice(0, 64)}`;
       const blocked = await limiter.isBlocked(failKey, 10, 15 * MIN);
-      if (blocked.blocked) throw tooMany('Too many failed logins for this username. Please wait, or ask your shop owner to reset the password.', blocked.retryAfterMs);
+      if (blocked.blocked) throw tooMany(`Too many wrong passwords for this username, so it is paused for ${Math.max(1, Math.ceil(blocked.retryAfterMs / 60000))} more minute(s). Try again then. To get in sooner, ask your shop owner (or, for an owner, the administrator) to set a temporary password for you: that ends the pause at once.`, blocked.retryAfterMs);
 
       const user = username.length <= 64 ? await users.findByUsername(username) : null;
       const tooLong = password.length > 1024; // never feed huge strings to scrypt
