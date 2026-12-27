@@ -31,7 +31,8 @@ test('fault 5: signed out with a half-typed bill, the person signs in over the p
     await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW);
     await page.click('Sign in');
     await page.waitFor(() => !page.text().includes('Sign in again'), 'back on the bill');
-    await page.click('Save bill');
+    // Signed out is no answer about the bill: it stays locked as sent, and Save sends that same bill.
+    await page.click('Save bill again');
     await page.waitText('saved');
   } finally { page?.close(); await srv.close(); }
 });

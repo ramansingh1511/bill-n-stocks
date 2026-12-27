@@ -145,7 +145,7 @@ test('fault 34 and 37: a temporary password is changed inside the box and the ty
     await page.click('Save password');
     await page.waitFor(() => !page.doc.querySelector('.modal'), 'the box closes');
     assert.equal(page.value('Line 1 product'), 'Plain Item'); assert.equal(page.value('Line 1 quantity'), '2');
-    await page.click('Save bill');
+    await page.click('Save bill again');
     await page.waitText('saved');
   } finally { page?.close(); await srv.close(); }
 });

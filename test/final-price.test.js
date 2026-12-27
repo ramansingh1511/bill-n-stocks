@@ -566,3 +566,92 @@ test('bills: no "₹… each, GST included" line under a product on the page or 
     } finally { page.close(); }
   } finally { await srv.close(); }
 });
+
+// ---- the second check of the redone Save with no answer (27 Dec 2026): 4 rare cases ------------------------------
+
+test('rare 1: the first Save was saved, its answer lost, then the sign-in ended: the bill stays locked with its piece, and after signing in Save opens the saved bill', async () => {
+  const { srv, owner } = await shop();
+  let page;
+  try {
+    await addProduct(owner, { name: 'Solo Mill', trackSerials: true, designs: [], stock: 2, price: '15000' });
+    page = await ownerIn(srv);
+    await startBill(page, 'Solo Mill', true);
+    nextSave(page, 'late', 50);
+    await page.click('Save bill');
+    await page.waitText('The bill may already be saved.');
+    await page.sleep(200);
+    assert.equal(await billsNg(owner), 1);
+    await srv.db.run('DELETE FROM sessions'); // signed out on another device, or the password was reset
+    await page.click('Save bill again');
+    await page.waitText('Sign in again to keep your work');
+    await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW); await page.click('Sign in');
+    await page.waitFor(() => page.doc.querySelector('fieldset.bill-form'), 'back on the bill');
+    assert.ok(page.doc.querySelector('fieldset.bill-form').disabled, 'still locked: signed out says nothing about the bill');
+    assert.equal([...page.doc.querySelectorAll('.serials input[type="checkbox"]')].filter((x) => x.checked).length, 1, 'its piece stays ticked');
+    await page.click('Save bill again');
+    await page.waitText('Stock updated');
+    assert.equal(await billsNg(owner), 1);
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('rare 4 and the server: a waiting bill without GSTIN comes back after the owner switched those bills off, and its Save opens the bill saved before', async () => {
+  const { srv, owner } = await shop();
+  let page;
+  try {
+    page = await ownerIn(srv);
+    await startBill(page, 'Atta Chakki', false);
+    nextSave(page, 'late', 50);
+    await page.click('Save bill');
+    await page.waitText('The bill may already be saved.');
+    await page.sleep(200);
+    await page.go('#bills'); await page.waitText('Bills');
+    const pf = globalThis.fetch; globalThis.fetch = globalThis.__realFetch;
+    try { assert.equal((await owner.put('/api/shop/flags/non_gst_billing', { on: false })).status, 200); } finally { globalThis.fetch = pf; }
+    await page.go('#new');
+    await page.waitText('Stock updated'); // found by its key, so it opens
+    assert.equal(await billsNg(owner), 1);
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('rare 3: a bill kept by the version before (no answer, then the app updated): if the first look fails, Save looks again and opens the saved bill, never saving it again', async () => {
+  const { srv, owner } = await shop();
+  let page;
+  try {
+    page = await ownerIn(srv);
+    await startBill(page, 'Atta Chakki', false);
+    nextSave(page, 'late', 50);
+    await page.click('Save bill');
+    await page.waitText('The bill may already be saved.');
+    for (let n = 0; n < 100 && (await billsNg(owner)) < 1; n += 1) await page.sleep(30); // the first Save has landed
+    // The kept bill as the version before kept it: marked, but without the bill as sent.
+    const k = Object.keys(page.w.sessionStorage).find((x) => x.startsWith('new-bill-'));
+    const d = JSON.parse(page.w.sessionStorage.getItem(k));
+    page.w.sessionStorage.setItem(k, JSON.stringify({ ...d, sent: null, unanswered: true }));
+    const real = globalThis.__realFetch; let fails = 1;
+    const f = async (url, opts) => { if (/by-key/.test(String(url)) && fails > 0) { fails -= 1; throw new TypeError('fetch failed'); } return real(url, opts); };
+    globalThis.fetch = f; page.w.fetch = f;
+    page.close();
+    page = await ownerIn(srv);
+    page.w.fetch = async (url, opts) => { if (/by-key/.test(String(url)) && fails > 0) { fails -= 1; throw new TypeError('fetch failed'); } return globalThis.fetch(url, opts); };
+    page.w.sessionStorage.setItem(k, JSON.stringify({ ...d, sent: null, unanswered: true }));
+    await page.go('#new?book=ng');
+    await page.waitText('Add product line');
+    await page.click('Save bill');
+    await page.waitText('Stock updated');
+    assert.equal(await billsNg(owner), 1, JSON.stringify((await owner.get('/api/invoices?book=ng')).body.invoices.map((x) => [x.number, x.totalPaise])) + page.w.location.hash);
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('server: a Save sent again after its bill was saved gets that bill, even when the book was switched off or the stock ran out meanwhile', async () => {
+  const { srv, owner, extra } = await shop();
+  try {
+    const body = { book: 'ng', clientKey: key(), lines: [{ designId: extra.designs[0].id, qty: '9' }] };
+    assert.equal((await owner.post('/api/invoices', body)).status, 201);
+    const again = await owner.post('/api/invoices', body); // no stock left now, but this is the same bill
+    assert.equal(again.status, 200); assert.equal(again.body.replayed, true);
+    await owner.put('/api/shop/flags/non_gst_billing', { on: false });
+    const off = await owner.post('/api/invoices', body);
+    assert.equal(off.status, 200); assert.equal(off.body.replayed, true);
+    assert.equal((await owner.post('/api/invoices', { ...body, clientKey: key() })).status, 403, 'a new bill is refused');
+  } finally { await srv.close(); }
+});

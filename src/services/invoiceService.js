@@ -1,4 +1,4 @@
-import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId } from '../lib/ids.js';
 import { computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
 import { bodyHash } from '../repositories/requestKeys.js';
@@ -49,13 +49,28 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
      * one atomic batch, and the database itself refuses stock below zero or a piece sold twice, so two devices can
      * never oversell or share a number. The same clientKey sent again returns the first bill instead of a second one.
      */
+    /**
+     * A bill. Before any refusal, the bill's key is looked for once more: a Save sent again while its first Save was
+     * still being written (or saved before a switch or a setting changed) gets that bill back, never a refusal that
+     * would let the page make a second bill.
+     */
     async create(user, body) {
+      try {
+        return await this.createOnce(user, body);
+      } catch (e) {
+        const k = String(body?.clientKey || '');
+        if (e instanceof AppError && e.code !== 'repeat_changed' && /^[A-Za-z0-9_-]{16,64}$/.test(k)) {
+          const { invoices } = await shopRepos(user.shopId);
+          if (await invoices.findByClientKey(user.shopId, k)) return this.createOnce(user, body); // now found: that bill
+        }
+        throw e;
+      }
+    },
+
+    async createOnce(user, body) {
       const { shop, flags } = await cache.get(user.shopId);
       const { catalog, customers, invoices } = await shopRepos(user.shopId);
       const book = body.book;
-      if (!['gst', 'ng'].includes(book)) throw badRequest('Pick GST or non-GST.');
-      if (book === 'ng' && !flags.non_gst_billing) throw forbidden('Bills to customers without GSTIN are switched off for this shop. The owner can switch them on in Settings.');
-      if (book === 'gst' && !shop.gstin) throw badRequest('Add the shop\'s GSTIN (ask the administrator) before making GST bills.');
       const clientKey = String(body.clientKey || '');
       if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientKey)) throw badRequest('Reload the page and try again (bill key missing).');
       const requestHash = bodyHash(body, ['clientKey', 'whatsapp', 'startedBy', 'expectedTotalPaise']); // who started it, and the total shown, are not part of the bill
@@ -70,6 +85,10 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       };
       const earlier = await invoices.findByClientKey(user.shopId, clientKey);
       if (earlier) return replay(earlier); // already saved by its first Save: that answer stands, whoever asks again
+      // The book and its switch are checked after the key, so a bill saved before the owner switched its book off still opens.
+      if (!['gst', 'ng'].includes(book)) throw badRequest('Pick GST or non-GST.');
+      if (book === 'ng' && !flags.non_gst_billing) throw forbidden('Bills to customers without GSTIN are switched off for this shop. The owner can switch them on in Settings.');
+      if (book === 'gst' && !shop.gstin) throw badRequest('Add the shop\'s GSTIN (ask the administrator) before making GST bills.');
       // A bill started by one person and saved after someone else signed in on this device (another tab) is refused.
       if (typeof body.startedBy === 'string' && body.startedBy && body.startedBy !== user.publicId) {
         throw conflict('user_changed', 'Someone else is signed in on this device now, so this bill, started by another person, was not saved. Start a new bill.');

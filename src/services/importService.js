@@ -237,7 +237,20 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
       return publicCheck(await analyse(user, body));
     },
 
+    /** Before any refusal, the press's key is looked for once more: a Save sent again while its first was still being written gets that answer. */
     async save(user, body) {
+      try {
+        return await this.saveOnce(user, body);
+      } catch (e) {
+        if (e instanceof AppError && e.code !== 'repeat_changed' && isRequestKey(body?.requestKey) && user.role === 'owner') {
+          const { requestKeys } = await shopRepos(user.shopId);
+          if (await requestKeys.find(user.shopId, body.requestKey, 'stock_import')) return this.saveOnce(user, body);
+        }
+        throw e;
+      }
+    },
+
+    async saveOnce(user, body) {
       await canImport(user);
       const { imports, audit, requestKeys } = await shopRepos(user.shopId);
       if (isRequestKey(body.requestKey)) {
@@ -311,7 +324,7 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
         await imports.run(st);
       } catch (e) {
         const msg = String(e?.message);
-        if (requestKeys.isClash(e)) return { ...(await this.save(user, body)) };
+        if (requestKeys.isClash(e)) return this.saveOnce(user, body);
         // Another device saved the same rows or bill a moment ago: read the repeats again and ask with the new one listed.
         if (/UNIQUE/i.test(msg) && /stock_receipts/i.test(msg)) {
           const again = await analyse(user, body, { forSave: true });

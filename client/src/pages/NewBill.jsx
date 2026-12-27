@@ -43,7 +43,8 @@ export default function NewBill({ ctx }) {
   const canNg = Boolean(flags.non_gst_billing);
   const [draft] = useState(() => {
     const d = readDraft(ctx.me);
-    return d && (d.book === 'gst' ? canGst : canNg) && Array.isArray(d.lines) && d.lines.length ? d : null;
+    // A bill that waits for an answer always comes back, even if its book was switched off meanwhile (it may be saved).
+    return d && (d.sent || (d.book === 'gst' ? canGst : canNg)) && Array.isArray(d.lines) && d.lines.length ? d : null;
   });
   const [book, setBook] = useState(draft?.book || (!canGst || (hashQuery().get('book') === 'ng' && canNg) ? 'ng' : 'gst'));
   const products = useLoad(() => get('/products'), [], { pollMs: 20000 });
@@ -78,11 +79,12 @@ export default function NewBill({ ctx }) {
   const [waiting, setWaiting] = useState(Boolean(draft?.sent));
   // A bill kept by an older version of the app, whose Save got no answer: asked about once, by its key.
   const legacy = useRef(Boolean(draft?.unanswered && !draft?.sent));
-  const [noAnswers, setNoAnswers] = useState(0); // Saves in a row with no answer, to say plainly when it lasts
+  const [noAnswers, setNoAnswers] = useState(0);
+  const [savedBefore, setSavedBefore] = useState(null); // "already saved, before your change": open it, or a new bill // Saves in a row with no answer, to say plainly when it lasts
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   // The last bill was saved while this page was closed (its answer came late): said once, so it isn't typed again.
-  const [lateSaved] = useState(() => { try { const k = `${draftKey(ctx.me)}-saved`; const v = JSON.parse(window.sessionStorage.getItem(k) || 'null'); window.sessionStorage.removeItem(k); return v; } catch { return null; } });
+  const [lateSaved] = useState(() => { try { const k = `saved-note-${draftKey(ctx.me)}`; const v = JSON.parse(window.sessionStorage.getItem(k) || 'null'); window.sessionStorage.removeItem(k); return v; } catch { return null; } });
   const waReady = Boolean(ctx.me.whatsapp?.ready);
   const waConnected = Boolean(ctx.me.whatsapp?.connected);
   // Who started this bill: if someone else signs in on this device (another tab) before it is saved, it isn't saved as theirs.
@@ -160,7 +162,9 @@ export default function NewBill({ ctx }) {
       if (!ok) return;
     }
     try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
-    // The old bill's answer, if it still comes, finds another key here and touches nothing.
+    // The old bill's answer, if it still comes, finds another key here and touches nothing; its Save no longer holds
+    // the button.
+    running.current = false; setBusy(false); setSavedBefore(null);
     clientKey.current = newClientKey(); sent.current = null; legacy.current = false; setWaiting(false); setNoAnswers(0); startedBy.current = ctx.me.user?.id || '';
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
     setFpRow(fpOn); setPriceMode('final'); setModeNote('');
@@ -227,7 +231,7 @@ export default function NewBill({ ctx }) {
       try {
         const d = JSON.parse(window.sessionStorage.getItem(k) || 'null');
         if (d?.clientKey === key) window.sessionStorage.removeItem(k);
-        if (!alive.current) window.sessionStorage.setItem(`${k}-saved`, JSON.stringify({ id: invoice.id, number: invoice.number }));
+        if (!alive.current) window.sessionStorage.setItem(`saved-note-${k}`, JSON.stringify({ id: invoice.id, number: invoice.number }));
       } catch { /* storage blocked */ }
       return;
     }
@@ -243,14 +247,15 @@ export default function NewBill({ ctx }) {
   // arrive; Save bill sends the same bill, which is saved once.
   async function lookUp() {
     const key = clientKey.current;
-    if (!sent.current && !legacy.current) return;
+    if (!sent.current && !legacy.current) return 'none';
     let found;
-    try { found = (await get(`/invoices/by-key/${key}`)).invoice; } catch { return; }
-    if (found) { opened(found, key); return; }
+    try { found = (await get(`/invoices/by-key/${key}`)).invoice; } catch { return 'unknown'; }
+    if (found) { opened(found, key); return 'saved'; }
     if (legacy.current && clientKey.current === key && alive.current) {
       legacy.current = false; keepNow();
       setError({ message: 'This bill\'s last Save got no answer, and the server has no bill from it. Check it, then press Save bill.' });
     }
+    return 'none';
   }
   useEffect(() => {
     const look = () => { if (window.document.visibilityState === 'visible') lookUp(); };
@@ -263,7 +268,7 @@ export default function NewBill({ ctx }) {
   async function send(body) {
     const key = body.clientKey;
     if (running.current) return;
-    running.current = true; setBusy(true);
+    running.current = key; setBusy(true);
     try {
       const { invoice, whatsapp } = await post('/invoices', body, { timeoutMs: 60_000 });
       opened(invoice, key, whatsapp);
@@ -275,7 +280,19 @@ export default function NewBill({ ctx }) {
         }
         return;
       }
-      if (!e.status || e.status >= 500 || [408, 429].includes(e.status)) {
+      // Only a refusal about this bill's own contents is definite. Signed out, a switch or a permission (401, 403),
+      // or any other refusal leaves the bill locked: it may already be saved, and the next Save asks the server again.
+      const definite = (e.status === 400 && e.code !== 'bad_json') || ['unit_not_available', 'insufficient_stock', 'total_changed', 'price_missing'].includes(e.code);
+      if (e.code === 'repeat_changed') {
+        // Saved before, with other contents: that bill stands. It opens on the owner's choice; a new bill only on theirs.
+        setSavedBefore({ id: e.extra?.invoiceId, number: e.extra?.number, message: e.message });
+        return;
+      }
+      if (!definite && e.status && e.status < 500 && ![408, 429].includes(e.status)) {
+        setError({ message: `${e.message} The bill stays here, locked, because it may already be saved.${e.status === 401 ? ' After signing in, press Save bill again.' : ' Press Save bill again later, or Start a new bill: if this one was saved, it is in Bills.'}` });
+        return;
+      }
+      if (!definite) {
         // No definite answer: the bill stays locked as it was sent.
         const n = noAnswers + 1; setNoAnswers(n);
         const why = e.status === 429 ? e.message
@@ -290,15 +307,23 @@ export default function NewBill({ ctx }) {
       // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
-      if (e.code === 'repeat_changed') clientKey.current = newClientKey();
       setError(e); products.reload(); setStockRound((r) => r + 1);
-    } finally { running.current = false; setBusy(false); }
+    } finally { if (running.current === key) { running.current = false; setBusy(false); } }
   }
 
   async function save() {
     setError(null);
     if (sent.current) { await send(sent.current); return; } // exactly the bill that was sent, with its key
-    if (legacy.current) { await lookUp(); if (!alive.current || legacy.current) return; }
+    if (legacy.current) {
+      // A bill kept by the version before, whose Save got no answer: saved only after the server clearly said it has no
+      // bill with this key, and only while it is still the same bill.
+      const key = clientKey.current;
+      const was = await lookUp();
+      if (was !== 'none' || !alive.current || legacy.current || clientKey.current !== key) {
+        if (was === 'unknown') setError({ message: 'No connection to the server, so it is not known whether this bill was saved. Press Save bill again when the connection is back.' });
+        return;
+      }
+    }
     // A bill kept on the device opens before the product list has loaded: its total can't be shown yet, so wait.
     const gone = products.data ? lines.findIndex((l) => l.productId && !byId.has(l.productId)) : -1;
     if (gone >= 0) { // switched off in Products, or removed, while the bill was open (F1)
@@ -399,8 +424,16 @@ export default function NewBill({ ctx }) {
       {lateSaved && !started && (
         <div className="ok" role="status">Your last bill{lateSaved.number ? `, ${lateSaved.number},` : ''} was saved after you left the page. <a href={`#bill/${lateSaved.id}`}>Open it</a></div>
       )}
+      {savedBefore && (
+        <div className="ok warn-box" role="alert">{savedBefore.message}
+          <div className="actions">
+            <a className="btn primary" href={`#bill/${savedBefore.id}`} onClick={() => { try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ } finished.current = true; clearLeaveGuard(); }}>Open bill {savedBefore.number}</a>
+            <button type="button" className="btn" onClick={() => { clientKey.current = newClientKey(); sent.current = null; legacy.current = false; setWaiting(false); setSavedBefore(null); keepNow(); }}>Make a new bill with this</button>
+          </div>
+        </div>
+      )}
       {waiting ? (
-        <div className="ok warn-box" role="status">This bill is waiting for an answer from the server, so it is locked: it is never billed twice. Press Save bill again.
+        <div className={busy ? 'ok' : 'ok warn-box'} role="status">{busy ? 'Saving this bill…' : 'This bill is waiting for an answer from the server, so it is locked: it is never billed twice. Press Save bill again.'}
           {' '}<button type="button" className="link-btn" onClick={startAgain}>Start a new bill</button></div>
       ) : restored && (
         <div className="ok" role="status">This is the bill you started earlier on this device. It is not saved yet.

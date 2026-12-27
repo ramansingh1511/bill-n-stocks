@@ -66,7 +66,7 @@ export function forgetDrafts() {
   try {
     const store = window.sessionStorage;
     // A half-made bill, and a stock file being checked (supplier, costs), don't stay in the tab after sign-out.
-    const ours = (k) => k?.startsWith('new-bill-') || k?.startsWith('stock-file-');
+    const ours = (k) => k?.startsWith('new-bill-') || k?.startsWith('stock-file-') || k?.startsWith('saved-note-');
     for (const k of Object.keys(store)) if (ours(k)) store.removeItem(k);
     for (let i = store.length - 1; i >= 0; i -= 1) { const k = store.key(i); if (ours(k)) store.removeItem(k); }
   } catch { /* storage blocked: nothing kept */ }
