@@ -30,6 +30,9 @@ export default function Products({ ctx }) {
       </div>
       {off && <div className="error">Adding and changing products is switched off. Turn on "Product listing" in Settings to change products.</div>}
       <ErrorBox error={error} />
+      {(data?.products || []).some((p) => p.pricePaise == null) && (
+        <p className="hint">{(data.products.filter((p) => p.pricePaise == null)).length} {data.products.filter((p) => p.pricePaise == null).length === 1 ? 'product has' : 'products have'} no price yet: {data.products.filter((p) => p.pricePaise == null).map((p) => p.name).join(', ')}. New bill asks for the price each time, until you add it here.</p>
+      )}
       {saved && (
         <OkBox id={`${saved.id}-${saved.name}-${saved.at || ''}`}>
           <span>{saved.name} is saved{saved.isNew ? ' and shows in New bill' : ''}.</span>
@@ -96,7 +99,7 @@ function ProductForm({ product, units, disabled, onSaved, onHide, conflict, onCo
     f.submit(async (v) => {
       const designs = v.newDesigns.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
       const body = { name: v.name, sku: v.sku, hsn: v.hsn, unit: v.unit, gstRateBp: v.gstRateBp === '' ? null : Number(v.gstRateBp), price: v.price, priceIncludesTax: v.priceIncludesTax,
-        trackSerials: v.trackSerials, lowStock: v.lowStock, active: v.active };
+        trackSerials: v.trackSerials, lowStock: v.lowStock, active: v.active, priceMeant: v.price.trim() !== '' };
       const saved = product ? await patch(`/products/${product.id}`, { ...body, version: product.version, addDesigns: designs, designsActive })
         : await post('/products', { ...body, designs });
       onSaved({ id: saved?.id || product?.id, name: v.name }, !product);

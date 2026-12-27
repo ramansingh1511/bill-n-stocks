@@ -141,3 +141,10 @@ and one per shop, which can later move to the shopkeeper's GitHub. See [BACKUPS.
   a customer, a bill or a token.
 - **Locked out after wrong passwords:** an account locks for 15 minutes after 10 wrong passwords. To lift it early,
   run `DELETE FROM rate_limits;` in the main database's SQL shell in Turso. This only resets the counters.
+
+## Before going back to an older version (products with "no price yet")
+
+Since 27 Dec 2026 a product can have no sale price yet (added with stock from a file without prices). An older version
+of the app reads such a product as ₹0 and would bill it at ₹0. Before putting an older version up again, the owner of
+each shop opens Products, where a line names every product with no price yet (the same list is at
+`GET /api/products/without-price` for the signed-in owner), and adds their prices first.

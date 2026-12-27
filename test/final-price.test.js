@@ -635,9 +635,12 @@ test('rare 3: a bill kept by the version before (no answer, then the app updated
     page.w.fetch = async (url, opts) => { if (/by-key/.test(String(url)) && fails > 0) { fails -= 1; throw new TypeError('fetch failed'); } return globalThis.fetch(url, opts); };
     page.w.sessionStorage.setItem(k, JSON.stringify({ ...d, sent: null, unanswered: true }));
     await page.go('#new?book=ng');
-    await page.waitText('Add product line');
-    await page.click('Save bill');
+    // Opening the page looks the bill up (it may open at once); a press of Save meanwhile looks again, never saves again.
+    await page.waitFor(() => page.text().includes('Add product line') || page.text().includes('Stock updated'), 'the page');
+    const btn = [...page.doc.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Save bill');
+    btn?.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true }));
     await page.waitText('Stock updated');
+    await page.sleep(300);
     assert.equal(await billsNg(owner), 1, JSON.stringify((await owner.get('/api/invoices?book=ng')).body.invoices.map((x) => [x.number, x.totalPaise])) + page.w.location.hash);
   } finally { page?.close(); await srv.close(); }
 });

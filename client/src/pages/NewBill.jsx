@@ -312,6 +312,8 @@ export default function NewBill({ ctx }) {
   }
 
   async function save() {
+    // This bill was found saved and is opening: a press in the moment before the page changes sends nothing.
+    if (finished.current) return;
     setError(null);
     if (sent.current) { await send(sent.current); return; } // exactly the bill that was sent, with its key
     if (legacy.current) {
@@ -626,7 +628,8 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   const design = designs.find((d) => d.id === line.designId);
   // The price as it stands now is kept on the line: the bill doesn't change if the owner changes it meanwhile.
   // A product not in the page's list yet (added a moment ago): nothing of the line's earlier product stays (check B).
-  const keep = (p) => (p ? { keptPaise: p.pricePaise ?? null, keptIncl: Boolean(p.priceIncludesTax), productName: p.name } : { keptPaise: null, keptIncl: null, productName: '' });
+  // The GST setting is kept only together with a price: a product with no price yet follows its price once added.
+  const keep = (p) => (p ? { keptPaise: p.pricePaise ?? null, keptIncl: p.pricePaise == null ? null : Boolean(p.priceIncludesTax), productName: p.name } : { keptPaise: null, keptIncl: null, productName: '' });
   const pickProduct = (id, serial) => {
     const p = products.find((x) => x.id === id);
     if (serial) { // a serial number typed in full: that very piece, unless another line already has it

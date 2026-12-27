@@ -50,6 +50,8 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.get('/dashboard', shop, wrap(async (req, res) => res.json(await invoices.dashboard(req.user))));
 
   r.get('/products', shop, wrap(async (req, res) => res.json({ products: await catalog.list(req.user, { all: req.query.all === '1' }), units: catalog.UNITS })));
+  // Products with no price yet, by name: to read before going back to an app version older than this, which bills them at ₹0.
+  r.get('/products/without-price', owner, wrap(async (req, res) => res.json({ products: (await catalog.list(req.user, { all: true })).filter((p) => p.pricePaise == null).map((p) => ({ id: p.id, name: p.name })) })));
   r.get('/products/:id', shop, wrap(async (req, res) => res.json(await catalog.get(req.user, req.params.id))));
   r.post('/products', owner, wrap(async (req, res) => res.status(201).json(await catalog.create(req.user, jsonBody(req)))));
   r.patch('/products/:id', owner, wrap(async (req, res) => res.json(await catalog.update(req.user, req.params.id, jsonBody(req)))));

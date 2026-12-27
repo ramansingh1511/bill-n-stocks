@@ -43,7 +43,11 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
     return () => { live = false; clearTimeout(timer); };
   }, [query, open, findSerial]);
 
-  const options = [...(serialHit || []).map((s) => ({ serial: s })), ...rows.map((p) => ({ p }))];
+  // A serial comes first only when the whole number matches; a match on its last digits comes after the products, so
+  // Enter on a typed number like 2000 never takes a piece by its ending.
+  const whole = (serialHit || []).filter((s) => s.serial.toLowerCase() === query.trim().toLowerCase());
+  const ending = (serialHit || []).filter((s) => !whole.includes(s));
+  const options = [...whole.map((s) => ({ serial: s })), ...rows.map((p) => ({ p })), ...ending.map((s) => ({ serial: s }))];
   const info = (p) => (describe ? describe(p) : {});
   const typed = (t) => onTyped?.(t != null && t.trim() && t !== picked?.name ? t : null);
   const choose = (o) => {
@@ -124,7 +128,7 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
                 className={`${k === active ? 'active' : ''} ${d.disabled ? 'disabled' : ''}`}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => choose(o)}>
                 <span className="picker-name">{o.p.name}</span>
-                <span className="picker-note">{d.price ?? money(o.p.pricePaise)}{d.note ? ` · ${d.note}` : ''}</span>
+                <span className="picker-note">{d.price ?? (o.p.pricePaise == null ? 'No price yet' : money(o.p.pricePaise))}{d.note ? ` · ${d.note}` : ''}</span>
               </li>
             );
           })}

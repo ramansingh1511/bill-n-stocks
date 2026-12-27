@@ -4,7 +4,7 @@ import { GST_RATES_BP, formatQty, parseRupees } from '../../shared/gst.js';
 import { checkHsn, cleanText } from '../../shared/validate.js';
 import { dayOf, printDate } from '../../shared/dates.js';
 import { createHash } from 'node:crypto';
-import { FIELDS, IMPORT_LIMITS, NEAR, UNITS, alike, billKey, checkRows, keyOf, nameKey, rateOf, unitOf } from '../../shared/importCsv.js';
+import { FIELDS, IMPORT_LIMITS, NEAR, UNITS, alike, amountOk, billKey, checkRows, keyOf, nameKey, rateOf, unitOf } from '../../shared/importCsv.js';
 import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
 
 // Stock from a file (plan step 2). The browser reads the file; the owner checks and settles every row on the check
@@ -23,7 +23,7 @@ function cleanRows(rows) {
   if (rows.length > IMPORT_LIMITS.rows) throw new AppError(413, 'too_large', `This file has ${rows.length} rows. The most is ${IMPORT_LIMITS.rows}. Split it, and add the second as another part of the bill.`);
   return rows.map((r, i) => {
     if (!r || typeof r !== 'object') throw badRequest('Reload the page and choose the file again (a row is not understood).');
-    const out = { line: Number.isInteger(r.line) && r.line > 0 && r.line < 1e6 ? r.line : i + 2, out: r.out === true, ...(r.extra === true ? { extra: true } : {}) };
+    const out = { line: Number.isInteger(r.line) && r.line > 0 && r.line < 1e6 ? r.line : i + 2, out: r.out === true, ...(r.extra === true ? { extra: true } : {}), ...(r.comma === true ? { comma: true } : {}), ...(r.splitOk === true ? { splitOk: true } : {}) };
     for (const f of [...FIELDS, 'supplier', 'billNo', 'billDate']) {
       const v = r[f] == null ? '' : r[f];
       if (typeof v !== 'string' || v.length > 200) throw badRequest(`Row ${out.line}: a value is too long or not text.`);
@@ -46,8 +46,9 @@ function cleanNewProduct(n) {
   if (!GST_RATES_BP.includes(gstRateBp)) fields.gstRateBp = 'Pick the GST rate.';
   // The sale price is optional: none means "no price yet" (New bill asks for it). 0 is a real price, like a free gift.
   const priceText = String(n?.price ?? '').trim();
-  const pricePaise = priceText === '' ? null : parseRupees(priceText);
-  if (priceText !== '' && pricePaise === null) fields.price = 'Enter the sale price like 1250, or leave it empty for now.';
+  const pricePaise = priceText === '' || !amountOk(priceText) ? null : parseRupees(priceText);
+  if (priceText !== '' && !amountOk(priceText)) fields.price = `${priceText} could be read two ways. Type the sale price with a dot for the decimals, like 250.50.`;
+  else if (priceText !== '' && pricePaise === null) fields.price = 'Enter the sale price like 1250, or leave it empty for now.';
   if (Object.keys(fields).length) return { fields };
   return { f: { name, hsn, unit, gstRateBp, pricePaise, priceIncludesTax: n.priceIncludesTax === true, trackSerials: n.trackSerials === true } };
 }
@@ -151,17 +152,21 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
       }
       if (out.isNew) {
         out.designs = [...g.designs.values()].map((d) => ({ text: d.text, designId: null, design: d.text, how: '', isNew: true, switchOn: false, near: [] }));
-        const det = newDetails.get(g.key);
-        if (det) {
+        // What the owner typed on the card, over the file's own values (also as corrected in its rows).
+        const det = { name: g.text, hsn: fromFile.hsn, unit: fromFile.unit || 'No.', gstRateBp: fromFile.gstRateBp ?? '', price: fromFile.salePrice,
+          trackSerials: serialRows > 0, priceIncludesTax: body.pricesIncludeTax === true, ...(newDetails.get(g.key) || {}) };
+        {
           const { f, fields } = cleanNewProduct(det);
+          // A price taken from the file that its row already asks about is asked once, at the row.
+          if (fields?.price && newDetails.get(g.key)?.price === undefined && problems.some((x) => x.field === 'salePrice' && out.rows.includes(x.line))) delete fields.price;
           if (fields) for (const [field, message] of Object.entries(fields)) bad(firstLine, field, 'new_product', `${g.text}: ${message}`, { product: g.text });
-          else {
+          else if (f) {
             out.newProduct = f;
             if (all.some((x) => x.name.toLowerCase() === f.name.toLowerCase())) bad(firstLine, 'name', 'name_taken', `A product called ${f.name} already exists. Press "I already have this" and pick it, or change the name.`, { product: g.text });
             if (!f.trackSerials && serialRows) bad(firstLine, 'serial', 'serials_not_tracked', `${f.name} will be counted, so its serial numbers can't be kept. Use Counted on its card, or Each piece has a serial number.`, { product: g.text });
             if (f.trackSerials && countedRows) for (const l of g.lines.filter((x) => !x.serials.length)) for (const line of l.rows) bad(line, 'serial', 'missing_serial', `Row ${line}, ${f.name}: no serial number.`, { product: g.text });
           }
-        } else if (forSave) bad(firstLine, 'price', 'new_product', `${g.text}: enter its sale price and GST rate.`, { product: g.text });
+        }
       }
       products.push(out);
     }
@@ -198,10 +203,9 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
     const rowsKey = typeof body.rowsKey === 'string' && /^[0-9a-f]{64}$/.test(body.rowsKey) ? body.rowsKey : '';
     if (forSave && !rowsKey) throw badRequest('Reload the page and choose the file again (file mark missing).');
     const bKey = billKey(c.bill.supplier, c.bill.billNo, c.bill.billDate);
-    const [earlier, parts] = await Promise.all([
-      imports.repeats(user.shopId, { rowsKey, billKey: bKey, billNoKey: c.bill.billNo ? c.bill.billNo.toLowerCase().replace(/ /g, '') : '' }),
-      imports.nextParts(user.shopId, { rowsKey, billKey: bKey }),
-    ]);
+    // The part numbers first, then the earlier deliveries: one saved in between is then both listed and clashing.
+    const parts = await imports.nextParts(user.shopId, { rowsKey, billKey: bKey });
+    const earlier = await imports.repeats(user.shopId, { rowsKey, billKey: bKey, billNoKey: c.bill.billNo ? c.bill.billNo.toLowerCase().replace(/ /g, '') : '' });
     const same = (r) => keyOf(r.supplier) === supplierKey && keyOf(r.billNo) === keyOf(c.bill.billNo) && (r.billDate || '') === (c.bill.billDate || '');
     const repeats = { file: [], rows: [], bill: [] };
     for (const r of earlier) {
@@ -331,6 +335,7 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
           repeatCheck(again, seen);
           throw conflict('duplicate_bill', 'Another delivery with this file or bill was saved a moment ago. Nothing was saved now. The page checks it again.', { receipts: [...again.repeats.rows, ...again.repeats.bill] });
         }
+        if (/too ?big|too ?large|too many|SQLITE_TOOBIG|LIMIT_/i.test(msg)) throw new AppError(413, 'too_large', 'This file is too large to save in one go. Nothing was saved. Split it into two files, and add the second as another part of the bill.');
         if (/UNIQUE/i.test(msg) && /products/i.test(msg)) throw conflict('name_taken', 'A product with one of these names was added a moment ago. Nothing was saved. Check again.');
         if (/UNIQUE|units_back_once/i.test(msg)) throw conflict('serial_taken', 'One of these serial numbers was added a moment ago on another device. Nothing was saved. Check again.');
         log.error?.('stock import failed', { code: e?.code, statements: st.length });

@@ -118,6 +118,10 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       const p = await product(user, pid);
       if (!Number.isInteger(body.version)) throw badRequest('Reload the page and try again (version missing).');
       const f = { ...cleanProduct(body), active: body.active === undefined ? p.active : body.active === true };
+      // A product with no price yet gets 0 only when the page says it is meant: an older page sends 0.00 for "no price".
+      if (p.pricePaise == null && f.pricePaise === 0 && body.priceMeant !== true) {
+        throw conflict('price_unclear', `${p.name} has no price yet, and this page would save it as ₹0. Reload the page, then type its price, or 0 if it is given free.`, { fields: { price: 'Reload the page, then type the price.' } });
+      }
       if (f.trackSerials !== p.trackSerials && p.stockMilli !== 0) {
         throw badRequest('Serial numbers can be switched on or off only while the product has no stock.', { fields: { trackSerials: 'This product has stock, so this can\'t change now. Sell it, or take it off with Stock > Correct stock, until it shows 0; then change this.' } });
       }

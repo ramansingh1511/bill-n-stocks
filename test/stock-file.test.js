@@ -68,12 +68,11 @@ test('check reads only; nothing near is taken; save adds it all in one go; the s
     assert.equal(spice.match.how, 'name');
     assert.deepEqual(spice.designs.map((d) => [d.text, Boolean(d.designId), d.isNew]), [['Rose', true, false], ['Lily', true, false], ['Lotus', false, true]]);
     assert.equal(grain.match, null); assert.equal(roti.match, null);
-    assert.equal(ck.body.needs, 2);
+    assert.equal(ck.body.needs, 0, 'nothing near: both go under New products with the file\'s values');
+    assert.ok(grain.isNew && roti.isNew);
     assert.equal(ck.body.totals.costPaise, 9750000);
     assert.equal((await owner.get(`/api/products/${mill.id}`)).body.stockMilli, 0, 'a check saves nothing');
     // Unsettled: refused, nothing saved.
-    const half = await saveImp(owner, { ...f, requestKey: key() });
-    assert.equal(half.status, 400); assert.equal(half.body.error.code, 'import_problems');
     const body = { ...f, requestKey: key(), choices: [{ text: 'Grain Mill Deluxe', new: true }, { text: 'Roti Press, Small', new: true }], newProducts: [newGrain, newRoti] };
     const ok = await saveImp(owner, body);
     assert.equal(ok.status, 201, JSON.stringify(ok.body));
@@ -444,6 +443,7 @@ test('the screen: typed serial numbers stay in their own row\'s box; a price is 
     assert.ok(page.text().includes('Add sale prices now (optional)'));
     await page.fill('Row 2 serial', 'TM-001');
     await page.fill('Row 3 serial', 'TM-002');
+    await page.blur('Row 3 serial'); // tapping a button leaves the box
     const use = [...page.doc.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Use this');
     use[0].dispatchEvent(new page.w.MouseEvent('click', { bubbles: true }));
     await page.waitFor(() => !page.text().includes('TM-?1'), 'row 2 settled');
@@ -471,4 +471,43 @@ test('the screen: typed serial numbers stay in their own row\'s box; a price is 
     await page.select('Line 1 product', 'Tea Maker');
     await page.waitText('Tea Maker has no price yet. Type the price for this bill.');
   } finally { page?.close(); await srv.close(); }
+});
+
+// ---- the second check of the file upload (27 Dec 2026) -------------------------------------------------------------
+
+test('reader: a cost and sale price that may be one number split by its comma are asked; rows of a second bill stay stopped when its first row is left out; all rows out saves nothing', () => {
+  const split = readRows([HEAD, ',,,Mill,,,1,,,,10,338.98'].join('\n')).rows;
+  assert.deepEqual(checkRows(split, '2026-12-27').problems.map((p) => p.code), ['split_number']);
+  assert.deepEqual(checkRows(split.map((r) => ({ ...r, splitOk: true })), '2026-12-27').problems, [], 'the owner said the two are right');
+  assert.deepEqual(checkRows(readRows([HEAD, ',,,Mill,,,1,,,,250,500'].join('\n')).rows, '2026-12-27').problems, [], 'an ordinary cost and price');
+  const two = readRows([HEAD, 'Alpha,A-1,01-10-2026,X,,,1,,,,,', 'Alpha,,,X2,,,1,,,,,', 'Beta,B-7,02-10-2026,Y,,,1,,,,,', ',,,Y2,,,1,,,,,'].join('\n')).rows;
+  assert.deepEqual(checkRows(two.map((r) => (r.line === 4 ? { ...r, out: true } : r)), '2026-12-27').problems.map((p) => `${p.line}:${p.code}`), ['5:two_bills']);
+  assert.deepEqual(checkRows(two.map((r) => (r.line >= 4 ? { ...r, out: true } : r)), '2026-12-27').problems, []);
+  assert.deepEqual(checkRows(two.map((r) => ({ ...r, out: true })), '2026-12-27').problems.map((p) => p.code), ['empty']);
+});
+
+test('no price yet: a page that would turn it into ₹0 is refused unless it says 0 is meant; the list of products without a price; a corrected sale price is the one saved', async () => {
+  const srv = await startServer();
+  try {
+    const { owner } = await openShop(srv);
+    const f = await read(['Product;Qty;Unit;HSN;GST %;Sale price', 'Tea Tray;2;No.;7323;18;250,50', 'Gift Box;3;No.;7323;18;'].join('\n'));
+    const ck = (await owner.post('/api/stock/imports/check', f)).body;
+    assert.deepEqual(ck.problems.map((p) => `${p.line}:${p.field}:${p.code}`), ['2:salePrice:two_ways']);
+    const fixed = { ...f, rows: f.rows.map((r) => (r.line === 2 ? { ...r, salePrice: '250.50' } : r)) };
+    const ok = await saveImp(owner, { ...fixed, requestKey: key() });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    const list = (await owner.get('/api/products')).body.products;
+    assert.equal(list.find((p) => p.name === 'Tea Tray').pricePaise, 25050, 'the corrected price, never ₹25,050');
+    const box = list.find((p) => p.name === 'Gift Box');
+    assert.equal(box.pricePaise, null);
+    assert.deepEqual((await owner.get('/api/products/without-price')).body.products.map((p) => p.name), ['Gift Box']);
+    // An older page sends 0.00 for "no price" when only the HSN is changed: refused, nothing changes.
+    const old = await owner.patch(`/api/products/${box.id}`, { name: box.name, price: '0.00', gstRateBp: 1800, unit: 'No.', hsn: '7324', version: box.version });
+    assert.equal(old.status, 409); assert.equal(old.body.error.code, 'price_unclear');
+    assert.equal((await owner.get(`/api/products/${box.id}`)).body.pricePaise, null);
+    const meant = await owner.patch(`/api/products/${box.id}`, { name: box.name, price: '0', priceMeant: true, gstRateBp: 1800, unit: 'No.', hsn: '7324', version: box.version });
+    assert.equal(meant.status, 200);
+    assert.equal(meant.body.pricePaise, 0);
+    assert.deepEqual((await owner.get('/api/products/without-price')).body.products, []);
+  } finally { await srv.close(); }
 });

@@ -130,7 +130,7 @@ export function readRows(text0) {
   const ignored = head.cells.map((h) => tidy(h)).filter((h, i) => h && !cols[i]);
   // A row with more filled cells than headings: a comma inside a number or a name moved its values. Never guessed.
   const rows = body.map((r) => ({ line: r.line, ...Object.fromEntries(cols.map((c, i) => [c, tidy(r.cells[i])]).filter(([c]) => c)),
-    ...(r.cells.slice(cols.length).some((x) => String(x).trim()) ? { extra: true } : {}) }));
+    ...(r.cells.slice(cols.length).some((x) => String(x).trim()) ? { extra: true } : {}), ...(sep === ',' ? { comma: true } : {}) }));
   return { rows, ignored };
 }
 
@@ -172,16 +172,28 @@ export function checkRows(allRows, today) {
   const bad = (line, field, code, message) => problems.push({ line, field, code, message });
   const rows = allRows.filter((r) => !r.out);
   const bill = { supplier: '', billNo: '', billDate: '' };
+  // Which bill each row belongs to, in the file's order: a row with bill details starts that bill, and the rows after it
+  // without details belong to it too, also when the row that started it was left out. Rows kept from a second bill stop it.
+  let at = null; let first = null; let other = null;
+  for (const r of allRows) {
+    const k = ['supplier', 'billNo', 'billDate'].map((f) => (tidy(r[f]) ? (f === 'billDate' ? (dateOf(tidy(r[f])) ?? tidy(r[f])) : keyOf(r[f])) : '')).join('|');
+    if (k !== '||') {
+      if (first === null) first = k;
+      // A row that repeats only some of the details (like the supplier alone) is the same bill when they agree.
+      else if (!k.split('|').every((x, i) => !x || x === first.split('|')[i])) at = k; else at = first;
+      if (first === k || at === null) at = first;
+    }
+    if (!r.out && at !== null && at !== first && other === null) other = { line: r.line };
+  }
+  if (other) bad(other.line, 'billNo', 'two_bills', `Row ${other.line} is from another bill than row ${allRows.find((x) => ['supplier', 'billNo', 'billDate'].some((f) => tidy(x[f])))?.line}. Use one file for each bill, or leave out every row of the other bill.`);
   for (const f of ['supplier', 'billNo', 'billDate']) {
     const vals = [];
-    // A row left out still tells the bill's details; only rows kept can be from another bill.
-    for (const r of [...rows, ...allRows.filter((x) => x.out)]) {
+    // A row left out still tells the bill's details.
+    for (const r of allRows) {
       const v = tidy(r[f]); if (!v) continue;
       const key = f === 'billDate' ? (dateOf(v) ?? v) : keyOf(v);
       if (!vals.some((x) => x.key === key)) vals.push({ key, v, line: r.line });
     }
-    const kept = vals.filter((v) => rows.some((r) => r.line === v.line) || vals.indexOf(v) === 0);
-    if (kept.length > 1) bad(kept[1].line, f, 'two_bills', `Row ${kept[1].line} is from another bill. Use one file for each bill, or leave that row out.`);
     bill[f] = vals[0]?.v || '';
     if (bill[f].includes('?')) bad(vals[0].line, f, 'not_read', `Row ${vals[0].line}: the photo didn't show all of the ${FIELD_WORDS[f]}: ${bill[f]}. Type it from the paper.`);
     else if (f !== 'billDate' && [...bill[f]].length > MAX[f]) bad(vals[0].line, f, 'too_long', `Row ${vals[0].line}: the ${FIELD_WORDS[f]} is longer than ${MAX[f]} letters.`);
@@ -200,10 +212,16 @@ export function checkRows(allRows, today) {
   if (bill.billNo && (dateOf(bill.billNo) || /^[A-Za-z]{3}-\d{2}$/.test(bill.billNo))) warnings.push({ line: null, code: 'looks_like_date', message: `Check: the bill number ${bill.billNo} looks like a date. Excel may have changed it.` });
 
   let costPaise = 0; let pieces = 0; const lines = new Map(); const seen = new Map(); const lens = new Map();
+  if (!rows.length) bad(null, null, 'empty', 'Every row is left out, so there is nothing to save. Put a row back, or choose another file.');
   for (const r of rows) if (r.extra) bad(r.line, '', 'extra_cells', `Row ${r.line} has more values than there are headings: a comma inside a number or a name may have moved them. Put that value in quotes, or remove the comma, and choose the file again. Or leave this row out.`);
   const namesAsked = new Set(); // a product name the photo didn't show is asked once, for all its rows
   for (const r of rows) {
     const p = tidy(r.product);
+    // In a file with commas, 10,338.98 not in quotes becomes a cost of 10 and a sale price of 338.98: asked, unless
+    // the owner said the two are right.
+    if (r.comma && !r.splitOk && /^\d{1,3}$/.test(tidy(r.cost)) && /^\d{3}\.\d{2}$/.test(tidy(r.salePrice))) {
+      bad(r.line, 'cost', 'split_number', `Row ${r.line}: a cost of ${tidy(r.cost)} and a sale price of ${tidy(r.salePrice)} may be one number, ${tidy(r.cost)},${tidy(r.salePrice)}, split by its comma. Type the cost, or say the two are right.`);
+    }
     for (const f of ['qty', 'cost', 'salePrice']) {
       if (tidy(r[f]) && !amountOk(r[f])) bad(r.line, f, 'two_ways', `Row ${r.line}: ${tidy(r[f])} could be read two ways. Type the ${FIELD_WORDS[f]} with a dot for the decimals, like 1.5 or 250.50.`);
     }
