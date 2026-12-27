@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, newClientKey, post } from '../api.js';
-import { ErrorBox, Field, OkBox, PanelHead, qty, todayIso, useLoad } from '../ui.jsx';
+import { ErrorBox, Field, OkBox, PanelHead, qty, todayIso, useLoad, when } from '../ui.jsx';
 import { parseQty } from '../../../shared/gst.js';
 import { checkPastDate } from '../../../shared/dates.js';
 import { hashQuery } from '../App.jsx';
@@ -10,6 +10,8 @@ import { okToLeave, useLeaveGuard } from '../dialog.jsx';
 export default function Stock({ ctx }) {
   const { data, error, reload } = useLoad(() => get('/products'), [], { pollMs: 20000 });
   const [q, setQ] = useState('');
+  // "Saved. 20 pieces from ..." after stock from a file, shown once.
+  const [flash] = useState(() => { try { const f = window.sessionStorage.getItem('stock-flash'); window.sessionStorage.removeItem('stock-flash'); return f || ''; } catch { return ''; } });
   const query = hashQuery();
   // Which panel is open: 'add' (stock received), 'fix' (correction, owner only) or none.
   const [panel, setPanel] = useState(() => (query.get('do') === 'fix' && ctx.isOwner ? 'fix' : query.get('do') === 'add' ? 'add' : null));
@@ -33,16 +35,18 @@ export default function Stock({ ctx }) {
         <div className="actions">
           <button type="button" className="btn primary" onClick={() => open('add')} disabled={!all.length}>Add stock received</button>
           {ctx.isOwner && <button type="button" className="btn" onClick={() => open('fix')} disabled={!all.length}>Correct stock</button>}
+          {ctx.isOwner && <a className="btn" href="#stock-file">Add from a file</a>}
           {ctx.isOwner && <a className="btn" href="#products?do=add">Add product</a>}
         </div>
       </div>
       {!ctx.isOwner && all.length > 0 && <p className="hint">Counted a different number, or found damaged goods? Ask the shop owner to correct the stock: only the owner can.</p>}
+      <OkBox show={Boolean(flash)}>{flash}</OkBox>
       <ErrorBox error={error} />
       {data && !all.length ? (
         <section className="card empty">
           <p><b>No products yet.</b></p>
           {ctx.isOwner
-            ? <><p className="muted">First add the products you sell. Then add the stock you have of each.</p><a className="btn primary" href="#products?do=add">Add your first product</a></>
+            ? <><p className="muted">First add the products you sell. Then add the stock you have of each.</p><a className="btn primary" href="#products?do=add">Add your first product</a> <a className="btn" href="#stock-file">or add products and stock from a file</a></>
             : <p className="muted">The shop owner adds products first. Then stock can be added here.</p>}
         </section>
       ) : (
@@ -88,11 +92,14 @@ function AddStock({ products, productId, onDone, onHide }) {
   const requestKey = useRef(newClientKey()); // the same key for every press of this delivery, so it is saved once
   const [err, setErr] = useState(null);
   const [ok, setOk] = useState(null);
+  // The same supplier bill saved before (typed, or from a file): asked once, and the owner's Yes is sent with it.
+  const [ask, setAsk] = useState(null);
+  const seen = useRef([]);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   useLeaveGuard(lines.some((l) => l.qty || l.serials) || Boolean(head.supplier || head.billNo), 'The stock you typed is not saved yet.');
   const up = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   async function save() {
-    setErr(null); setOk(null);
+    setErr(null); setOk(null); setAsk(null);
     // Every line that has anything in it must be complete, so no stock is left out without a word.
     const problems = [];
     lines.forEach((l, i) => {
@@ -113,10 +120,10 @@ function AddStock({ products, productId, onDone, onHide }) {
     if (running.current) return; // a second press before the page redraws
     running.current = true; setBusy(true);
     try {
-      await post('/stock/receipts', { requestKey: requestKey.current, ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
+      await post('/stock/receipts', { requestKey: requestKey.current, seen: seen.current, ...head, billDate: head.billDate || undefined, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
         ? { designId: l.designId, cost: l.cost, serials: l.serials.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean) }
         : { designId: l.designId, qty: l.qty, cost: l.cost })) });
-      requestKey.current = newClientKey();
+      requestKey.current = newClientKey(); seen.current = [];
       // Say what was saved, so the empty form that follows doesn't look like nothing happened.
       const added = new Map();
       for (const l of lines.filter((x) => x.designId)) {
@@ -128,10 +135,24 @@ function AddStock({ products, productId, onDone, onHide }) {
       const parts = [...added.values()].map((a) => `${qty(a.n)}${a.unit ? ` ${a.unit}` : ''} ${a.name}${a.before != null ? `, now ${qty(a.before + a.n)} in stock` : ''}`);
       setOk({ text: `Saved. Added ${parts.join('; ')}. The form is empty again for the next delivery.`, at: Date.now() });
       setLines([firstLine()]); setHead({ supplier: '', billNo: '', billDate: '' }); onDone();
-    } catch (e) { if (e.code === 'repeat_changed') requestKey.current = newClientKey(); setErr(e); } finally { running.current = false; setBusy(false); }
+    } catch (e) {
+      if (e.code === 'repeat_changed') requestKey.current = newClientKey();
+      if (e.code === 'duplicate_bill') setAsk(e.extra.receipts || []); else setErr(e);
+    } finally { running.current = false; setBusy(false); }
   }
   return (
     <div className="panel">
+      {ask && (
+        <div className="card warn-box" role="alert">
+          <b>Bill {head.billNo} from {head.supplier} is already saved.</b>
+          {ask.map((r) => <div key={r.id} className="small">{r.byName || 'Someone'} saved it on {when(r.savedAt)}: {qty(Math.round(r.pieces * 1000))} {r.pieces === 1 ? 'piece' : 'pieces'}.</div>)}
+          <p>Is this another part of that bill?</p>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => { seen.current = ask.map((r) => r.id); save(); }}>Yes, another part</button>
+            <button type="button" className="btn" onClick={() => setAsk(null)}>No, don't add it</button>
+          </div>
+        </div>
+      )}
       <PanelHead title="Add stock received" onHide={onHide} />
       <p className="hint">For goods that came in: from a supplier, or stock you already had when you started.</p>
       <ErrorBox error={err} /><OkBox show={Boolean(ok)} id={ok?.at}>{ok?.text}</OkBox>

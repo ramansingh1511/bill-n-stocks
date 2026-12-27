@@ -14,7 +14,9 @@ const shop = requireRole(...SHOP_ROLES);
 const owner = requireRole('owner');
 const platform = requireRole('platform_admin');
 
-export function apiRoutes({ config, auth, shops, cache, catalog, customers, invoices, exportsService, whatsapp }) {
+const bigJson = express.json({ limit: '256kb' });
+
+export function apiRoutes({ config, auth, shops, cache, catalog, customers, invoices, exportsService, whatsapp, importsService }) {
   const r = express.Router();
 
   r.get('/health', (req, res) => res.json({ ok: true }));
@@ -51,10 +53,14 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.get('/products/:id', shop, wrap(async (req, res) => res.json(await catalog.get(req.user, req.params.id))));
   r.post('/products', owner, wrap(async (req, res) => res.status(201).json(await catalog.create(req.user, jsonBody(req)))));
   r.patch('/products/:id', owner, wrap(async (req, res) => res.json(await catalog.update(req.user, req.params.id, jsonBody(req)))));
-  r.get('/units/find', shop, wrap(async (req, res) => res.json({ unit: await catalog.findSerial(req.user, req.query.serial) })));
+  // Two products can have the same serial number (two suppliers): then `unit` is null and `units` lists one per product.
+  r.get('/units/find', shop, wrap(async (req, res) => { const units = await catalog.findSerial(req.user, req.query.serial); res.json({ unit: units.length === 1 ? units[0] : null, units }); }));
   r.get('/products/:id/units', shop, wrap(async (req, res) => res.json({ units: await catalog.units(req.user, req.params.id) })));
   r.get('/products/:id/history', shop, wrap(async (req, res) => res.json(await catalog.history(req.user, req.params.id, req.query.before, req.query.limit))));
   r.post('/stock/receipts', shop, wrap(async (req, res) => res.status(201).json(await catalog.addStock(req.user, jsonBody(req)))));
+  // Stock from a file: the owner is checked before the larger body is read.
+  r.post('/stock/imports/check', owner, bigJson, wrap(async (req, res) => res.json(await importsService.check(req.user, jsonBody(req)))));
+  r.post('/stock/imports', owner, bigJson, wrap(async (req, res) => res.status(201).json(await importsService.save(req.user, jsonBody(req)))));
   r.post('/stock/adjustments', owner, wrap(async (req, res) => res.status(201).json(await catalog.adjust(req.user, jsonBody(req)))));
 
   r.get('/customers', shop, wrap(async (req, res) => res.json(await customers.list(req.user, req.query))));

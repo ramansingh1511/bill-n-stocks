@@ -8,6 +8,7 @@ import NewBill from './pages/NewBill.jsx';
 import BillView from './pages/BillView.jsx';
 import Bills from './pages/Bills.jsx';
 import Customers from './pages/Customers.jsx';
+import StockFile from './pages/StockFile.jsx';
 import Stock from './pages/Stock.jsx';
 import ProductHistory from './pages/ProductHistory.jsx';
 import Products from './pages/Products.jsx';
@@ -64,8 +65,10 @@ export function keptDrafts() {
 export function forgetDrafts() {
   try {
     const store = window.sessionStorage;
-    for (const k of Object.keys(store)) if (k.startsWith('new-bill-')) store.removeItem(k);
-    for (let i = store.length - 1; i >= 0; i -= 1) { const k = store.key(i); if (k?.startsWith('new-bill-')) store.removeItem(k); }
+    // A half-made bill, and a stock file being checked (supplier, costs), don't stay in the tab after sign-out.
+    const ours = (k) => k?.startsWith('new-bill-') || k?.startsWith('stock-file-');
+    for (const k of Object.keys(store)) if (ours(k)) store.removeItem(k);
+    for (let i = store.length - 1; i >= 0; i -= 1) { const k = store.key(i); if (ours(k)) store.removeItem(k); }
   } catch { /* storage blocked: nothing kept */ }
 }
 
@@ -134,10 +137,20 @@ function Shell() {
       : kept.some((d) => d.unanswered)
         ? ' Your half-made bill will be deleted. Its last Save got no answer, so it may already be saved: check Bills before typing it again, so it isn\'t billed twice.'
         : ' Your half-made bill will be deleted.';
+    let fileNote = '';
+    try {
+      const store = window.sessionStorage;
+      for (let i = 0; i < store.length; i += 1) {
+        const k = store.key(i);
+        if (k?.startsWith('stock-file-')) fileNote = JSON.parse(store.getItem(k) || '{}')?.pending
+          ? ' The stock file you were checking will be closed. Its last Save got no answer, so it may already be saved: if you choose the file again, the app tells you.'
+          : ' The stock file you were checking will be closed. Nothing of it was saved.';
+      }
+    } catch { /* storage blocked */ }
     const ok = await confirm({
       title: 'Sign out?',
-      body: `${unsaved ? 'What you typed on this page is not saved and will be lost.' : ''}${billNote} You will need your username and password to sign in again${unsaved || kept.length ? '' : ' on this device'}.`.trim(),
-      confirmLabel: 'Sign out', danger: unsaved || kept.length > 0,
+      body: `${unsaved ? 'What you typed on this page is not saved and will be lost.' : ''}${billNote}${fileNote} You will need your username and password to sign in again${unsaved || kept.length ? '' : ' on this device'}.`.trim(),
+      confirmLabel: 'Sign out', danger: unsaved || kept.length > 0 || Boolean(fileNote),
     });
     if (!ok) return;
     clearLeaveGuard(); forgetDrafts(); // a half-made bill, with a customer's name and phone, doesn't stay in the tab
@@ -159,6 +172,7 @@ function Shell() {
   else if (page === 'bills') body = <Bills ctx={ctx} />;
   else if (page === 'customers') body = <Customers ctx={ctx} />;
   else if (page === 'stock') body = <Stock ctx={ctx} />;
+  else if (page === 'stock-file') body = <StockFile ctx={ctx} />;
   else if (page === 'product' && arg) body = <ProductHistory ctx={ctx} id={arg} />;
   else if (page === 'products' && isOwner) body = <Products ctx={ctx} />;
   else if (page === 'settings' && isOwner) body = <Settings ctx={ctx} />;

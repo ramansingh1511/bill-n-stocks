@@ -4,6 +4,7 @@ import { GST_RATES_BP, formatQty, parseQty, parseRupees } from '../../shared/gst
 import { checkHsn, cleanText } from '../../shared/validate.js';
 import { checkPastDate, dayOf } from '../../shared/dates.js';
 import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
+import { billKey as billKeyOf, keyOf } from '../../shared/importCsv.js';
 
 const UNITS = ['No.', 'Pcs', 'Set', 'Box', 'Kg', 'g', 'Metre', 'Litre', 'Pair', 'Roll', 'Bag', 'Dozen'];
 const MAX_DESIGNS = 100;
@@ -149,9 +150,9 @@ export function createCatalogService({ shopRepos, clock, cache }) {
 
     async findSerial(user, serial) {
       const s = typeof serial === 'string' ? serial.trim() : '';
-      if (!s || s.length > 60) return null;
+      if (!s || s.length > 60) return [];
       const { catalog } = await shopRepos(user.shopId);
-      return catalog.unitBySerial(user.shopId, s);
+      return catalog.unitsBySerial(user.shopId, s);
     },
 
     async units(user, pid) {
@@ -181,7 +182,7 @@ export function createCatalogService({ shopRepos, clock, cache }) {
      * "Add stock": one delivery from a supplier with a line per design, written in one atomic batch.
      * Lines: [{ designId, qty, cost?, serials?: ['2GI-0003', ...] }]. For serial products the quantity is the count of serials.
      */
-    async addStock(user, body) {
+    async addStock(user, body, again = false) {
       const { catalog, audit, requestKeys } = await shopRepos(user.shopId);
       const repeat = await firstAnswer(requestKeys, user, body, 'stock_receipt');
       if (repeat) return repeat;
@@ -198,7 +199,18 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       const byId = new Map(variants.map((v) => [v.variantId, v]));
       const now = clock.now();
       const receiptId = publicId();
-      const statements = [catalog.receiptInsert({ receiptId, shopId: user.shopId, supplier, billNo, billDate, note, userId: user.id, userName: user.name, now })];
+      // The supplier bill's mark, so the same bill isn't added twice (also by a file). The year is the bill's, else today's.
+      const bKey = billKeyOf(supplier, billNo, billDate || dayOf(now)) || null;
+      if (bKey && Array.isArray(body.seen)) { // pages that know the question send seen; older pages save as before
+        const { imports } = await shopRepos(user.shopId);
+        const seenIds = new Set(body.seen.map(String));
+        const earlier = (await imports.repeats(user.shopId, { billKey: bKey, billNoKey: billNo.toLowerCase().replace(/ /g, '') }))
+          .filter((r) => r.billKey === bKey || (!r.billKey && keyOf(r.supplier) === keyOf(supplier)));
+        if (earlier.some((r) => !seenIds.has(r.id))) {
+          throw conflict('duplicate_bill', `Bill ${billNo} from ${supplier} is already saved. Is this another part of that bill?`, { receipts: earlier });
+        }
+      }
+      const statements = [catalog.receiptInsert({ receiptId, shopId: user.shopId, supplier, billNo, billDate, note, userId: user.id, userName: user.name, now, billKey: bKey })];
       const seenSerials = new Map(); // productRowId → Set
       for (const [i, l] of lines.entries()) {
         const v = byId.get(String(l.designId));
@@ -242,6 +254,8 @@ export function createCatalogService({ shopRepos, clock, cache }) {
         await catalog.run(statements);
       } catch (e) {
         if (requestKeys.isClash(e)) return (await firstAnswer(requestKeys, user, body, 'stock_receipt')) || result;
+        // Two parts of one bill saved at the same moment: the part numbers clashed, so this one takes the next number.
+        if (/UNIQUE/.test(e.message) && /stock_receipts/.test(e.message) && !again) return this.addStock(user, body, true);
         if (/UNIQUE|unit_already_in_stock/.test(e.message)) throw conflict('serial_taken', 'One of these serial numbers was added a moment ago on another device.');
         throw e;
       }

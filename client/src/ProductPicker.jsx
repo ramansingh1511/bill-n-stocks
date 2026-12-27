@@ -39,11 +39,11 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
     const t = query.trim();
     if (!findSerial || !open || t.length < 3 || /\s/.test(t) || !/\d/.test(t)) return undefined;
     let live = true;
-    const timer = setTimeout(async () => { const hit = await findSerial(t).catch(() => null); if (live) setSerialHit(hit); }, 250);
+    const timer = setTimeout(async () => { const hit = await findSerial(t).catch(() => null); if (live) setSerialHit(hit && !Array.isArray(hit) ? [hit] : hit?.length ? hit : null); }, 250);
     return () => { live = false; clearTimeout(timer); };
   }, [query, open, findSerial]);
 
-  const options = [...(serialHit ? [{ serial: serialHit }] : []), ...rows.map((p) => ({ p }))];
+  const options = [...(serialHit || []).map((s) => ({ serial: s })), ...rows.map((p) => ({ p }))];
   const info = (p) => (describe ? describe(p) : {});
   const typed = (t) => onTyped?.(t != null && t.trim() && t !== picked?.name ? t : null);
   const choose = (o) => {
@@ -112,7 +112,7 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
           {options.map((o, k) => {
             if (o.serial) {
               return (
-                <li key="serial" id={`${listId}-${k}`} role="option" aria-selected={k === active} className={k === active ? 'active' : ''}
+                <li key={`serial-${o.serial.unitId}`} id={`${listId}-${k}`} role="option" aria-selected={k === active} className={k === active ? 'active' : ''}
                   onMouseDown={(e) => e.preventDefault()} onClick={() => choose(o)}>
                   <b>Serial {o.serial.serial}</b> <span className="muted">· {o.serial.productName}{o.serial.design ? ` (${o.serial.design})` : ''}</span>
                 </li>

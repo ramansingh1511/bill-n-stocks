@@ -23,6 +23,8 @@ import { createAuthService } from './services/authService.js';
 import { createShopService } from './services/shopService.js';
 import { createShopCache } from './services/shopCache.js';
 import { createCatalogService } from './services/catalogService.js';
+import { createImportService } from './services/importService.js';
+import { importsRepo } from './repositories/imports.js';
 import { createCustomerService } from './services/customerService.js';
 import { createInvoiceService } from './services/invoiceService.js';
 import { createExportService } from './services/exportService.js';
@@ -30,6 +32,9 @@ import { clientIp, errorHandler, loadSession, sameOriginWrites, securityHeaders 
 import { apiRoutes } from './http/routes.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const smallJson = express.json({ limit: '64kb' });
+const BIG_BODY = /^\/stock\/imports(\/check)?$/;
+
 export const DIST = path.join(ROOT, 'dist');
 
 /**
@@ -48,7 +53,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   async function shopRepos(shopId) {
     const sdb = await pool.get(shopId);
     return {
-      catalog: catalogRepo(sdb), customers: customersRepo(sdb), invoices: invoicesRepo(sdb), audit: auditRepo(sdb), whatsapp: whatsappMessagesRepo(sdb), requestKeys: requestKeysRepo(sdb),
+      catalog: catalogRepo(sdb), customers: customersRepo(sdb), invoices: invoicesRepo(sdb), audit: auditRepo(sdb), imports: importsRepo(sdb), whatsapp: whatsappMessagesRepo(sdb), requestKeys: requestKeysRepo(sdb),
       setNegativeStock: (on) => sdb.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', on ? 1 : 0, shopId),
     };
   }
@@ -64,6 +69,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   const shopService = createShopService({ shops, users, sessions, audit: mainAudit, auth, clock, cache, pool, box, config, shopRepos,
     clearLoginPause: (username) => rateLimitRepo(db).remove(`login-fail:${String(username).slice(0, 64)}`) });
   const catalog = createCatalogService({ shopRepos, clock, cache });
+  const importsService = createImportService({ shopRepos, cache, clock, limiter: createRateLimiter(rateLimitRepo(db), clock), log });
   const customers = createCustomerService({ shopRepos, clock });
   const invoices = createInvoiceService({ shopRepos, cache, clock, log });
   const whatsapp = createWhatsappService({
@@ -106,10 +112,11 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
     requestTiming({ log, slowMs: config.logSlowMs, summaryEveryMs: (config.logSummaryMinutes ?? 15) * 60_000 }),
     clientIp(config),
     sameOriginWrites(config),
-    express.json({ limit: '64kb' }),
+    // Stock from a file sends up to 256 KB, read only once the owner is known (its routes); every other body stays at 64 KB.
+    (req, res, next) => (BIG_BODY.test(req.path) ? next() : smallJson(req, res, next)),
     loadSession(config, auth),
     (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); },
-    apiRoutes({ config, auth, shops: shopsApi, cache, catalog, customers, invoices, exportsService, whatsapp }));
+    apiRoutes({ config, auth, shops: shopsApi, cache, catalog, customers, invoices, exportsService, whatsapp, importsService }));
 
   const index = path.join(DIST, 'index.html');
   if (fs.existsSync(index)) {

@@ -87,12 +87,12 @@ export function catalogRepo(db) {
         FROM stock_units u JOIN variants v ON v.id = u.variant_id WHERE u.shop_id = ? AND u.public_id IN (${ids.map(() => '?').join(',')})`, shopId, ...ids);
       return rows.map((r) => ({ rowId: Number(r.id), id: r.public_id, serial: r.serial, status: r.status, variantRowId: Number(r.variant_id), variantId: r.variant_pid, design: r.design }));
     },
-    /** A piece in stock with exactly this serial number (any capitals), or null. */
-    async unitBySerial(shopId, serial) {
-      const r = await db.get(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design, p.public_id AS product_pid, p.name
+    /** Pieces in stock with exactly this serial number (any capitals): one per product that has it. */
+    async unitsBySerial(shopId, serial) {
+      const rows = await db.all(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design, p.public_id AS product_pid, p.name
         FROM stock_units u JOIN variants v ON v.id = u.variant_id JOIN products p ON p.id = u.product_id
-        WHERE u.shop_id = ? AND u.serial = ? COLLATE NOCASE AND u.status = 'in_stock' AND p.active = 1 ORDER BY u.id LIMIT 1`, shopId, serial);
-      return r && { unitId: r.public_id, serial: r.serial, designId: r.variant_pid, design: r.design, productId: r.product_pid, productName: r.name };
+        WHERE u.shop_id = ? AND u.serial = ? COLLATE NOCASE AND u.status = 'in_stock' AND p.active = 1 ORDER BY p.name_key, u.id LIMIT 10`, shopId, serial);
+      return rows.map((r) => ({ unitId: r.public_id, serial: r.serial, designId: r.variant_pid, design: r.design, productId: r.product_pid, productName: r.name }));
     },
     async unitsInStock(shopId, productRowId) {
       const rows = await db.all(`SELECT u.public_id, u.serial, v.public_id AS variant_pid, v.design FROM stock_units u JOIN variants v ON v.id = u.variant_id
@@ -139,9 +139,11 @@ export function catalogRepo(db) {
         shopId, productRowId, variantRowId, now, kind, deltaMilli, variantRowId, invoiceId, ...(receiptRowSql ? [receiptRowSql] : []), costPaise, note, userId, userName],
       ];
     },
-    receiptInsert: ({ receiptId, shopId, supplier, billNo, billDate, note, userId, now }) => [
-      'INSERT INTO stock_receipts (public_id, shop_id, supplier, bill_no, bill_date, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      receiptId, shopId, supplier, billNo, billDate, note, userId, now],
+    /** A delivery. With a bill key (supplier + bill number + year) it gets the next part number of that bill. */
+    receiptInsert: ({ receiptId, shopId, supplier, billNo, billDate, note, userId, now, billKey = null }) => [
+      `INSERT INTO stock_receipts (public_id, shop_id, supplier, bill_no, bill_date, note, created_by, created_at, bill_key, bill_part) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+        CASE WHEN ? IS NULL THEN NULL ELSE (SELECT COALESCE(MAX(bill_part), 0) + 1 FROM stock_receipts WHERE shop_id = ? AND bill_key = ?) END)`,
+      receiptId, shopId, supplier, billNo, billDate, note, userId, now, billKey, billKey, shopId, billKey],
     unitInsert: ({ shopId, variantRowId, productRowId, serial, now }) => [
       'INSERT INTO stock_units (public_id, shop_id, variant_id, product_id, serial, added_at) VALUES (?, ?, ?, ?, ?, ?)',
       publicId(), shopId, variantRowId, productRowId, serial, now],

@@ -519,7 +519,8 @@ export const rateNote = (p, taxMode, want = null, filled = false) => {
   return `${words}.${kept}`.replace(/\.\./, '.');
 };
 
-const findSerial = async (serial) => (await get(`/units/find?serial=${encodeURIComponent(serial)}`)).unit;
+// Every product that has this serial in stock: two suppliers may use the same numbers, so none is taken silently.
+const findSerial = async (serial) => { const r = await get(`/units/find?serial=${encodeURIComponent(serial)}`); return r.units || (r.unit ? [r.unit] : []); };
 
 function BillLine({ line, i, products, product, update, flags, taxMode, amount, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts, want }) {
   const units = useLoad(async () => ({ forProduct: product?.id, ...(product?.trackSerials ? await get(`/products/${product.id}/units`) : { units: [] }) }), [product?.id, stockRound]);
