@@ -1,0 +1,575 @@
+[
+ {
+  "id": "E2E-01",
+  "area": "End to end",
+  "type": "end to end",
+  "severity": "Critical",
+  "title": "From an empty system to a shop, stock, a GST bill, its print, its cancellation and the reports",
+  "data": "An empty system with only the administrator's login. A new empty database. Made-up names and GSTINs.",
+  "steps": [
+   "Sign in as the administrator and choose a new password.",
+   "Add shop: Asha Traders, GSTIN 23AAPFS1234B1ZN, owner asha with a temporary password, the database address.",
+   "Sign out. Sign in as asha and choose a new password.",
+   "Products > Add product: Mixer Grinder, HSN 8509, 18%, ₹2,499.50, designs Red and Black. Save.",
+   "Press Add its stock now: design Red, quantity 10, cost 1800. Save stock.",
+   "New bill > Customer with GSTIN > Add new customer: Verma Stores with another valid Madhya Pradesh GSTIN.",
+   "Add Mixer Grinder, Red, quantity 3, discount 10. Check the live total. Save bill.",
+   "Print the bill.",
+   "Look at Stock, the dashboard and Bills. Download GSTR-1 B2B CSV.",
+   "Open the bill, Cancel bill, type a reason, confirm. Look at Stock, the dashboard and the file again."
+  ],
+  "expected": "By hand: 3 × 2,499.50 = 7,498.50, less 10% = 6,748.65; CGST 607.38, SGST 607.38; 7,963.41, round off −0.41, total ₹7,963.00. Number GST/…/0001. Stock 7, dashboard ₹7,963.00. After cancelling: stock 10, dashboard ₹0.00, file empty.",
+  "status": "Fail",
+  "actual": "The page never showed Mixer Grinder is saved and shows in New bill.. It says: \"Asha Traders Shop ID SH-ZEJYMZ Dashboard New bill Bills Customers Stock Products Settings Asha Sharma · Owner Change password Sign out Products What you sell. Active products show in the New bill list. Add product Update stock Add product ✕ Hide panel Please fix the highlighted fields. Product name As it should print on the bill, like Atta Chakki C\"",
+  "ms": 19849,
+  "shots": [
+   "E2E-01-a-empty.jpg",
+   "E2E-01-b-shop-added.jpg",
+   "E2E-01-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "E2E-04",
+  "area": "End to end",
+  "type": "end to end",
+  "severity": "High",
+  "title": "A shop without a GSTIN bills from its first screen without a dead end (the fault you found)",
+  "data": "A shop without a GSTIN; one product at ₹500 marked 18%.",
+  "steps": [
+   "Sign in; on the dashboard press the New bill button.",
+   "Also press New bill in the side menu and on Bills.",
+   "Bill 1 piece."
+  ],
+  "expected": "The form opens every time; the bill is ₹500.00, headed BILL, with no GST anywhere on it.",
+  "status": "Pass",
+  "actual": "Form opened all three times; bill ₹500.00 headed \"BILL\".",
+  "ms": 1004,
+  "shots": [
+   "E2E-04-new-bill.jpg",
+   "E2E-04-bill.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "E2E-07",
+  "area": "End to end",
+  "type": "end to end",
+  "severity": "High",
+  "title": "Month end: the files downloaded from Bills agree with the bills on screen",
+  "data": "Four bills made for this case: with GSTIN ₹1,180 (same state) and ₹2,360 (Maharashtra); without GSTIN ₹590 and ₹1,180, the last cancelled.",
+  "steps": [
+   "On Bills choose This month; note the totals on both lists.",
+   "Download GSTR-1 B2B, B2CS and both HSN files."
+  ],
+  "expected": "B2B taxable 1,000 + 2,000 = 3,000.00; B2CS 500.00; HSN B2B 3,000.00, HSN B2C 500.00; the cancelled bill in none.",
+  "status": "Pass",
+  "actual": "3,000.00, 3,000.00, 500.00 and 500.00.",
+  "ms": 754,
+  "shots": [
+   "E2E-07-bills.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-02",
+  "area": "New bill: the screen",
+  "type": "positive",
+  "severity": "High",
+  "title": "The live total is the same as the saved bill",
+  "data": "New bill > Customer without GSTIN. Three products with 5%, 18% and 0% GST; one price includes GST.",
+  "steps": [
+   "Add all three with odd quantities and a discount.",
+   "Note the total, save, compare with the printed bill."
+  ],
+  "expected": "The same to the paisa.",
+  "status": "Pass",
+  "actual": "Live Total ₹1,314.00, saved 1,314.00.",
+  "ms": 1042,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-05",
+  "area": "New bill: the screen",
+  "type": "positive",
+  "severity": "High",
+  "title": "Find a product by typing, with the keyboard only",
+  "data": "New bill > Customer without GSTIN. Atta Chakki (Blue Star, Amber), Table Fan and 60 others.",
+  "steps": [
+   "Type \"blu atta\".",
+   "Press Enter.",
+   "On a new line type \"chaki\" (one letter missing), arrow down and up, Enter.",
+   "Type \"zzz\"."
+  ],
+  "expected": "Atta Chakki found both times; \"No product matches\" for zzz.",
+  "status": "Pass",
+  "actual": "Found both times.",
+  "ms": 878,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-08",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "The internet drops while saving: a clear message, nothing typed is lost, and trying again makes one bill",
+  "data": "New bill > Customer without GSTIN. A product with 10 in stock.",
+  "steps": [
+   "Type the bill, switch the internet off, press Save bill.",
+   "Switch it on and press Save bill again."
+  ],
+  "expected": "\"No connection to the server…\"; the lines stay; then one bill.",
+  "where": "client/src/pages/NewBill.jsx: the product list reloads after a failed save; if that reload fails too, the products vanish from the lines",
+  "status": "Pass",
+  "actual": "Message shown, lines kept, one bill, stock 6.",
+  "ms": 895,
+  "shots": [
+   "UI-BILL-08.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-11",
+  "area": "New bill: the screen",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Add a new customer while billing",
+  "data": "New bill > Customer with GSTIN.",
+  "steps": [
+   "Press Add new customer; type a bad GSTIN, save; correct it, save.",
+   "Finish the bill."
+  ],
+  "expected": "The mistake is explained; the new customer is on the bill and in Customers.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 778,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-14",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "A price changed by the owner while a bill is typed: the bill keeps the rate on the screen",
+  "data": "New bill > Customer without GSTIN. A product at ₹100 already on the bill.",
+  "steps": [
+   "On another device change the price to 150.",
+   "Wait 25 seconds and save."
+  ],
+  "expected": "The bill is saved at the 100.00 shown on the screen.",
+  "status": "Pass",
+  "actual": "₹100.00 on screen and on the bill.",
+  "ms": 21512,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-17",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "The first bill line can be filled in and saved with the keyboard only",
+  "data": "New bill > Customer without GSTIN. ",
+  "steps": [
+   "From the product box use Tab, type quantity, Tab to rate and discount, then Tab to Save bill and press Enter."
+  ],
+  "expected": "Saved without touching the mouse.",
+  "status": "Pass",
+  "actual": "Saved with quantity 2.",
+  "ms": 472,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-02",
+  "area": "Bill page and printing",
+  "type": "edge",
+  "severity": "High",
+  "title": "A long bill prints on several pages with nothing lost",
+  "data": "A bill with 60 lines.",
+  "steps": [
+   "Print the bill."
+  ],
+  "expected": "Two or more pages, all 60 lines, the total and signature at the end, column headings on each page.",
+  "status": "Pass",
+  "actual": "3 pages, 60 lines.",
+  "ms": 549,
+  "shots": [
+   "UI-PRINT-02.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-05",
+  "area": "Bill page and printing",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Hindi and very long names fit on the paper",
+  "data": "A product with a 100-letter name without spaces, a Hindi product, and an 80-letter customer.",
+  "steps": [
+   "Open and print the bill."
+  ],
+  "expected": "Names wrap inside their boxes; no column is pushed off the paper.",
+  "where": "client/src/styles.css, .bill: long words don't break (overflow-wrap)",
+  "status": "Pass",
+  "actual": "All inside.",
+  "ms": 430,
+  "shots": [
+   "UI-PRINT-05.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-LIST-02",
+  "area": "Bills screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Moving From past To takes To along",
+  "data": "On Bills, From 01/11/2026 and To 05/11/2026.",
+  "steps": [
+   "Set From to 10/11/2026."
+  ],
+  "expected": "To becomes 10/11/2026.",
+  "status": "Pass",
+  "actual": "To moved to 10/11/2026.",
+  "ms": 433,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-LIST-05",
+  "area": "Bills screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "Show more bills reaches bill 51 and later on the screen",
+  "data": "60 bills.",
+  "steps": [
+   "Press Show more bills."
+  ],
+  "expected": "60 rows, no repeats, and the button goes away.",
+  "status": "Pass",
+  "actual": "60 rows.",
+  "ms": 1516,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-03",
+  "area": "Products and stock screens",
+  "type": "negative",
+  "severity": "High",
+  "title": "An unfinished stock line is pointed out, not skipped",
+  "data": "A product with designs Red and Blue.",
+  "steps": [
+   "Pick the product and type quantity 5 without choosing the design.",
+   "Press Save stock."
+  ],
+  "expected": "Asked to pick the design; nothing saved.",
+  "status": "Pass",
+  "actual": "Pointed out.",
+  "ms": 764,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-CUST-01",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Customers shows more than the first 50",
+  "data": "60 customers without GSTIN, 18 of them called Ravi Kumar.",
+  "steps": [
+   "Open Customers and look for the last one."
+  ],
+  "expected": "All can be reached by scrolling or a button.",
+  "where": "client/src/pages/Customers.jsx: the server says there are more (next) but the screen doesn't use it",
+  "status": "Pass",
+  "actual": "50 shown, then all 60, with all 18 Ravi Kumars.",
+  "ms": 1443,
+  "shots": [
+   "UI-CUST-01.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-NAV-02",
+  "area": "Pop-ups, Back and unsaved work",
+  "type": "positive",
+  "severity": "High",
+  "title": "Closing the tab with a half-made bill gets the browser's own warning; after saving it doesn't",
+  "data": "New bill with one line typed.",
+  "steps": [
+   "Close the tab; choose to stay.",
+   "Save the bill and close the tab."
+  ],
+  "expected": "Warning first, none after saving.",
+  "status": "Pass",
+  "actual": "Warned once, then closed freely.",
+  "ms": 1977,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-NAV-05",
+  "area": "Pop-ups, Back and unsaved work",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Refresh keeps you signed in on the same page; unknown addresses open the dashboard",
+  "data": "Signed in.",
+  "steps": [
+   "Refresh on Customers.",
+   "Open #nonsense, and as staff #settings and #products."
+  ],
+  "expected": "Customers again; the dashboard for the others.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 663,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-LIVE-02",
+  "area": "Several devices and live updates",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A switch changed by the owner reaches other devices within half a minute, as Settings says",
+  "data": "Staff have New bill open; line discounts are on.",
+  "steps": [
+   "As the owner switch Line discounts off.",
+   "Wait 35 seconds on the staff device, then open New bill again from the menu."
+  ],
+  "expected": "The Disc % column is gone.",
+  "where": "client/src/App.jsx: /me is read once at start and not again",
+  "status": "Pass",
+  "actual": "Gone.",
+  "ms": 35508,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-SET-01",
+  "area": "Administrator and settings screens",
+  "type": "positive",
+  "severity": "High",
+  "title": "WhatsApp from the screens, against the stand-in",
+  "data": "Settings > WhatsApp, not connected; a stand-in instead of Meta.",
+  "steps": [
+   "Connect with the made-up ids and key.",
+   "Make a bill with Send on WhatsApp to 98765 43210.",
+   "Look at the bill."
+  ],
+  "expected": "Connected and Approved; the bill says Sent to +91 98765 43210; one message at the stand-in.",
+  "status": "Fail",
+  "actual": "The page never showed WhatsApp is connected.. It says: \"Gwalior Traders Shop ID SH-CK6FAU Dashboard New bill Bills Customers Stock Products Settings owner1 name · Owner Change password Sign out Settings Switches Product listing You can add and change products Bills to customers without GSTIN Shows the \"Customer without GSTIN\" option on New bill Allow negative stock A sale saves even when stock shows zer\"",
+  "ms": 8510,
+  "shots": [
+   "UI-SET-01-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-AUTH-02",
+  "area": "Administrator and settings screens",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "After signing out, Back shows nothing of the shop",
+  "data": "Signed in, a bill open.",
+  "steps": [
+   "Sign out and press the browser's Back button several times."
+  ],
+  "expected": "Only the sign-in page.",
+  "status": "Pass",
+  "actual": "Only the sign-in page.",
+  "ms": 1322,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-21",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "The box to sign in again: wrong password, keyboard, and nothing behind it can be pressed",
+  "data": "A half-typed bill; the session has ended.",
+  "steps": [
+   "Press Save bill.",
+   "Without the mouse: type a username, Tab, a wrong password, Enter.",
+   "Press Tab several times. Then sign in properly."
+  ],
+  "expected": "The box is ready for typing; the mistake is explained; Tab stays inside the box; the bill stays.",
+  "where": "client/src/App.jsx, the \"again\" box: unlike the other pop-ups in dialog.jsx it doesn't keep Tab inside",
+  "status": "Pass",
+  "actual": "Explained; Tab stayed inside; the bill stayed.",
+  "ms": 732,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-24",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "A bill with a serial piece: the answer gets lost, and Save is pressed again with nothing changed",
+  "data": "New bill > Customer without GSTIN. A mill with serials M1 and M2; M1 ticked. In a second try a bucket is on the bill too.",
+  "steps": [
+   "Press Save bill; the connection breaks after the server saved it.",
+   "Wait a moment and press Save bill again."
+  ],
+  "expected": "The saved bill opens, or the page says plainly that it was already saved. One bill, and M1 is sold once.",
+  "where": "client/src/pages/NewBill.jsx: after a failed save the serial list is read again and the piece, now sold on this very bill, is taken off the line, so the second press no longer sends the same bill",
+  "status": "Pass",
+  "actual": "The saved bill opened both times.",
+  "ms": 8852,
+  "shots": [
+   "UI-BILL-24-one.jpg",
+   "UI-BILL-24-two.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-27",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Save customer while billing: the answer gets lost and the city is changed before pressing it again",
+  "data": "New bill > Customer without GSTIN > Add new customer.",
+  "steps": [
+   "Type a name and save; the connection breaks after the server saved it.",
+   "Add the city and press Save customer again.",
+   "Press it once more."
+  ],
+  "expected": "Told that the customer was already saved without the change; only the next press adds another.",
+  "status": "Pass",
+  "actual": "Told; one customer until pressed again, then two.",
+  "ms": 642,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-30",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "The last piece again: after half a minute, with the only serial, and with a change",
+  "data": "New bill > Customer without GSTIN. A pen with 1 in stock and a mill with the only serial X1, both on the bill.",
+  "steps": [
+   "Press Save bill; the connection breaks after the server saved it. Wait 25 seconds, so the page reads the stock again.",
+   "Press Save bill.",
+   "Do the same with 1 more pen, but type 3 before the second press."
+  ],
+  "expected": "First: the saved bill opens with no alarm. Second: told that the bill was already saved with its number; nothing more is saved.",
+  "status": "Pass",
+  "actual": "The bill opened after 25 seconds; with a change the page named bill 0002, and 3 more were refused, as none is left.",
+  "ms": 27721,
+  "shots": [
+   "UI-BILL-30-lost.jpg",
+   "UI-BILL-30-waited.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-10",
+  "area": "Bill page and printing",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Long words in the note, transport details and shop details wrap on the paper",
+  "data": "A note, a delivery note number and a dispatch detail of 60 letters without a space.",
+  "steps": [
+   "Print the bill."
+  ],
+  "expected": "They wrap; nothing is cut at the right edge.",
+  "where": "client/src/styles.css: only .desc and .party may break inside a word",
+  "status": "Fail",
+  "actual": "Something reaches 230 dots past the paper",
+  "ms": 447,
+  "shots": [
+   "UI-PRINT-10.jpg",
+   "UI-PRINT-10-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-12",
+  "area": "Bill page and printing",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "An e-invoice IRN, 64 letters and digits in one word, fits on the paper",
+  "data": "A GST bill with a made-up IRN of 64 characters.",
+  "steps": [
+   "Type the IRN under Transport and order details, save and print."
+  ],
+  "expected": "The whole IRN is on the paper; the names keep a readable width.",
+  "status": "Pass",
+  "actual": "Fits; the names have 360 dots of 718.",
+  "ms": 417,
+  "shots": [
+   "UI-PRINT-12.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-07",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "High",
+  "title": "Save correction, the connection drops, press it again: corrected once",
+  "data": "A product with 10 in stock.",
+  "steps": [
+   "Correct stock: -2, reason Recount. The connection breaks after the server saved it.",
+   "Press Save correction again."
+  ],
+  "expected": "8 in stock.",
+  "crash": "locator.fill: Timeout 8000ms exceeded.\nCall log:\n  - waiting for getByLabel('Change (like -2 or 3)')\n\n    at /home/runner/work/bill-n-stocks/bill-n-stocks/e2e/browser/05-after-fixes.js:51:489\n    at async Object.fn (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/bworld.js:9:97)\n    at async runCases (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/cases.js:36:20)\n    at async file:///home/runner/work/bill-n-stocks/bill-n-stocks/e2e/run.js:30:14",
+  "status": "Fail",
+  "actual": "TimeoutError: locator.fill: Timeout 8000ms exceeded. Call log:   - waiting for getByLabel('Change (like -2 or 3)') ",
+  "ms": 8364,
+  "shots": [
+   "UI-STK-07-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-HIST-03",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "Low",
+  "title": "A product with more than 1,000 changes: the oldest can still be reached",
+  "data": "A product with 1,020 stock changes.",
+  "steps": [
+   "Open its History and press Show older changes until it goes away."
+  ],
+  "expected": "All 1,020 rows.",
+  "where": "client/src/pages/ProductHistory.jsx asks for up to `limit` rows from the start, and catalogService.history stops at 1,000; the same in Settings > Activity",
+  "status": "Fail",
+  "actual": "Rows, buttons left: got [1000,1], expected [1020,0]",
+  "ms": 16395,
+  "shots": [
+   "UI-HIST-03-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-LIVE-04",
+  "area": "Several devices and live updates",
+  "type": "edge",
+  "severity": "High",
+  "title": "Discounts are switched off while a bill with a discount is being typed",
+  "data": "Staff have a bill typed: 1 piece at ₹100 with 10% off.",
+  "steps": [
+   "As the owner switch Line discounts off.",
+   "Go back to the staff device and press Save bill."
+  ],
+  "expected": "The typed line stays. The bill saves at the total shown, or the message can be put right on the page.",
+  "where": "client/src/pages/NewBill.jsx, save: discountPct is still sent when the switch is off",
+  "status": "Pass",
+  "actual": "Saved at the total shown, Total ₹118.00.",
+  "ms": 2246,
+  "shots": [
+   "UI-LIVE-04.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ }
+]

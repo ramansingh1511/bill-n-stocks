@@ -1,0 +1,568 @@
+[
+ {
+  "id": "E2E-02",
+  "area": "End to end",
+  "type": "end to end",
+  "severity": "Critical",
+  "title": "Counter sale to a customer without GSTIN, from another state, by a staff member on a phone",
+  "data": "A GST shop in Madhya Pradesh; Table Fan at ₹1,850 with 18% GST, 6 in stock. Staff login ravi. A phone screen 360 wide.",
+  "steps": [
+   "Sign in as ravi on the phone; open the menu and press New bill.",
+   "Choose Customer without GSTIN; name Mohan; Place of supply Rajasthan.",
+   "Type \"fan\", pick Table Fan, quantity 2.",
+   "Press Save bill in the bar at the bottom."
+  ],
+  "expected": "By hand: 3,700.00 + IGST 666.00 = ₹4,366.00. Stock 4. The bill says ravi made it.",
+  "status": "Pass",
+  "actual": "₹3,700.00 + IGST ₹666.00 = ₹4,366.00; stock 4; billed by ravi.",
+  "ms": 9945,
+  "shots": [
+   "E2E-02-a-menu.jpg",
+   "E2E-02-b-new-bill.jpg",
+   "E2E-02-c-bill.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "E2E-05",
+  "area": "End to end",
+  "type": "end to end",
+  "severity": "Critical",
+  "title": "Two counters, one stock: the second sees a piece go and can't oversell",
+  "data": "3 pieces of one product. Owner on a laptop, ravi on a phone, both with New bill open and 2 pieces typed.",
+  "steps": [
+   "Save on the laptop.",
+   "Save on the phone.",
+   "Lower the phone's quantity to 1 and save."
+  ],
+  "expected": "Laptop saves. Phone is told only 1 is left, keeps what was typed, and then saves. Stock 0, numbers one after the other.",
+  "status": "Pass",
+  "actual": "Second counter told \"only 1\", then saved; stock 0; 0001 and 0002.",
+  "ms": 1820,
+  "shots": [
+   "E2E-05-phone-refused.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "E2E-08",
+  "area": "End to end",
+  "type": "end to end",
+  "severity": "Critical",
+  "title": "Two shops on the same computer, one after the other: nothing of the first shows in the second",
+  "data": "Two shops with their own bills, customers and products.",
+  "steps": [
+   "Sign in as the first owner, look around, sign out.",
+   "Sign in as the second owner.",
+   "Press the browser's Back button many times, and open the first shop's bill from the history."
+  ],
+  "expected": "Only the second shop's data shows, or \"does not exist\".",
+  "status": "Pass",
+  "actual": "Nothing of the first shop shown; its bill \"does not exist\".",
+  "ms": 1866,
+  "shots": [
+   "E2E-08.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-03",
+  "area": "New bill: the screen",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Letters or 150 in the discount box don't show a nonsense total",
+  "data": "New bill > Customer without GSTIN. A product at ₹100.",
+  "steps": [
+   "Type \"abc\" in Disc %, look at the total.",
+   "Type 150, look at the total.",
+   "Press Save bill."
+  ],
+  "expected": "No \"NaN\" and no minus total; saving is refused with the reason.",
+  "where": "client/src/pages/NewBill.jsx, preview: Number(l.discountPct) is used unchecked",
+  "status": "Pass",
+  "actual": "\"Total ₹0.00\", \"Total ₹0.00\"; refused.",
+  "ms": 806,
+  "shots": [
+   "UI-BILL-03.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-06",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Removing lines: the right one goes, and the last one empties",
+  "data": "New bill > Customer without GSTIN. Lines Aaa, Bbb and Ccc.",
+  "steps": [
+   "Remove the middle line.",
+   "Remove the others."
+  ],
+  "expected": "Aaa and Ccc stay; at the end one empty line is left and the total is ₹0.00.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 1509,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-09",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "The bill was saved but the answer got lost: trying again doesn't make a second bill",
+  "data": "New bill > Customer without GSTIN. A product with 10 in stock.",
+  "steps": [
+   "Press Save bill; the connection breaks after the server saved it.",
+   "Press Save bill again."
+  ],
+  "expected": "One bill; stock down once.",
+  "status": "Pass",
+  "actual": "One bill, stock 9.",
+  "ms": 1100,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-12",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Double-clicking Save customer adds the customer once",
+  "data": "New bill > Customer without GSTIN > Add new customer.",
+  "steps": [
+   "Type a name and double-click Save customer on a slow connection."
+  ],
+  "expected": "One customer.",
+  "where": "client/src/pages/NewBill.jsx, QuickCustomer: the button stays active while saving",
+  "status": "Pass",
+  "actual": "One.",
+  "ms": 2198,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-15",
+  "area": "New bill: the screen",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Transport and order details: open, fill, summary, print",
+  "data": "New bill > Customer without GSTIN. ",
+  "steps": [
+   "Open Transport and order details; fill vehicle and order date; press Done.",
+   "Save and look at the bill."
+  ],
+  "expected": "The closed row shows a summary; the bill prints the vehicle and the date as 1-Dec-26.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 1015,
+  "shots": [
+   "UI-BILL-15-open.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-18",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Typing a customer's name fast shows the right matches at the end",
+  "data": "New bill, customers Anil and Anita; a slow answer for the first letters.",
+  "steps": [
+   "Type \"an\" then \"anita\" quickly."
+  ],
+  "expected": "Only Anita is listed at the end.",
+  "where": "client/src/ui.jsx, useLoad: an older, slower answer can replace a newer one",
+  "status": "Pass",
+  "actual": "Only Anita.",
+  "ms": 3067,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-03",
+  "area": "Bill page and printing",
+  "type": "edge",
+  "severity": "High",
+  "title": "Printing from a phone gives the same A4 bill",
+  "data": "A saved bill opened on a phone, 360 wide.",
+  "steps": [
+   "Press Print or save as PDF."
+  ],
+  "expected": "One full A4 page, nothing cut at the side.",
+  "status": "Pass",
+  "actual": "One page, full width.",
+  "ms": 738,
+  "shots": [
+   "UI-PRINT-03-phone.jpg",
+   "UI-PRINT-03-paper.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-06",
+  "area": "Bill page and printing",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "The Print button opens the browser's print window",
+  "data": "A saved bill.",
+  "steps": [
+   "Press Print or save as PDF."
+  ],
+  "expected": "The print window opens.",
+  "status": "Pass",
+  "actual": "Opened once.",
+  "ms": 506,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-LIST-03",
+  "area": "Bills screen",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Quick dates: Today, This month, Last month, This financial year",
+  "data": "On Bills.",
+  "steps": [
+   "Press each button and read the boxes."
+  ],
+  "expected": "Right first and last days; Last month ends on its real last day.",
+  "status": "Pass",
+  "actual": "All four right.",
+  "ms": 612,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-01",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "High",
+  "title": "Pressing Save stock twice quickly adds the delivery once",
+  "data": "A product with 0 in stock; a slow connection.",
+  "steps": [
+   "Add stock received: quantity 10.",
+   "Double-click Save stock."
+  ],
+  "expected": "10 in stock.",
+  "where": "client/src/pages/Stock.jsx, AddStock: Save stock stays active while saving, and the server can't tell a repeat",
+  "status": "Fail",
+  "actual": "The page never showed Stock saved.. It says: \"Gwalior Traders Shop ID SH-JR2CB7 Dashboard New bill Bills Customers Stock Products Settings owner1 name · Owner Change password Sign out Stock 1 product · one stock for every bill Add stock received Correct stock Add product Product Designs and stock In stock Low at Rice — 10 No. Add stock History Add stock received ✕ Hide panel For goods that cam\"",
+  "ms": 8498,
+  "shots": [
+   "UI-STK-01-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-04",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A product that got its first design later has no nameless choice",
+  "data": "A product added without designs; then the design \"Red\" added by editing it.",
+  "steps": [
+   "Stock > Add stock received, pick the product and open the design list."
+  ],
+  "expected": "Every choice has a name.",
+  "where": "client/src/pages/Stock.jsx, AddStock: {d.design} without the word Default that other lists use",
+  "status": "Pass",
+  "actual": "[\"Pick the design…\",\"Default\",\"Red\"]",
+  "ms": 477,
+  "shots": [
+   "UI-STK-04.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PROD-01",
+  "area": "Products and stock screens",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "A script typed as a name is shown as text and never runs",
+  "data": "Signed in as the owner.",
+  "steps": [
+   "Add a product called <img src=x onerror=alert(1)> and a customer note with <script>.",
+   "Open Products, Stock, New bill, the bill and the dashboard."
+  ],
+  "expected": "The text is shown as typed; no window pops up.",
+  "status": "Pass",
+  "actual": "Shown as text on all seven pages.",
+  "ms": 3333,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-NAV-03",
+  "area": "Pop-ups, Back and unsaved work",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Pop-ups: Escape and a click outside mean No, Tab stays inside, and the safe button is ready first",
+  "data": "A saved bill; press Cancel bill, and Sign out.",
+  "steps": [
+   "Press Escape; open again and click outside; open Sign out and press Tab several times."
+  ],
+  "expected": "Nothing is cancelled; the focus never leaves the pop-up; Cancel is chosen first.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 621,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-NAV-06",
+  "area": "Pop-ups, Back and unsaved work",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Unsaved changes on Products, Customers, Settings and Stock ask before leaving",
+  "data": "Signed in as the owner.",
+  "steps": [
+   "Type something in each form and press Dashboard."
+  ],
+  "expected": "\"Leave without saving?\" on all four.",
+  "status": "Pass",
+  "actual": "Asked on all four.",
+  "ms": 939,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-LIVE-03",
+  "area": "Several devices and live updates",
+  "type": "edge",
+  "severity": "High",
+  "title": "The piece on my bill is sold on another device: it is named and taken off, the rest saves",
+  "data": "Serials S1 and S2 ticked on this bill.",
+  "steps": [
+   "Sell S1 on another device.",
+   "Press Save bill; then press it again."
+  ],
+  "expected": "Told that S1 was sold and taken off; the second press saves S2 only.",
+  "status": "Pass",
+  "actual": "S1 named and taken off; S2 saved.",
+  "ms": 1378,
+  "shots": [
+   "UI-LIVE-03.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-SET-02",
+  "area": "Administrator and settings screens",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Every switch on Settings shows its real state after a refresh",
+  "data": "Settings.",
+  "steps": [
+   "Turn Line discounts off; refresh."
+  ],
+  "expected": "Still off, and New bill has no Disc % column.",
+  "status": "Pass",
+  "actual": "Off, and the column is gone.",
+  "ms": 1014,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-19",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "Someone else signs in over a half-typed bill: they don't get the bill",
+  "data": "The owner has a bill half typed for \"Secret Buyer\" when the session ends.",
+  "steps": [
+   "Press Save bill, so the box to sign in shows.",
+   "Sign in there as ravi.",
+   "Open New bill."
+  ],
+  "expected": "Ravi lands on his own dashboard; New bill is empty; no bill is saved.",
+  "status": "Pass",
+  "actual": "Ravi sees his own dashboard and an empty New bill. Until someone signs in, the bill can be read dimly behind the box.",
+  "ms": 1560,
+  "shots": [
+   "UI-BILL-19-box.jpg",
+   "UI-BILL-19-ravi.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-22",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Save customer while billing, the answer gets lost, press it again: one customer",
+  "data": "New bill > Customer with GSTIN > Add new customer.",
+  "steps": [
+   "Fill in the name and GSTIN; the connection breaks after the server saved it.",
+   "Press Save customer again."
+  ],
+  "expected": "One customer, and it is on the bill.",
+  "status": "Pass",
+  "actual": "One, and on the bill.",
+  "ms": 644,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-25",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "The last piece in stock: the answer gets lost, and Save is pressed again",
+  "data": "New bill > Customer without GSTIN. A product with 1 in stock.",
+  "steps": [
+   "Press Save bill for 1 piece; the connection breaks after the server saved it.",
+   "Press Save bill again."
+  ],
+  "expected": "The saved bill opens, with no alarm about stock. One bill, stock 0.",
+  "status": "Pass",
+  "actual": "The bill opened; one bill, stock 0.",
+  "ms": 3850,
+  "shots": [
+   "UI-BILL-25.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-28",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "A real shortage: another device sells the stock while this one has no connection",
+  "data": "New bill > Customer without GSTIN. 3 pens in stock; 2 on this bill.",
+  "steps": [
+   "Switch the internet off and press Save bill.",
+   "On another device sell 2 pens. Switch the internet on.",
+   "Press Save bill again.",
+   "Type 5 and press it; then type 1 and press it."
+  ],
+  "expected": "Refused with \"only 1\", and what was typed stays. 5 is refused too. 1 saves. No bill of the first try exists.",
+  "status": "Pass",
+  "actual": "\"Not enough stock: Pen has only 1 left. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.\"; 5 refused too; 1 saved; stock 0.",
+  "ms": 1985,
+  "shots": [
+   "UI-BILL-28.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-31",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Low",
+  "title": "While the page waits for the second press, nothing beside the line says to add stock",
+  "data": "New bill > Customer without GSTIN. The last pen; the bill is saved but the answer got lost.",
+  "steps": [
+   "Wait 25 seconds without pressing anything.",
+   "Read the line under the product."
+  ],
+  "expected": "Only the message at the top, that the bill may already be saved.",
+  "where": "client/src/pages/NewBill.jsx, BillLine: the hint under the line is still judged by the stock while `unanswered` is set",
+  "status": "Pass",
+  "actual": "Only the message at the top.",
+  "ms": 26181,
+  "shots": [
+   "UI-BILL-31.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-08",
+  "area": "Bill page and printing",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "HSN codes, units and headings aren't split in the middle on a printed bill",
+  "data": "Bills with a normal name, a 90-letter name of ordinary words, and a 60-letter name in one word; HSN 84378090.",
+  "steps": [
+   "Open each bill and look at the paper."
+  ],
+  "expected": "84378090, \"No.\" and the headings HSN/SAC and per stay on one line; only the long name wraps.",
+  "where": "client/src/styles.css, .bill td, .bill th { overflow-wrap: anywhere }: it lets the narrow columns shrink too; only the name column needs it",
+  "status": "Pass",
+  "actual": "All whole.",
+  "ms": 658,
+  "shots": [
+   "UI-PRINT-08-normal.jpg",
+   "UI-PRINT-08-long-words.jpg",
+   "UI-PRINT-08-one-long-word.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-05",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "High",
+  "title": "Save stock, the connection drops, press it again: the delivery is added once",
+  "data": "A product with 0 in stock.",
+  "steps": [
+   "Add stock received: quantity 10. The connection breaks after the server saved it.",
+   "Press Save stock again.",
+   "Then add another delivery of 10."
+  ],
+  "expected": "\"No connection…\", then \"Stock saved.\"; 10 in stock. The next delivery makes it 20.",
+  "status": "Fail",
+  "actual": "The page never showed Stock saved.. It says: \"Gwalior Traders Shop ID SH-L2CXMY Dashboard New bill Bills Customers Stock Products Settings owner1 name · Owner Change password Sign out Stock 1 product · one stock for every bill Add stock received Correct stock Add product Product Designs and stock In stock Low at Rice — 10 No. Add stock History Add stock received ✕ Hide panel For goods that cam\"",
+  "ms": 8756,
+  "shots": [
+   "UI-STK-05-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-08",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "Low",
+  "title": "The name of a product's only design shows in the Stock list",
+  "data": "A product Kettle with one design, Steel, 4 in stock; another with Red and Blue.",
+  "steps": [
+   "Open Stock and look at Designs and stock."
+  ],
+  "expected": "Steel 4, and Blue and Red with their numbers.",
+  "where": "client/src/pages/Stock.jsx: designs are listed only when there is more than one",
+  "status": "Pass",
+  "actual": "Steel 4 shown.",
+  "ms": 470,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-HIST-02",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A sale arrives while older history is open: no change goes missing from the list",
+  "data": "A product with 60 stock changes; its History open with Show older changes pressed.",
+  "steps": [
+   "Sell one piece on another device.",
+   "Wait up to 25 seconds and count the rows."
+  ],
+  "expected": "61 rows, from the new sale down to the first delivery, none missing.",
+  "where": "client/src/pages/ProductHistory.jsx: the newest 50 are read again, the older pages are not, so the change that falls between them disappears",
+  "status": "Pass",
+  "actual": "61 rows.",
+  "ms": 21232,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-SET-03",
+  "area": "Administrator and settings screens",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Show older activity on the screen",
+  "data": "More than 60 entries in Activity.",
+  "steps": [
+   "Settings > Activity: press Show older activity."
+  ],
+  "expected": "The older ones come under the first 50, and the button goes away at the end.",
+  "status": "Pass",
+  "actual": "Older entries added; the button went away.",
+  "ms": 777,
+  "shots": [
+   "UI-SET-03.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ }
+]

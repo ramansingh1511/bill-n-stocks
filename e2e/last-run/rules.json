@@ -1,0 +1,3829 @@
+[
+ {
+  "id": "AUTH-01",
+  "area": "Sign-in and passwords",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Right username and password sign in",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Open the site.",
+   "Type owner1 and the right password.",
+   "Press Sign in."
+  ],
+  "expected": "The dashboard opens with the shop's name.",
+  "status": "Pass",
+  "actual": "Signed in as owner1, role owner.",
+  "ms": 224
+ },
+ {
+  "id": "AUTH-02",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "High",
+  "title": "Wrong password is refused",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Type owner1 and a wrong password.",
+   "Press Sign in."
+  ],
+  "expected": "\"Username or password is incorrect.\" and no sign-in.",
+  "status": "Pass",
+  "actual": "Refused: \"Username or password is incorrect.\"",
+  "ms": 11
+ },
+ {
+  "id": "AUTH-03",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "High",
+  "title": "Unknown username gets the same message, so nobody can find out who has an account",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Type nobody99 and any password.",
+   "Press Sign in."
+  ],
+  "expected": "Exactly the same message as for a wrong password: \"Username or password is incorrect.\"",
+  "status": "Pass",
+  "actual": "Refused: \"Username or password is incorrect.\"",
+  "ms": 11
+ },
+ {
+  "id": "AUTH-04",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Empty boxes ask for what is missing",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Press Sign in with both boxes empty.",
+   "Type only a username and press Sign in."
+  ],
+  "expected": "\"Enter your username.\", then \"Enter your password.\"",
+  "status": "Pass",
+  "actual": "\"Enter your username.\" and \"Enter your password.\"",
+  "ms": 6
+ },
+ {
+  "id": "AUTH-05",
+  "area": "Sign-in and passwords",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Capitals and spaces around the username are forgiven",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Type \"  OWNER1 \" as the username with the right password.",
+   "Press Sign in."
+  ],
+  "expected": "Signs in.",
+  "status": "Pass",
+  "actual": "Signed in.",
+  "ms": 9
+ },
+ {
+  "id": "AUTH-06",
+  "area": "Sign-in and passwords",
+  "type": "edge",
+  "severity": "High",
+  "title": "The password counts capitals",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Type the right password with its first letter in capitals.",
+   "Press Sign in."
+  ],
+  "expected": "Refused.",
+  "status": "Pass",
+  "actual": "Refused.",
+  "ms": 9
+ },
+ {
+  "id": "AUTH-07",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "High",
+  "title": "10 wrong passwords pause the username, even for the right password",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Type a wrong password for ravi 10 times.",
+   "Now type the right password."
+  ],
+  "expected": "Refused, and the message says how many minutes to wait and who can help.",
+  "status": "Pass",
+  "actual": "Refused: \"Too many wrong passwords for this username, so it is paused for 15 more minute(s). Try again then. To get in sooner, ask your shop owner (or, for an owner, the administrator) to set a temporary password for you: that ends the pause at once.\"",
+  "ms": 211
+ },
+ {
+  "id": "AUTH-08",
+  "area": "Sign-in and passwords",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "The pause ends after 15 minutes",
+  "data": "A username just paused by 10 wrong passwords.",
+  "steps": [
+   "Wait 14 minutes and try the right password.",
+   "Wait until 15 minutes have passed and try again."
+  ],
+  "expected": "Refused at 14 minutes, signs in at 15.",
+  "status": "Pass",
+  "actual": "Refused at 14 minutes, signed in at 15 (the test moved the clock).",
+  "ms": 287
+ },
+ {
+  "id": "AUTH-09",
+  "area": "Sign-in and passwords",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "9 wrong passwords, then the right one: signs in and the count starts again",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Type a wrong password 9 times, then the right one.",
+   "Sign out and type a wrong password 9 more times, then the right one."
+  ],
+  "expected": "Signs in both times.",
+  "status": "Pass",
+  "actual": "Signed in both times.",
+  "ms": 328
+ },
+ {
+  "id": "AUTH-10",
+  "area": "Sign-in and passwords",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "A temporary password from the owner ends the pause at once",
+  "data": "Staff login ravi, paused by 10 wrong passwords.",
+  "steps": [
+   "As the owner open Settings > People, press Reset password for ravi and set a temporary one.",
+   "As ravi sign in with it straight away."
+  ],
+  "expected": "Signs in and asks for a new password.",
+  "status": "Pass",
+  "actual": "Signed in at once, new password asked for.",
+  "ms": 204
+ },
+ {
+  "id": "AUTH-11",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "More than 50 sign-in tries from one network in 15 minutes are stopped",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "From one network, try 50 different made-up usernames.",
+   "Try once more."
+  ],
+  "expected": "The 51st try is refused with \"Too many log-in attempts from your network\".",
+  "status": "Pass",
+  "actual": "Stopped at try 48 (the set-up had used 3): \"Too many log-in attempts from your network. Please wait a few minutes.\"",
+  "ms": 440
+ },
+ {
+  "id": "AUTH-12",
+  "area": "Sign-in and passwords",
+  "type": "positive",
+  "severity": "High",
+  "title": "A temporary password must be changed before anything else opens",
+  "data": "A new staff login that has never signed in.",
+  "steps": [
+   "Sign in with the temporary password.",
+   "Try to reach New bill by its address (#new)."
+  ],
+  "expected": "Only the \"Choose your own password\" page works until a new password is saved.",
+  "status": "Pass",
+  "actual": "Refused with \"Please choose a new password first.\", then everything opened.",
+  "ms": 39
+ },
+ {
+  "id": "AUTH-13",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "High",
+  "title": "Weak new passwords are refused with the reason",
+  "data": "Signed in as the owner, on Change password.",
+  "steps": [
+   "Try these new passwords: \"tea cup\" (7 letters), \"password123\", 8 spaces, \"aaaaaaaaa\", and your current password."
+  ],
+  "expected": "Each is refused and the message says why; the old password still works.",
+  "status": "Pass",
+  "actual": "Use at least 8 characters. / That password is too common. Pick something harder to guess. / A password cannot be only spaces. / That password is too easy to guess. / Pick a password different from your current one.",
+  "ms": 50
+ },
+ {
+  "id": "AUTH-14",
+  "area": "Sign-in and passwords",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Password length limits: 8 and 128 letters are accepted, 129 is refused",
+  "data": "A staff login on Change password.",
+  "steps": [
+   "Set an 8-letter password.",
+   "Set a 128-letter one.",
+   "Try a 129-letter one."
+  ],
+  "expected": "First two saved, third refused with the limit named.",
+  "status": "Pass",
+  "actual": "8 and 128 accepted; 129: \"Use at most 128 characters.\"",
+  "ms": 76
+ },
+ {
+  "id": "AUTH-15",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "High",
+  "title": "Changing a password needs the right current one",
+  "data": "Signed in as the owner.",
+  "steps": [
+   "Open Change password.",
+   "Type a wrong current password and a good new one.",
+   "Press Save password."
+  ],
+  "expected": "\"Your current password is not right.\" and nothing changes.",
+  "status": "Pass",
+  "actual": "\"Your current password is not right.\"",
+  "ms": 16
+ },
+ {
+  "id": "AUTH-16",
+  "area": "Sign-in and passwords",
+  "type": "positive",
+  "severity": "High",
+  "title": "Changing the password signs out the other devices, not this one",
+  "data": "The same staff login open on a phone and a laptop.",
+  "steps": [
+   "On the laptop change the password.",
+   "Use the laptop, then the phone."
+  ],
+  "expected": "The laptop goes on working; the phone must sign in again.",
+  "status": "Pass",
+  "actual": "Laptop still signed in, phone signed out.",
+  "ms": 56
+ },
+ {
+  "id": "AUTH-17",
+  "area": "Sign-in and passwords",
+  "type": "positive",
+  "severity": "High",
+  "title": "Sign out really ends the session",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Sign in and copy the session cookie.",
+   "Press Sign out.",
+   "Use the copied cookie."
+  ],
+  "expected": "The old cookie no longer opens anything.",
+  "status": "Pass",
+  "actual": "Refused (sign in again).",
+  "ms": 11
+ },
+ {
+  "id": "AUTH-18",
+  "area": "Sign-in and passwords",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A session lasts 30 days without use, and not longer",
+  "data": "Signed in on a counter device.",
+  "steps": [
+   "Leave the device alone for 29 days and open it.",
+   "On another device, leave it for 31 days."
+  ],
+  "expected": "Still signed in after 29 days; must sign in after 31.",
+  "status": "Pass",
+  "actual": "As expected (the test moved the clock).",
+  "ms": 98
+ },
+ {
+  "id": "AUTH-19",
+  "area": "Sign-in and passwords",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A device used every week stays signed in for months",
+  "data": "Signed in on a counter device.",
+  "steps": [
+   "Open the app once a week for 20 weeks."
+  ],
+  "expected": "Never asked to sign in again.",
+  "status": "Pass",
+  "actual": "Signed in all 20 weeks (the test moved the clock).",
+  "ms": 135
+ },
+ {
+  "id": "AUTH-20",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "High",
+  "title": "The session cookie can't be read by page scripts, and no password comes back",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Sign in with the browser's developer tools open.",
+   "Look at the cookie and at the answer."
+  ],
+  "expected": "The cookie is marked HttpOnly and SameSite=Lax; the answer has no password or its hash.",
+  "status": "Pass",
+  "actual": "HttpOnly, SameSite=Lax; no password in the answer.",
+  "ms": 8
+ },
+ {
+  "id": "AUTH-21",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "Database commands typed as a username or password do nothing",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Type ' OR 1=1 -- as the username and as the password.",
+   "Then sign in normally."
+  ],
+  "expected": "Refused like any wrong sign-in, and the app still works.",
+  "status": "Pass",
+  "actual": "All refused; normal sign-in works.",
+  "ms": 37
+ },
+ {
+  "id": "AUTH-22",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "High",
+  "title": "Another website can't send changes in your name",
+  "data": "Signed in as the owner.",
+  "steps": [
+   "From a page on another website, send a \"new product\" request to this site.",
+   "Send a form that is not JSON."
+  ],
+  "expected": "Both refused; nothing is added.",
+  "status": "Pass",
+  "actual": "Refused: \"This request came from another site and was refused.\" and \"Send the request as JSON.\"",
+  "ms": 3
+ },
+ {
+  "id": "AUTH-23",
+  "area": "Sign-in and passwords",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Hindi letters, emoji and spaces work in a password",
+  "data": "A staff login on Change password.",
+  "steps": [
+   "Set the password \"चाय समोसा ☕ 7 \" (with a space at the end).",
+   "Sign out, sign in with it, then without the last space."
+  ],
+  "expected": "Works exactly as typed; without the space it is refused.",
+  "status": "Pass",
+  "actual": "Works as typed.",
+  "ms": 58
+ },
+ {
+  "id": "AUTH-24",
+  "area": "Sign-in and passwords",
+  "type": "edge",
+  "severity": "Low",
+  "title": "A huge password doesn't slow or crash the site",
+  "data": "A shop with an owner (owner1) and a staff login (ravi), each with their own password.",
+  "steps": [
+   "Paste 10,000 letters as the password.",
+   "Press Sign in.",
+   "Sign in normally."
+  ],
+  "expected": "Refused like any wrong password; normal sign-in works.",
+  "status": "Pass",
+  "actual": "Refused: \"Username or password is incorrect.\"",
+  "ms": 16
+ },
+ {
+  "id": "AUTH-25",
+  "area": "Sign-in and passwords",
+  "type": "negative",
+  "severity": "High",
+  "title": "A switched-off login can't sign in and gets the ordinary message",
+  "data": "Staff login switched off by the owner.",
+  "steps": [
+   "Sign in as that person with the right password."
+  ],
+  "expected": "Refused with \"Username or password is incorrect.\"",
+  "status": "Pass",
+  "actual": "Refused: \"Username or password is incorrect.\"",
+  "ms": 42
+ },
+ {
+  "id": "ADM-01",
+  "area": "Administrator: shops",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Add a shop with a GSTIN",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Type a shop name and GSTIN 27AAPFM5678C1ZV.",
+   "Fill in the owner's login and the database.",
+   "Press Save shop."
+  ],
+  "expected": "The shop gets a Shop ID, its state is taken from the GSTIN (Maharashtra), the database shows Working, and the owner can sign in.",
+  "status": "Pass",
+  "actual": "SH-YQH7YP, Maharashtra (27), database Working, owner signed in.",
+  "ms": 147
+ },
+ {
+  "id": "ADM-02",
+  "area": "Administrator: shops",
+  "type": "positive",
+  "severity": "High",
+  "title": "Add a shop without a GSTIN",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Leave GSTIN empty and pick Madhya Pradesh.",
+   "Fill in the rest and press Save shop."
+  ],
+  "expected": "Saved without a GSTIN.",
+  "status": "Pass",
+  "actual": "Saved, no GSTIN.",
+  "ms": 53
+ },
+ {
+  "id": "ADM-03",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Missing details are named at their boxes",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Press Save shop with every box empty.",
+   "Fill in the shop only and press Save shop."
+  ],
+  "expected": "First the shop name is asked for; then the owner's name, username and password.",
+  "status": "Pass",
+  "actual": "\"Enter a name.\"; then \"Enter a username.\", \"Enter a name.\", \"Enter a password.\"",
+  "ms": 3
+ },
+ {
+  "id": "ADM-04",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "High",
+  "title": "A mistyped GSTIN is refused and the message says what is wrong",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Try GSTINs: one letter short; state code 99; last character changed."
+  ],
+  "expected": "Each refused with its own reason.",
+  "status": "Pass",
+  "actual": "A GSTIN has 15 characters; this has 14. Example: 23ABCDE1234F1Z8. / It starts with 99, which is not a state code. The first two digits are the state, like 23 for Madhya Pradesh. / The last character should be N for this GSTIN, not A. Check the other characters against the GST certificate: one of them may be mistyped.",
+  "ms": 4
+ },
+ {
+  "id": "ADM-05",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "High",
+  "title": "GSTIN and state must agree",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Type GSTIN 27AAPFM5678C1ZV (Maharashtra), then change State to Madhya Pradesh.",
+   "Press Save shop."
+  ],
+  "expected": "Refused: the message names the GSTIN's state.",
+  "status": "Pass",
+  "actual": "\"The GSTIN is registered in Maharashtra (code 27). Pick that state, or check the GSTIN.\"",
+  "ms": 1
+ },
+ {
+  "id": "ADM-06",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "High",
+  "title": "A username already used in any shop can't be used again",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Use OWNER1, which another shop's owner has (typed in capitals).",
+   "Press Save shop."
+  ],
+  "expected": "\"That username is taken.\" and no shop is added.",
+  "status": "Pass",
+  "actual": "\"That username is taken. Pick another. | That username is taken.\"",
+  "ms": 4
+ },
+ {
+  "id": "ADM-07",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "High",
+  "title": "Only Turso addresses are taken as a database",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Try http://example.com, libsql://evil.example.com and libsql://x.turso.io.evil.com as the Database URL."
+  ],
+  "expected": "Each refused with how the address should look.",
+  "status": "Pass",
+  "actual": "All refused: \"It starts with libsql:// and ends with .turso.io\"",
+  "ms": 31
+ },
+ {
+  "id": "ADM-08",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "Two shops can never share a database",
+  "data": "One shop exists; its database address is known.",
+  "steps": [
+   "Add a second shop with the first shop's Database URL."
+  ],
+  "expected": "Refused: \"Another shop already uses this database.\"",
+  "status": "Pass",
+  "actual": "\"Another shop already uses this database. Each shop needs its own.\"",
+  "ms": 8
+ },
+ {
+  "id": "ADM-09",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "A Turso address needs its token",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Type a libsql:// address and leave the token empty."
+  ],
+  "expected": "\"Paste the database token from Turso.\"",
+  "status": "Pass",
+  "actual": "\"Paste the database token from Turso. | Paste the token.\"",
+  "ms": 7
+ },
+ {
+  "id": "ADM-10",
+  "area": "Administrator: shops",
+  "type": "positive",
+  "severity": "High",
+  "title": "A changed shop name and address print on new bills, not on old ones",
+  "data": "A shop with one saved bill.",
+  "steps": [
+   "As the administrator open Manage, change the name to New Name Traders and save.",
+   "As the owner make another bill.",
+   "Open both bills."
+  ],
+  "expected": "The old bill keeps the old name; the new one has the new name.",
+  "status": "Pass",
+  "actual": "Old bill: Gwalior Traders. New bill: New Name Traders.",
+  "ms": 175
+ },
+ {
+  "id": "ADM-11",
+  "area": "Administrator: shops",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Two administrators editing one shop: the second is told, nothing is overwritten",
+  "data": "The same shop open on two computers.",
+  "steps": [
+   "Save a new city on the first.",
+   "Save a new phone on the second without refreshing."
+  ],
+  "expected": "The second save is refused and shows the newest details.",
+  "status": "Pass",
+  "actual": "\"Someone else saved these details a moment ago. The newest values are shown; check them and save again.\"",
+  "ms": 28
+ },
+ {
+  "id": "ADM-12",
+  "area": "Administrator: shops",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Close shop: everyone is signed out and can't sign in; reopening brings all data back",
+  "data": "A shop with stock and a bill; owner and staff signed in.",
+  "steps": [
+   "Press Close shop and confirm.",
+   "Use the owner's and staff's screens, then try to sign in.",
+   "Press Reopen shop and sign in."
+  ],
+  "expected": "All refused while closed; after reopening the bill and stock are as before.",
+  "status": "Pass",
+  "actual": "Signed out and refused while closed; 3 in stock and 1 bill after reopening.",
+  "ms": 172
+ },
+ {
+  "id": "ADM-13",
+  "area": "Administrator: shops",
+  "type": "positive",
+  "severity": "High",
+  "title": "Reset the owner's password",
+  "data": "A shop owner who forgot the password and is still signed in on a phone.",
+  "steps": [
+   "Press Reset owner's password and type a temporary one.",
+   "Try the old password, then the temporary one."
+  ],
+  "expected": "The phone is signed out, the old password is refused, the temporary one works and must be changed.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 108
+ },
+ {
+  "id": "ADM-14",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "High",
+  "title": "The administrator can't read a shop's bills, stock or customers",
+  "data": "Signed in as the administrator.",
+  "steps": [
+   "Try the shop pages by their addresses (#bills, #stock, #customers)."
+  ],
+  "expected": "Refused; only the Shops page opens.",
+  "status": "Pass",
+  "actual": "All six kinds of page refused.",
+  "ms": 7
+ },
+ {
+  "id": "ADM-15",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "A database token is never shown again",
+  "data": "A shop added with a token.",
+  "steps": [
+   "Open Manage and look for the token, also in the page's answers."
+  ],
+  "expected": "Only \"has a token\" is known, never the token.",
+  "status": "Pass",
+  "actual": "Not in any answer; stored encrypted.",
+  "ms": 22
+ },
+ {
+  "id": "ADM-16",
+  "area": "Administrator: shops",
+  "type": "edge",
+  "severity": "High",
+  "title": "GSTIN added later: from then on bills charge GST; old bills stay without",
+  "data": "A shop without a GSTIN, one product at ₹1,000 with 18% GST.",
+  "steps": [
+   "Make a bill for 1 piece.",
+   "As the administrator add GSTIN 23AAPFS1234B1ZN.",
+   "Make the same bill again."
+  ],
+  "expected": "First bill ₹1,000 with no GST. Second: CGST 90 + SGST 90, total ₹1,180.",
+  "status": "Pass",
+  "actual": "First: taxable 1000.00, CGST 0.00, SGST 0.00, IGST 0.00, round off 0.00, total 1000.00. Second: taxable 1000.00, CGST 90.00, SGST 90.00, IGST 0.00, round off 0.00, total 1180.00.",
+  "ms": 142
+ },
+ {
+  "id": "ADM-17",
+  "area": "Administrator: shops",
+  "type": "edge",
+  "severity": "High",
+  "title": "GSTIN taken away: bills stop charging GST and GST bills are refused",
+  "data": "A GST shop with one product at ₹1,000 with 18% GST.",
+  "steps": [
+   "As the administrator empty the GSTIN and save.",
+   "As the owner make a bill."
+  ],
+  "expected": "No GST on the bill (₹1,000).",
+  "status": "Pass",
+  "actual": "taxable 1000.00, CGST 0.00, SGST 0.00, IGST 0.00, round off 0.00, total 1000.00. GST bill refused: \"Add the shop's GSTIN (ask the administrator) before making GST bills.\"",
+  "ms": 140
+ },
+ {
+  "id": "ADM-18",
+  "area": "Administrator: shops",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Hindi names and signs like & and ' work; < and > are refused",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Try the names \"शर्मा ट्रेडर्स\", \"R & D's Store\" and \"<b>Shop</b>\"."
+  ],
+  "expected": "First two saved as typed, the third refused.",
+  "status": "Pass",
+  "actual": "Saved: शर्मा ट्रेडर्स, R & D's Store. Refused: \"The name has characters that are not allowed.\"",
+  "ms": 47
+ },
+ {
+  "id": "ADM-19",
+  "area": "Administrator: shops",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Shop name length: 80 letters accepted, 81 refused",
+  "data": "Signed in as the administrator, on Shops > Add shop, with a new empty database ready.",
+  "steps": [
+   "Try a name of 80 letters, then 81."
+  ],
+  "expected": "First saved whole, second refused.",
+  "status": "Pass",
+  "actual": "80 saved. 81: \"Keep the name to 80 letters or fewer.\"",
+  "ms": 29
+ },
+ {
+  "id": "ADM-20",
+  "area": "Administrator: shops",
+  "type": "negative",
+  "severity": "Low",
+  "title": "A state that is not in the list can't be saved",
+  "data": "The request behind Add shop, sent by hand.",
+  "steps": [
+   "Send the form with state code \"00\", then with the word \"constructor\"."
+  ],
+  "expected": "Both refused with \"Pick the state from the list.\"",
+  "where": "shared/validate.js, checkStateCode; also src/services/invoiceService.js, place of supply",
+  "status": "Pass",
+  "actual": "Both refused.",
+  "ms": 2
+ },
+ {
+  "id": "ROLE-01",
+  "area": "Roles and keeping shops apart",
+  "type": "positive",
+  "severity": "High",
+  "title": "Staff can do the counter work",
+  "data": "Signed in as staff (ravi); the shop has one product with stock.",
+  "steps": [
+   "As staff look at products and stock, add stock, add a customer, make a bill and open the bills list."
+  ],
+  "expected": "All of it works, and the bill shows the staff member's name.",
+  "status": "Pass",
+  "actual": "Bill NG/26-27/0001 by ravi name.",
+  "ms": 138
+ },
+ {
+  "id": "ROLE-02",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "High",
+  "title": "Staff can't change products, correct stock, or open settings, people, activity and GST files",
+  "data": "Signed in as staff (ravi); the shop has one product with stock.",
+  "steps": [
+   "As staff try each of these pages and actions by their address."
+  ],
+  "expected": "Every one is refused.",
+  "status": "Pass",
+  "actual": "All 12 refused.",
+  "ms": 21
+ },
+ {
+  "id": "ROLE-03",
+  "area": "Roles and keeping shops apart",
+  "type": "positive",
+  "severity": "High",
+  "title": "Staff can cancel bills only when the owner allows it",
+  "data": "Signed in as staff (ravi); the shop has one product with stock. One saved bill.",
+  "steps": [
+   "As staff try to cancel the bill.",
+   "As the owner switch on \"Staff can cancel bills\".",
+   "As staff cancel it."
+  ],
+  "expected": "Refused first, then cancelled.",
+  "status": "Pass",
+  "actual": "First \"Only the shop owner can cancel bills.\", then cancelled.",
+  "ms": 27
+ },
+ {
+  "id": "ROLE-04",
+  "area": "Roles and keeping shops apart",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Staff see what stock cost only when the owner allows it",
+  "data": "Signed in as staff (ravi); the shop has one product with stock. Its stock came in at a cost of ₹9,000.",
+  "steps": [
+   "As staff open the product's History.",
+   "As the owner switch on \"Staff see purchase costs\" and look again as staff."
+  ],
+  "expected": "No cost first, then \"cost ₹9,000.00\". The owner always sees it.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 19
+ },
+ {
+  "id": "ROLE-05",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "Without signing in nothing opens",
+  "data": "Not signed in.",
+  "steps": [
+   "Try every page and file of the shop by its address."
+  ],
+  "expected": "Every one asks to sign in.",
+  "status": "Pass",
+  "actual": "All 16 refused.",
+  "ms": 15
+ },
+ {
+  "id": "ROLE-06",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "One shop can't open another shop's bill, product, history or serial numbers",
+  "data": "Two shops. The first has a product, serial-numbered pieces, a customer and a bill. Signed in as the second shop's owner.",
+  "steps": [
+   "Open the first shop's bill, product and history by their exact addresses.",
+   "Search for its serial number."
+  ],
+  "expected": "All \"does not exist\"; the serial is not found.",
+  "status": "Pass",
+  "actual": "All five addresses \"does not exist\"; serial not found.",
+  "ms": 188
+ },
+ {
+  "id": "ROLE-07",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "One shop's lists, search, dashboard and files never show another shop's data",
+  "data": "Two shops. The first has a product, serial-numbered pieces, a customer and a bill. Signed in as the second shop's owner.",
+  "steps": [
+   "Open Bills, Customers, Stock and the dashboard.",
+   "Search for the first shop's customer name.",
+   "Download the GSTR-1 file."
+  ],
+  "expected": "All empty in the second shop.",
+  "status": "Pass",
+  "actual": "All empty; the file has only its headings.",
+  "ms": 7
+ },
+ {
+  "id": "ROLE-08",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "One shop can't bill, change, stock or cancel with another shop's things",
+  "data": "Two shops. The first has a product, serial-numbered pieces, a customer and a bill. Signed in as the second shop's owner.",
+  "steps": [
+   "Send a bill for the first shop's product and customer.",
+   "Try to change its product and customer, add stock to it, and cancel its bill."
+  ],
+  "expected": "All refused; the first shop's stock and bill stay as they were.",
+  "status": "Pass",
+  "actual": "All seven refused (400, 400, 404, 404, 400, 400, 404); first shop unchanged.",
+  "ms": 17
+ },
+ {
+  "id": "ROLE-09",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "One owner can't touch another shop's people",
+  "data": "Two shops. The first has a product, serial-numbered pieces, a customer and a bill. Signed in as the second shop's owner.",
+  "steps": [
+   "Try to reset the password of, switch off and sign out the first shop's staff member."
+  ],
+  "expected": "\"That person is not in your shop.\" each time.",
+  "status": "Pass",
+  "actual": "\"That person is not in your shop.\" three times.",
+  "ms": 5
+ },
+ {
+  "id": "ROLE-10",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "High",
+  "title": "A shop number slipped into a request is ignored",
+  "data": "Two shops. The first has a product, serial-numbered pieces, a customer and a bill. Signed in as the second shop's owner.",
+  "steps": [
+   "Send a new customer with the first shop's number added to the request."
+  ],
+  "expected": "The customer lands in the sender's own shop.",
+  "status": "Pass",
+  "actual": "Saved only in the sender's own shop.",
+  "ms": 5
+ },
+ {
+  "id": "ROLE-11",
+  "area": "Roles and keeping shops apart",
+  "type": "positive",
+  "severity": "High",
+  "title": "Switching off a login signs that person out at once; switching it on lets them back",
+  "data": "Staff member signed in on a device.",
+  "steps": [
+   "As the owner press Switch off login and confirm.",
+   "Use the staff member's device.",
+   "Press Switch login on and sign in as them."
+  ],
+  "expected": "The device is signed out at once; later sign-in works with the same password.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 41
+ },
+ {
+  "id": "ROLE-12",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "High",
+  "title": "An owner can't switch off or demote their own login",
+  "data": "Signed in as the owner.",
+  "steps": [
+   "Send \"switch off\" and \"make staff\" for your own login."
+  ],
+  "expected": "Both refused, so a shop is never left without its owner.",
+  "status": "Pass",
+  "actual": "\"You cannot switch off or demote your own account.\"",
+  "ms": 3
+ },
+ {
+  "id": "ROLE-13",
+  "area": "Roles and keeping shops apart",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "A second owner can be added and can do everything an owner can",
+  "data": "Signed in as the owner, Settings > People.",
+  "steps": [
+   "Add a person with the role Owner.",
+   "Sign in as them, set a password and open Settings."
+  ],
+  "expected": "Settings, Products and GST files open.",
+  "status": "Pass",
+  "actual": "All opened.",
+  "ms": 32
+ },
+ {
+  "id": "ROLE-14",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "High",
+  "title": "A shop owner can't make an administrator",
+  "data": "Signed in as the owner.",
+  "steps": [
+   "Send a new person with the role \"platform_admin\"."
+  ],
+  "expected": "The person is only staff.",
+  "status": "Pass",
+  "actual": "Saved as staff.",
+  "ms": 7
+ },
+ {
+  "id": "ROLE-15",
+  "area": "Roles and keeping shops apart",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Adding a person: a taken or badly formed username is refused",
+  "data": "Signed in as the owner, Settings > People.",
+  "steps": [
+   "Try the usernames \"ravi\" (taken), \"a\", \"has space\" and \"-dash\"."
+  ],
+  "expected": "Each refused at the Username box.",
+  "status": "Pass",
+  "actual": "\"That username is taken.\", \"Use 3 to 40 characters.\", \"Use letters, digits, dots, dashes or underscores, starting with a letter or digit.\", \"Use letters, digits, dots, dashes or underscores, starting with a letter or digit.\"",
+  "ms": 5
+ },
+ {
+  "id": "ROLE-16",
+  "area": "Roles and keeping shops apart",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Sign out devices ends a lost phone's session but keeps the login",
+  "data": "Staff member signed in on two devices.",
+  "steps": [
+   "As the owner press Sign out devices for them.",
+   "Use both devices, then sign in again."
+  ],
+  "expected": "Both signed out; the same password signs in again.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 44
+ },
+ {
+  "id": "PROD-01",
+  "area": "Products and designs",
+  "type": "positive",
+  "severity": "High",
+  "title": "Add a product with a price, HSN, GST rate and two designs",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Type name Pressure Cooker, price 1250.50, HSN 7323, GST 12%, designs \"Red\" and \"Steel\" on separate lines.",
+   "Press Save product."
+  ],
+  "expected": "The product is listed at ₹1,250.50, 12%, with both designs and 0 stock.",
+  "status": "Pass",
+  "actual": "₹1,250.50, 12%, Red and Steel, 0 in stock.",
+  "ms": 82
+ },
+ {
+  "id": "PROD-02",
+  "area": "Products and designs",
+  "type": "positive",
+  "severity": "High",
+  "title": "Every GST rate in the list can be saved",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Add one product for each rate: 0, 0.25, 3, 5, 12, 18, 28 and 40%."
+  ],
+  "expected": "All eight saved with their rate.",
+  "status": "Pass",
+  "actual": "All eight saved.",
+  "ms": 25
+ },
+ {
+  "id": "PROD-03",
+  "area": "Products and designs",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "A GST rate outside the list is refused",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Send a product with 7%."
+  ],
+  "expected": "\"Pick a GST rate.\"",
+  "status": "Pass",
+  "actual": "\"Pick a GST rate.\"",
+  "ms": 2
+ },
+ {
+  "id": "PROD-04",
+  "area": "Products and designs",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Name needed; 100 letters accepted, 101 refused",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Save with an empty name.",
+   "Save with 100 letters, then with 101."
+  ],
+  "expected": "Empty and 101 refused with a true reason, 100 saved whole.",
+  "where": "src/services/catalogService.js, cleanProduct: one message for empty and too long",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 4
+ },
+ {
+  "id": "PROD-05",
+  "area": "Products and designs",
+  "type": "negative",
+  "severity": "High",
+  "title": "Two products can't have the same name, whatever the capitals or extra spaces",
+  "data": "A product named Table Fan.",
+  "steps": [
+   "Add \"TABLE  FAN\" (two spaces)."
+  ],
+  "expected": "\"A product with this name already exists.\"",
+  "status": "Pass",
+  "actual": "\"A product with this name already exists.\"",
+  "ms": 4
+ },
+ {
+  "id": "PROD-06",
+  "area": "Products and designs",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Adding a product with a SKU already used is refused at the right box",
+  "data": "A product with SKU TF-1.",
+  "steps": [
+   "Add another product with SKU TF-1."
+  ],
+  "expected": "Refused, and the message is at the SKU box.",
+  "where": "src/services/catalogService.js, create: a taken SKU is reported on the name box",
+  "status": "Pass",
+  "actual": "\"A product with this SKU already exists.\"",
+  "ms": 4
+ },
+ {
+  "id": "PROD-07",
+  "area": "Products and designs",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Changing a product's SKU to one already used gives a clear message",
+  "data": "Two products, with SKU A-1 and B-1.",
+  "steps": [
+   "Edit the second product and change its SKU to A-1.",
+   "Press Save product."
+  ],
+  "expected": "Refused with a message that this SKU is taken.",
+  "where": "src/services/catalogService.js, update: the database's refusal of a taken SKU is not caught",
+  "status": "Pass",
+  "actual": "\"A product with this SKU already exists. | A product with this SKU already exists.\"",
+  "ms": 8
+ },
+ {
+  "id": "PROD-08",
+  "area": "Products and designs",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "HSN: 4, 6 or 8 digits or empty; nothing else",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Try 8437, 843710, 84371000, empty; then 843, 84371, 84AB."
+  ],
+  "expected": "First four saved, last three refused with the reason.",
+  "status": "Pass",
+  "actual": "An HSN code has 4, 6 or 8 digits; this has 3. Example: 8437. / An HSN code has 4, 6 or 8 digits; this has 5. Example: 8437. / An HSN code has digits only, like 8437.",
+  "ms": 43
+ },
+ {
+  "id": "PROD-09",
+  "area": "Products and designs",
+  "type": "edge",
+  "severity": "High",
+  "title": "Prices as people type them",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Try 1250, 1250.5, 1,250.50, ₹ 99 and 99999999.99."
+  ],
+  "expected": "Saved as 1250.00, 1250.50, 1250.50, 99.00 and 99999999.99.",
+  "status": "Pass",
+  "actual": "1250 → 1250.00, 1250.5 → 1250.50, 1,250.50 → 1250.50, ₹ 99 → 99.00, 99999999.99 → 99999999.99",
+  "ms": 15
+ },
+ {
+  "id": "PROD-10",
+  "area": "Products and designs",
+  "type": "negative",
+  "severity": "High",
+  "title": "Bad prices are refused",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Try -5, abc, 12.505, empty, 100000000 and 1.2.3."
+  ],
+  "expected": "All refused: \"Enter a price like 1250 or 1250.50.\"",
+  "status": "Pass",
+  "actual": "All six refused.",
+  "ms": 6
+ },
+ {
+  "id": "PROD-11",
+  "area": "Products and designs",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Designs: the same one typed twice is kept once; 100 accepted, 101 refused; over 60 letters refused",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Type \"Blue, blue, BLUE, Red\" as designs.",
+   "Try 100, then 101 designs.",
+   "Try one of 61 letters."
+  ],
+  "expected": "Blue and Red only; 100 saved; 101 and the long one refused.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 13
+ },
+ {
+  "id": "PROD-12",
+  "area": "Products and designs",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A design added later with other capitals is not added twice",
+  "data": "A product with the design Blue Star.",
+  "steps": [
+   "Edit the product and add the design \"blue star\".",
+   "Open the product's designs."
+  ],
+  "expected": "Still one Blue Star.",
+  "where": "src/repositories/catalog.js, updateProduct: designs are compared with capitals; adding a product ignores them",
+  "status": "Pass",
+  "actual": "One design.",
+  "ms": 5
+ },
+ {
+  "id": "PROD-13",
+  "area": "Products and designs",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "A new price is used on new bills and never changes old ones",
+  "data": "A product at ₹100 with one saved bill.",
+  "steps": [
+   "Change the price to 150.",
+   "Make a new bill, then open both."
+  ],
+  "expected": "Old bill at 100.00, new one at 150.00.",
+  "status": "Pass",
+  "actual": "Old 100.00, new 150.00.",
+  "ms": 33
+ },
+ {
+  "id": "PROD-14",
+  "area": "Products and designs",
+  "type": "positive",
+  "severity": "High",
+  "title": "A renamed product keeps its old name on old bills",
+  "data": "A product with one saved bill.",
+  "steps": [
+   "Rename the product.",
+   "Open the old bill."
+  ],
+  "expected": "The old bill shows the old name.",
+  "status": "Pass",
+  "actual": "Old bill still says Old Name.",
+  "ms": 19
+ },
+ {
+  "id": "PROD-15",
+  "area": "Products and designs",
+  "type": "positive",
+  "severity": "High",
+  "title": "An inactive product leaves New bill and can't be billed; making it active brings it back with its stock",
+  "data": "A product with 5 in stock.",
+  "steps": [
+   "Edit the product, untick Active and save.",
+   "Look for it on New bill.",
+   "Tick Active again."
+  ],
+  "expected": "Not offered and refused while inactive; back with 5 afterwards.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 19
+ },
+ {
+  "id": "PROD-16",
+  "area": "Products and designs",
+  "type": "negative",
+  "severity": "High",
+  "title": "A design with stock can't be switched off; an empty one can",
+  "data": "A product with designs Red (3 in stock) and Green (0).",
+  "steps": [
+   "Untick Red and save.",
+   "Untick Green and save."
+  ],
+  "expected": "Red refused with the reason; Green switched off.",
+  "status": "Pass",
+  "actual": "Red: \"\"Red\" still has stock. Sell or correct it to zero before switching it off.\"",
+  "ms": 10
+ },
+ {
+  "id": "PROD-17",
+  "area": "Products and designs",
+  "type": "edge",
+  "severity": "High",
+  "title": "Serial-number tracking can change only while stock is 0",
+  "data": "A product with 2 in stock, and one with 0.",
+  "steps": [
+   "Tick \"Track each piece by its serial number\" on each and save."
+  ],
+  "expected": "Refused for the first with how to fix it; saved for the second.",
+  "status": "Pass",
+  "actual": "\"This product has stock, so this can't change now. Sell it, or take it off with Stock > Correct stock, until it shows 0; then change this.\"",
+  "ms": 18
+ },
+ {
+  "id": "PROD-18",
+  "area": "Products and designs",
+  "type": "edge",
+  "severity": "High",
+  "title": "Two people editing one product: the second is told and sees the newest values",
+  "data": "The same product open on two devices.",
+  "steps": [
+   "Save a new price on the first.",
+   "Save a new name on the second without refreshing."
+  ],
+  "expected": "Second save refused; the newest price is shown; the first change is kept.",
+  "status": "Pass",
+  "actual": "\"Someone else changed this product a moment ago. The newest values are shown; check them and save again.\"",
+  "ms": 9
+ },
+ {
+  "id": "PROD-19",
+  "area": "Products and designs",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "\"Product listing\" off: nobody can add or change products",
+  "data": "Signed in as the owner; the switch turned off in Settings.",
+  "steps": [
+   "Try to add a product.",
+   "Try to edit one."
+  ],
+  "expected": "Both refused, and the message names the switch.",
+  "status": "Pass",
+  "actual": "\"Product changes are switched off. Turn on \"Product listing\" in Settings first.\"",
+  "ms": 10
+ },
+ {
+  "id": "PROD-20",
+  "area": "Products and designs",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Hindi product names are kept exactly",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Add \"आटा चक्की (बड़ी)\" with the design \"नीला\"."
+  ],
+  "expected": "Saved and shown exactly so.",
+  "status": "Pass",
+  "actual": "आटा चक्की (बड़ी)",
+  "ms": 15
+ },
+ {
+  "id": "PROD-21",
+  "area": "Products and designs",
+  "type": "edge",
+  "severity": "Low",
+  "title": "\"Warn me below\": decimals accepted, words refused",
+  "data": "Signed in as the owner, on Products > Add product.",
+  "steps": [
+   "Try 2.5, then \"few\"."
+  ],
+  "expected": "2.5 saved; \"few\" refused.",
+  "status": "Pass",
+  "actual": "\"Enter a number, or leave it empty.\"",
+  "ms": 8
+ },
+ {
+  "id": "PROD-22",
+  "area": "Products and designs",
+  "type": "edge",
+  "severity": "Low",
+  "title": "A switched-off design comes back when it is added again",
+  "data": "A product with the design Green switched off.",
+  "steps": [
+   "Edit the product and add the design \"Green\"."
+  ],
+  "expected": "Green is active again, not a second Green.",
+  "status": "Pass",
+  "actual": "Active again.",
+  "ms": 9
+ },
+ {
+  "id": "STK-01",
+  "area": "Stock in, corrections and history",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Add stock received",
+  "data": "A product without serial numbers, 0 in stock. On Stock > Add stock received.",
+  "steps": [
+   "Type supplier Maker Ltd, bill no. M-7, quantity 12, cost 450.",
+   "Press Save stock.",
+   "Open the product's History."
+  ],
+  "expected": "12 in stock; history shows +12, Maker Ltd, M-7, cost ₹450.00 and stock after 12.",
+  "status": "Pass",
+  "actual": "12 in stock; +12, Maker Ltd, M-7, cost 450.00.",
+  "ms": 101
+ },
+ {
+  "id": "STK-02",
+  "area": "Stock in, corrections and history",
+  "type": "positive",
+  "severity": "High",
+  "title": "One delivery with several products and designs",
+  "data": "Two products, one with designs Red and Blue.",
+  "steps": [
+   "Add three lines: product one 5, product two Red 2, Blue 3.",
+   "Press Save stock."
+  ],
+  "expected": "Each design has its own number; product two shows 5 in all.",
+  "status": "Pass",
+  "actual": "Blue 3, Red 2, total 5; the other product 5.",
+  "ms": 16
+ },
+ {
+  "id": "STK-03",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Part quantities, like 2.5 kg",
+  "data": "A product sold by Kg.",
+  "steps": [
+   "Add 2.5, then 0.125."
+  ],
+  "expected": "2.625 in stock.",
+  "status": "Pass",
+  "actual": "2.625",
+  "ms": 11
+ },
+ {
+  "id": "STK-04",
+  "area": "Stock in, corrections and history",
+  "type": "negative",
+  "severity": "High",
+  "title": "Bad quantities are refused",
+  "data": "A product without serial numbers, 0 in stock. On Stock > Add stock received.",
+  "steps": [
+   "Try 0, -1, abc, empty, 2.5555 and 100001."
+  ],
+  "expected": "All refused, stock stays 0.",
+  "status": "Pass",
+  "actual": "All six refused; 100,000 in one go is the most and is accepted.",
+  "ms": 14
+ },
+ {
+  "id": "STK-05",
+  "area": "Stock in, corrections and history",
+  "type": "positive",
+  "severity": "High",
+  "title": "Serial numbers: the quantity is counted from them",
+  "data": "A product tracked by serial number, 0 in stock. On Stock > Add stock received.",
+  "steps": [
+   "Type SN1, SN2 and SN3 on separate lines.",
+   "Press Save stock."
+  ],
+  "expected": "3 in stock, each piece listed.",
+  "status": "Pass",
+  "actual": "SN1, SN2, SN3; 3 in stock.",
+  "ms": 9
+ },
+ {
+  "id": "STK-06",
+  "area": "Stock in, corrections and history",
+  "type": "negative",
+  "severity": "High",
+  "title": "The same serial number twice in one delivery is refused",
+  "data": "A product tracked by serial number, 0 in stock. On Stock > Add stock received.",
+  "steps": [
+   "Type SN1, SN2, SN1."
+  ],
+  "expected": "\"Serial SN1 is entered twice.\" and nothing is saved.",
+  "status": "Pass",
+  "actual": "\"Serial SN1 is entered twice.\"",
+  "ms": 7
+ },
+ {
+  "id": "STK-07",
+  "area": "Stock in, corrections and history",
+  "type": "negative",
+  "severity": "High",
+  "title": "A serial number already in stock or already sold is refused",
+  "data": "SN1 in stock and SN2 sold.",
+  "steps": [
+   "Add stock with SN1, then with SN2."
+  ],
+  "expected": "Both refused, naming the serial.",
+  "status": "Pass",
+  "actual": "\"These serial numbers are already in stock or sold: SN1.\"",
+  "ms": 42
+ },
+ {
+  "id": "STK-08",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "The same serial number typed in small and capital letters is one piece",
+  "data": "A product tracked by serial number, 0 in stock. On Stock > Add stock received. SN9 already in stock.",
+  "steps": [
+   "Add stock with \"sn9\"."
+  ],
+  "expected": "Refused: that piece is already in stock (New bill also treats them as the same when you search).",
+  "where": "src/repositories/catalog.js, serialsTaken compares capitals; unitBySerial does not",
+  "status": "Pass",
+  "actual": "\"These serial numbers are already in stock or sold: SN9.\"",
+  "ms": 10
+ },
+ {
+  "id": "STK-09",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Two different products may have the same serial number",
+  "data": "Two products tracked by serial number.",
+  "steps": [
+   "Add SN1 to each."
+  ],
+  "expected": "Both saved.",
+  "status": "Pass",
+  "actual": "Both saved.",
+  "ms": 70
+ },
+ {
+  "id": "STK-10",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "500 serial numbers in one go are accepted, 501 refused",
+  "data": "A product tracked by serial number, 0 in stock. On Stock > Add stock received.",
+  "steps": [
+   "Paste 500 serial numbers and save.",
+   "Paste 501 more."
+  ],
+  "expected": "500 saved; 501 refused with the limit named.",
+  "where": "src/services/catalogService.js, addStock: the message only says to enter each serial number",
+  "status": "Pass",
+  "actual": "\"Line 1: at most 500 serial numbers in one line. Split the delivery into more lines.\"",
+  "ms": 24
+ },
+ {
+  "id": "STK-11",
+  "area": "Stock in, corrections and history",
+  "type": "negative",
+  "severity": "High",
+  "title": "One bad line: nothing of the delivery is saved",
+  "data": "Two products.",
+  "steps": [
+   "Add 5 of the first and \"abc\" of the second.",
+   "Press Save stock."
+  ],
+  "expected": "Refused naming line 2; the first product's stock stays 0.",
+  "status": "Pass",
+  "actual": "\"Line 2: enter a quantity above zero.\"; nothing saved.",
+  "ms": 99
+ },
+ {
+  "id": "STK-12",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Supplier's bill date: today and past days yes; future, impossible and very old days no",
+  "data": "A product without serial numbers, 0 in stock. On Stock > Add stock received.",
+  "steps": [
+   "Try today, 01/04/2026, tomorrow, 31/02/2026 and 31/12/1999."
+  ],
+  "expected": "First two saved, last three refused with the reason.",
+  "status": "Pass",
+  "actual": "The supplier's bill date is after today (25/12/2026). Pick today or an earlier day. / The supplier's bill date is not a real date. Pick it from the calendar. / The supplier's bill date is too far back. Check the year.",
+  "ms": 31
+ },
+ {
+  "id": "STK-13",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "High",
+  "title": "The same delivery sent twice by a slow or broken connection is added once",
+  "data": "A product without serial numbers, 0 in stock. On Stock > Add stock received.",
+  "steps": [
+   "Type quantity 10.",
+   "Press Save stock; the connection drops before the answer comes.",
+   "Press Save stock again."
+  ],
+  "expected": "10 in stock, as bills do it: a repeated save returns the first one.",
+  "where": "src/services/catalogService.js, addStock and client/src/pages/Stock.jsx: no key to recognise a repeated save, as New bill has (clientKey)",
+  "status": "Pass",
+  "actual": "10 in stock.",
+  "ms": 10
+ },
+ {
+  "id": "STK-14",
+  "area": "Stock in, corrections and history",
+  "type": "positive",
+  "severity": "High",
+  "title": "Correct stock after a count",
+  "data": "A product with 10 in stock. On Stock > Correct stock.",
+  "steps": [
+   "Change -2 with the reason \"Recount\".",
+   "Change 3 with the reason \"Found in back room\"."
+  ],
+  "expected": "8, then 11; history shows both with name and reason.",
+  "status": "Pass",
+  "actual": "8, then 11; both in history.",
+  "ms": 17
+ },
+ {
+  "id": "STK-15",
+  "area": "Stock in, corrections and history",
+  "type": "negative",
+  "severity": "High",
+  "title": "A correction can't take stock below zero",
+  "data": "A product with 2 in stock.",
+  "steps": [
+   "Change -3."
+  ],
+  "expected": "\"That would take … below zero.\" and 2 stay.",
+  "status": "Pass",
+  "actual": "\"That would take S15 below zero.\"",
+  "ms": 11
+ },
+ {
+  "id": "STK-16",
+  "area": "Stock in, corrections and history",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "A correction needs a reason and a real number",
+  "data": "A product with 5 in stock.",
+  "steps": [
+   "Try without a reason, then with 0, abc and empty."
+  ],
+  "expected": "All refused.",
+  "status": "Pass",
+  "actual": "\"Write the reason for this change.\"; numbers refused too.",
+  "ms": 15
+ },
+ {
+  "id": "STK-17",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "High",
+  "title": "Damaged goods always come off, with or without a minus sign",
+  "data": "A product with 10 in stock.",
+  "steps": [
+   "Choose Damaged and type 2.",
+   "Choose Damaged and type -3."
+  ],
+  "expected": "8, then 5.",
+  "status": "Pass",
+  "actual": "8, then 5.",
+  "ms": 20
+ },
+ {
+  "id": "STK-18",
+  "area": "Stock in, corrections and history",
+  "type": "positive",
+  "severity": "High",
+  "title": "Take one serial-numbered piece off as damaged",
+  "data": "SN1 and SN2 in stock.",
+  "steps": [
+   "Correct stock: choose Damaged, tick SN1, type a reason and save.",
+   "Look at New bill."
+  ],
+  "expected": "1 in stock; only SN2 can be picked, and SN1 can't be sold.",
+  "status": "Pass",
+  "actual": "SN2 left; SN1 refused.",
+  "ms": 18
+ },
+ {
+  "id": "STK-19",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A serial-numbered piece taken off by mistake can be put back",
+  "data": "SN1 in stock.",
+  "steps": [
+   "Correct stock: tick SN1 and save, by mistake.",
+   "Add stock received with SN1."
+  ],
+  "expected": "SN1 is in stock again.",
+  "where": "src/repositories/catalog.js, serialsTaken counts removed pieces as taken; no way to bring one back",
+  "status": "Pass",
+  "actual": "In stock again.",
+  "ms": 62
+ },
+ {
+  "id": "STK-20",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "History longer than 50 changes can be read to its beginning",
+  "data": "A product with 60 stock changes.",
+  "steps": [
+   "Open its History.",
+   "Go back to the first change."
+  ],
+  "expected": "All 60 can be reached, 50 at a time.",
+  "status": "Pass",
+  "actual": "The server gives 50 and then the other 10. Whether the screen has a button for it is case UI-HIST-01.",
+  "ms": 325
+ },
+ {
+  "id": "STK-21",
+  "area": "Stock in, corrections and history",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Cost per unit: a word is refused, empty is fine",
+  "data": "A product without serial numbers, 0 in stock. On Stock > Add stock received.",
+  "steps": [
+   "Type cost \"cheap\".",
+   "Leave cost empty."
+  ],
+  "expected": "First refused, second saved.",
+  "status": "Pass",
+  "actual": "\"Line 1: enter the cost like 1250.50.\"",
+  "ms": 7
+ },
+ {
+  "id": "STK-22",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "Low",
+  "title": "100 lines in one delivery accepted, 101 refused",
+  "data": "One product.",
+  "steps": [
+   "Send a delivery of 100 lines, then of 101."
+  ],
+  "expected": "First saved, second refused.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 20
+ },
+ {
+  "id": "STK-23",
+  "area": "Stock in, corrections and history",
+  "type": "positive",
+  "severity": "High",
+  "title": "The history always adds up to the stock shown",
+  "data": "A product with stock added, sold, cancelled, corrected and damaged.",
+  "steps": [
+   "Add 20, sell 6, cancel that bill, sell 4, correct +1, damaged 2.",
+   "Add up the History by hand."
+  ],
+  "expected": "20 − 6 + 6 − 4 + 1 − 2 = 15, and the stock shows 15.",
+  "status": "Pass",
+  "actual": "+20, −6, +6, −4, +1, −2 = 15; stock 15.",
+  "ms": 35
+ },
+ {
+  "id": "CUST-01",
+  "area": "Customers",
+  "type": "positive",
+  "severity": "High",
+  "title": "Add a customer with a GSTIN; the state comes from it",
+  "data": "Signed in, on Customers > Add customer with GSTIN.",
+  "steps": [
+   "Type the name Verma Agencies and GSTIN 27AAPFM5678C1ZV.",
+   "Press Save customer."
+  ],
+  "expected": "Listed under With GSTIN, state Maharashtra.",
+  "status": "Pass",
+  "actual": "Maharashtra (27), with GSTIN.",
+  "ms": 88
+ },
+ {
+  "id": "CUST-02",
+  "area": "Customers",
+  "type": "positive",
+  "severity": "High",
+  "title": "Add a customer without a GSTIN",
+  "data": "On Customers > Without GSTIN > Add customer.",
+  "steps": [
+   "Type Sunita Devi, state Rajasthan, phone 98765 43210.",
+   "Press Save customer."
+  ],
+  "expected": "Listed under Without GSTIN only.",
+  "status": "Pass",
+  "actual": "In the list without GSTIN only.",
+  "ms": 6
+ },
+ {
+  "id": "CUST-03",
+  "area": "Customers",
+  "type": "negative",
+  "severity": "High",
+  "title": "A customer with GSTIN needs a valid one",
+  "data": "Signed in, on Customers > Add customer with GSTIN.",
+  "steps": [
+   "Try no GSTIN, one of 14 characters, one with a wrong last character and one starting 99."
+  ],
+  "expected": "Each refused with its own reason.",
+  "status": "Pass",
+  "actual": "Enter the GSTIN, like 23ABCDE1234F1Z8. / A GSTIN has 15 characters; this has 14. Example: 23ABCDE1234F1Z8. / The last character should be N for this GSTIN, not 1. Check the other characters against the GST certificate: one of them may be mistyped. / It starts with 99, which is not a state code. The first two digits are the state, like 23 for Madhya Pradesh.",
+  "ms": 5
+ },
+ {
+  "id": "CUST-04",
+  "area": "Customers",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "GSTIN typed in small letters with spaces is understood",
+  "data": "Signed in, on Customers > Add customer with GSTIN.",
+  "steps": [
+   "Type a valid GSTIN in small letters, with spaces between its parts."
+  ],
+  "expected": "Saved in capitals without spaces.",
+  "status": "Pass",
+  "actual": "Saved clean.",
+  "ms": 2
+ },
+ {
+  "id": "CUST-05",
+  "area": "Customers",
+  "type": "negative",
+  "severity": "High",
+  "title": "The same GSTIN can't be added twice",
+  "data": "A customer with some GSTIN.",
+  "steps": [
+   "Add another customer with the same GSTIN."
+  ],
+  "expected": "\"A customer with this GSTIN is already in the book.\"",
+  "status": "Pass",
+  "actual": "\"A customer with this GSTIN is already in the book.\"",
+  "ms": 3
+ },
+ {
+  "id": "CUST-06",
+  "area": "Customers",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Phone numbers: mobiles, landlines with STD code and +91 are fine; short, foreign and wordy ones are not",
+  "data": "Adding a customer without a GSTIN.",
+  "steps": [
+   "Try 9876543210, +91 98765 43210, 0751 2345678, empty; then 98765, +1 415 555 0100, \"call me\"."
+  ],
+  "expected": "First four saved, last three refused with the reason.",
+  "status": "Pass",
+  "actual": "An Indian phone number has 10 digits (a landline counts its STD code); this has 5. Mobile like 98765 43210, landline like 0751 2345678. / Only Indian numbers are taken. Start with +91, or leave the country code out. / Use digits only (spaces and dashes are fine), like 98765 43210.",
+  "ms": 13
+ },
+ {
+  "id": "CUST-07",
+  "area": "Customers",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Names: Hindi and & fine; empty, < > and 81 letters refused",
+  "data": "Adding a customer without a GSTIN.",
+  "steps": [
+   "Try \"राम & सन्स\", 80 letters; then empty, \"<Ram>\" and 81 letters."
+  ],
+  "expected": "First two saved, last three refused.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 8
+ },
+ {
+  "id": "CUST-08",
+  "area": "Customers",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Editing a customer never changes a saved bill",
+  "data": "A customer with GSTIN and one saved bill.",
+  "steps": [
+   "Change the customer's name and address.",
+   "Open the old bill, then make a new one."
+  ],
+  "expected": "Old bill keeps the old name; the new one has the new name.",
+  "status": "Pass",
+  "actual": "Old bill: Before Name. New bill: After Name.",
+  "ms": 26
+ },
+ {
+  "id": "CUST-09",
+  "area": "Customers",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Two people editing one customer: the second is told",
+  "data": "The same customer open on two devices.",
+  "steps": [
+   "Save a city on the first.",
+   "Save a phone on the second."
+  ],
+  "expected": "Second save refused, newest details shown.",
+  "status": "Pass",
+  "actual": "\"Someone else changed this customer a moment ago. The newest details are shown; check them and save again.\"",
+  "ms": 11
+ },
+ {
+  "id": "CUST-10",
+  "area": "Customers",
+  "type": "positive",
+  "severity": "High",
+  "title": "Find a customer by the start of the name or the whole GSTIN",
+  "data": "A customer Gupta Electricals.",
+  "steps": [
+   "Search \"gup\", then the full GSTIN in small letters."
+  ],
+  "expected": "Found both times.",
+  "status": "Pass",
+  "actual": "Found both times.",
+  "ms": 5
+ },
+ {
+  "id": "CUST-11",
+  "area": "Customers",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Find a customer by the second word of the name",
+  "data": "A customer Ramesh Chouhan. On New bill or Customers.",
+  "steps": [
+   "Search \"chouhan\"."
+  ],
+  "expected": "Ramesh Chouhan is found, as products are found by any word.",
+  "where": "src/repositories/customers.js, list: only the start of the whole name is matched",
+  "status": "Pass",
+  "actual": "Found.",
+  "ms": 3
+ },
+ {
+  "id": "CUST-12",
+  "area": "Customers",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Find a customer by phone number",
+  "data": "A customer without GSTIN, phone 91111 22222.",
+  "steps": [
+   "Search 9111122222 on New bill."
+  ],
+  "expected": "The customer is found (shopkeepers know regulars by their number).",
+  "where": "src/repositories/customers.js, list: the comment says \"a GSTIN or phone exactly\", but phone is not searched",
+  "status": "Pass",
+  "actual": "Found.",
+  "ms": 4
+ },
+ {
+  "id": "CUST-13",
+  "area": "Customers",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Signs like %, _ and ' in the search are plain letters, and database commands do nothing",
+  "data": "Some customers.",
+  "steps": [
+   "Search \"%\", \"_\", \"' OR 1=1 --\"."
+  ],
+  "expected": "Nothing found; no error.",
+  "status": "Pass",
+  "actual": "Nothing found, list intact.",
+  "ms": 10
+ },
+ {
+  "id": "CUST-14",
+  "area": "Customers",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "With more than 50 customers every one can be listed",
+  "data": "60 customers without GSTIN, 55 of them called \"Ravi Kumar\".",
+  "steps": [
+   "Go through the list page by page."
+  ],
+  "expected": "All 60 are reached.",
+  "where": "src/repositories/customers.js, list: pages continue after the last NAME, so others with the same name are skipped",
+  "status": "Pass",
+  "actual": "All 70 reached.",
+  "ms": 192
+ },
+ {
+  "id": "CUST-15",
+  "area": "Customers",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "The state must be one from the list",
+  "data": "Adding a customer without a GSTIN.",
+  "steps": [
+   "Send state code 99."
+  ],
+  "expected": "\"Pick the state from the list.\"",
+  "status": "Pass",
+  "actual": "\"Pick the state from the list.\"",
+  "ms": 2
+ },
+ {
+  "id": "BILL-01",
+  "area": "New bill: GST and amounts",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Same state: CGST and SGST",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹1,000 with 18% GST; a customer with a Madhya Pradesh GSTIN.",
+  "steps": [
+   "New bill > Customer with GSTIN; pick the customer.",
+   "Add the product, quantity 2.",
+   "Press Save bill."
+  ],
+  "expected": "By hand: 2 × 1,000 = 2,000.00; CGST 9% = 180.00; SGST 9% = 180.00; total 2,360.00. Number starts GST/.",
+  "status": "Pass",
+  "actual": "GST/26-27/0001: taxable 2000.00, CGST 180.00, SGST 180.00, IGST 0.00, round off 0.00, total 2360.00",
+  "ms": 115
+ },
+ {
+  "id": "BILL-02",
+  "area": "New bill: GST and amounts",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Another state: IGST",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹1,000 with 18% GST; a customer with a Maharashtra GSTIN.",
+  "steps": [
+   "Bill 2 pieces to that customer."
+  ],
+  "expected": "By hand: 2,000.00 + IGST 18% 360.00 = 2,360.00; no CGST or SGST.",
+  "status": "Pass",
+  "actual": "taxable 2000.00, CGST 0.00, SGST 0.00, IGST 360.00, round off 0.00, total 2360.00",
+  "ms": 14
+ },
+ {
+  "id": "BILL-03",
+  "area": "New bill: GST and amounts",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Customer without GSTIN: GST is still charged",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹1,000 with 18% GST.",
+  "steps": [
+   "New bill > Customer without GSTIN, leave Cash customer.",
+   "Add 1 piece and save."
+  ],
+  "expected": "1,000.00 + 90.00 + 90.00 = 1,180.00; number starts NG/; it is a tax invoice.",
+  "status": "Pass",
+  "actual": "NG/26-27/0001: taxable 1000.00, CGST 90.00, SGST 90.00, IGST 0.00, round off 0.00, total 1180.00",
+  "ms": 17
+ },
+ {
+  "id": "BILL-04",
+  "area": "New bill: GST and amounts",
+  "type": "positive",
+  "severity": "High",
+  "title": "Every GST rate gives the right tax",
+  "data": "A GST shop in Madhya Pradesh. Eight products at ₹1,000, one for each rate.",
+  "steps": [
+   "Bill one piece of each on its own bill to a cash customer."
+  ],
+  "expected": "CGST = SGST, on 1,000: 0% 0; 0.25% 1.25; 3% 15; 5% 25; 12% 60; 18% 90; 28% 140; 40% 200. Totals to the rupee: 1000, 1003 (from 1002.50), 1030, 1050, 1120, 1180, 1280, 1400.",
+  "status": "Pass",
+  "actual": "0%: 0.00 + 0.00 → 1000.00; 0.25%: 1.25 + 1.25 → 1003.00; 3%: 15.00 + 15.00 → 1030.00; 5%: 25.00 + 25.00 → 1050.00; 12%: 60.00 + 60.00 → 1120.00; 18%: 90.00 + 90.00 → 1180.00; 28%: 140.00 + 140.00 → 1280.00; 40%: 200.00 + 200.00 → 1400.00",
+  "ms": 93
+ },
+ {
+  "id": "BILL-05",
+  "area": "New bill: GST and amounts",
+  "type": "positive",
+  "severity": "High",
+  "title": "Several rates on one bill are taxed line by line",
+  "data": "A GST shop in Madhya Pradesh. Products at ₹1,000 with 5% and with 18%.",
+  "steps": [
+   "Put one piece of each on one bill."
+  ],
+  "expected": "CGST 25 + 90 = 115.00, SGST 115.00, taxable 2,000.00, total 2,230.00.",
+  "status": "Pass",
+  "actual": "taxable 2000.00, CGST 115.00, SGST 115.00, IGST 0.00, round off 0.00, total 2230.00",
+  "ms": 18
+ },
+ {
+  "id": "BILL-06",
+  "area": "New bill: GST and amounts",
+  "type": "edge",
+  "severity": "High",
+  "title": "Paise are rounded properly and the total goes to the nearest rupee",
+  "data": "A GST shop in Madhya Pradesh. Products at ₹10,338.98 (18%), ₹99.99 (5%) and ₹100.20 (0%).",
+  "steps": [
+   "Bill one piece of each on its own bill."
+  ],
+  "expected": "By hand: 10,338.98 + 930.51 + 930.51 = 12,200.00. 99.99 + 2.50 + 2.50 = 104.99, round off +0.01, 105.00. 100.20, round off −0.20, 100.00.",
+  "status": "Pass",
+  "actual": "taxable 10338.98, CGST 930.51, SGST 930.51, IGST 0.00, round off 0.00, total 12200.00. taxable 99.99, CGST 2.50, SGST 2.50, IGST 0.00, round off 0.01, total 105.00. taxable 100.20, CGST 0.00, SGST 0.00, IGST 0.00, round off -0.20, total 100.00",
+  "ms": 60
+ },
+ {
+  "id": "BILL-07",
+  "area": "New bill: GST and amounts",
+  "type": "positive",
+  "severity": "High",
+  "title": "Price that includes GST is split back",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹118 including 18% GST, and one at ₹1,050 including 5%.",
+  "steps": [
+   "Bill one of the first to a cash customer.",
+   "Bill one of the second with place of supply Maharashtra."
+  ],
+  "expected": "100.00 + 9.00 + 9.00 = 118.00. Second: 1,000.00 + IGST 50.00 = 1,050.00.",
+  "status": "Pass",
+  "actual": "taxable 100.00, CGST 9.00, SGST 9.00, IGST 0.00, round off 0.00, total 118.00; taxable 1000.00, CGST 0.00, SGST 0.00, IGST 50.00, round off 0.00, total 1050.00",
+  "ms": 17
+ },
+ {
+  "id": "BILL-08",
+  "area": "New bill: GST and amounts",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "An inclusive price that doesn't divide evenly still comes to the price asked",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹100 including 18% GST.",
+  "steps": [
+   "Bill 1 piece, then 3."
+  ],
+  "expected": "Totals ₹100 and ₹300, the difference shown as round off (at most 2 paise).",
+  "status": "Pass",
+  "actual": "taxable 84.75, CGST 7.63, SGST 7.63, IGST 0.00, round off -0.01, total 100.00; taxable 254.24, CGST 22.88, SGST 22.88, IGST 0.00, round off 0.00, total 300.00",
+  "ms": 12
+ },
+ {
+  "id": "BILL-09",
+  "area": "New bill: GST and amounts",
+  "type": "positive",
+  "severity": "High",
+  "title": "A line discount comes off before GST",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹1,000 with 18% GST.",
+  "steps": [
+   "Bill 1 piece with 10 in Disc %."
+  ],
+  "expected": "900.00 + 81.00 + 81.00 = 1,062.00.",
+  "status": "Pass",
+  "actual": "taxable 900.00, CGST 81.00, SGST 81.00, IGST 0.00, round off 0.00, total 1062.00",
+  "ms": 9
+ },
+ {
+  "id": "BILL-10",
+  "area": "New bill: GST and amounts",
+  "type": "edge",
+  "severity": "High",
+  "title": "Discounts with decimals, like 1.1% or 4.35%",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹1,000 with 18% GST; Line discounts on.",
+  "steps": [
+   "Bill 1 piece with 1.1 in Disc %.",
+   "Do the same with 2.2, 4.35 and 12.5."
+  ],
+  "expected": "1.1%: 989.00 + 89.01 + 89.01 = 1,167.02, total 1,167.00. All four save.",
+  "where": "src/services/invoiceService.js, create: Math.round(d * 100) !== d * 100 fails for 1.1 because the computer makes it 110.00000000000001",
+  "status": "Pass",
+  "actual": "All saved.",
+  "ms": 23
+ },
+ {
+  "id": "BILL-11",
+  "area": "New bill: GST and amounts",
+  "type": "negative",
+  "severity": "High",
+  "title": "Bad discounts are refused",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹1,000.",
+  "steps": [
+   "Try 101, -5, abc and 12.345 in Disc %."
+  ],
+  "expected": "All refused, naming the line; nothing saved.",
+  "status": "Pass",
+  "actual": "\"Line 1: a discount is a percent from 0 to 100, with at most 2 decimals, like 2.5.\"",
+  "ms": 12
+ },
+ {
+  "id": "BILL-12",
+  "area": "New bill: GST and amounts",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A 100% discount makes a free item with no tax",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹1,000 with 18% GST.",
+  "steps": [
+   "Bill 1 piece with 100 in Disc %."
+  ],
+  "expected": "Total 0.00, no GST, and the piece leaves stock.",
+  "status": "Pass",
+  "actual": "taxable 0.00, CGST 0.00, SGST 0.00, IGST 0.00, round off 0.00, total 0.00; stock 99.",
+  "ms": 11
+ },
+ {
+  "id": "BILL-13",
+  "area": "New bill: GST and amounts",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Line discounts switched off: a discount can't be slipped in",
+  "data": "A GST shop in Madhya Pradesh. The switch Line discounts is off.",
+  "steps": [
+   "Send a bill with a 10% discount."
+  ],
+  "expected": "Refused with \"Discounts are switched off for this shop.\"",
+  "status": "Pass",
+  "actual": "\"Discounts are switched off for this shop.\"",
+  "ms": 13
+ },
+ {
+  "id": "BILL-14",
+  "area": "New bill: GST and amounts",
+  "type": "edge",
+  "severity": "High",
+  "title": "Part quantities: 2.5 kg",
+  "data": "A GST shop in Madhya Pradesh. Flour at ₹40 a Kg with 5% GST.",
+  "steps": [
+   "Bill 2.5."
+  ],
+  "expected": "2.5 × 40 = 100.00 + 2.50 + 2.50 = 105.00; stock 97.5.",
+  "status": "Pass",
+  "actual": "taxable 100.00, CGST 2.50, SGST 2.50, IGST 0.00, round off 0.00, total 105.00; stock 97.5.",
+  "ms": 19
+ },
+ {
+  "id": "BILL-15",
+  "area": "New bill: GST and amounts",
+  "type": "negative",
+  "severity": "High",
+  "title": "Bad quantities are refused",
+  "data": "A GST shop in Madhya Pradesh. A product.",
+  "steps": [
+   "Try 0, -1, empty, abc and 1.2345."
+  ],
+  "expected": "All refused: \"enter a quantity above zero\".",
+  "status": "Pass",
+  "actual": "\"Line 1: enter a quantity above zero.\"",
+  "ms": 47
+ },
+ {
+  "id": "BILL-16",
+  "area": "New bill: GST and amounts",
+  "type": "edge",
+  "severity": "High",
+  "title": "The rate can be changed on the bill; bad rates are refused",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹100 with 18% GST.",
+  "steps": [
+   "Bill with rate 80, then with rate 0.",
+   "Try rates abc, -5 and 10.555."
+  ],
+  "expected": "80.00 and 0.00 used; the bad ones refused; the product's own price stays 100.",
+  "status": "Pass",
+  "actual": "80.00 and 0.00 used. Bad ones: \"Line 1: enter the rate like 1250 or 1250.50.\"",
+  "ms": 39
+ },
+ {
+  "id": "BILL-17",
+  "area": "New bill: GST and amounts",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Very large bills are exact to the paisa",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹12,34,567.89 with 18% GST.",
+  "steps": [
+   "Bill 10 pieces."
+  ],
+  "expected": "1,23,45,678.90 + CGST 11,11,111.10 + SGST 11,11,111.10 = 1,45,67,901.10, total 1,45,67,901.00.",
+  "status": "Pass",
+  "actual": "taxable 12345678.90, CGST 1111111.10, SGST 1111111.10, IGST 0.00, round off -0.10, total 14567901.00",
+  "ms": 29
+ },
+ {
+  "id": "BILL-18",
+  "area": "New bill: GST and amounts",
+  "type": "edge",
+  "severity": "Low",
+  "title": "The largest bill the boxes allow doesn't break anything",
+  "data": "A GST shop in Madhya Pradesh. Stock may go below zero; a product at ₹9,99,99,999.99 with 0% GST.",
+  "steps": [
+   "Bill 99,999 pieces."
+  ],
+  "expected": "By exact arithmetic: 99,999 × 9,99,99,999.99 = 99,99,89,99,99,000.01 rupees; either saved exactly or refused in plain words.",
+  "status": "Pass",
+  "actual": "Saved exactly: taxable 9999899999000.01, CGST 0.00, SGST 0.00, IGST 0.00, round off -0.01, total 9999899999000.00",
+  "ms": 14
+ },
+ {
+  "id": "SAVE-01",
+  "area": "New bill: rules and saving",
+  "type": "negative",
+  "severity": "High",
+  "title": "A bill to a customer with GSTIN needs that customer",
+  "data": "A GST shop in Madhya Pradesh. ",
+  "steps": [
+   "New bill > Customer with GSTIN.",
+   "Add a product but no customer and save."
+  ],
+  "expected": "Asked to pick or add the customer.",
+  "status": "Pass",
+  "actual": "\"A bill to a customer with a GSTIN needs that customer picked or added.\"",
+  "ms": 8
+ },
+ {
+  "id": "SAVE-02",
+  "area": "New bill: rules and saving",
+  "type": "negative",
+  "severity": "High",
+  "title": "A customer without GSTIN can't be put on a GST bill",
+  "data": "A GST shop in Madhya Pradesh. A saved customer without GSTIN.",
+  "steps": [
+   "Send a GST bill with that customer."
+  ],
+  "expected": "Refused.",
+  "status": "Pass",
+  "actual": "\"Pick a customer from this book.\"",
+  "ms": 22
+ },
+ {
+  "id": "SAVE-03",
+  "area": "New bill: rules and saving",
+  "type": "positive",
+  "severity": "High",
+  "title": "Goods sent to another state: Place of supply decides the tax",
+  "data": "A GST shop in Madhya Pradesh. A customer with a Madhya Pradesh GSTIN.",
+  "steps": [
+   "Pick the customer and change Place of supply to Maharashtra.",
+   "Bill ₹1,000 at 18%."
+  ],
+  "expected": "IGST 180.00 instead of CGST and SGST.",
+  "status": "Pass",
+  "actual": "taxable 1000.00, CGST 0.00, SGST 0.00, IGST 180.00, round off 0.00, total 1180.00",
+  "ms": 17
+ },
+ {
+  "id": "SAVE-04",
+  "area": "New bill: rules and saving",
+  "type": "positive",
+  "severity": "High",
+  "title": "Bill numbers run one by one, separately for the two kinds of bill",
+  "data": "A new shop with no bills.",
+  "steps": [
+   "Save, in turn: with GSTIN, without, with, without, without."
+  ],
+  "expected": "GST/26-27/0001, NG/26-27/0001, GST/26-27/0002, NG/26-27/0002, NG/26-27/0003.",
+  "status": "Pass",
+  "actual": "GST/26-27/0001, NG/26-27/0001, GST/26-27/0002, NG/26-27/0002, NG/26-27/0003",
+  "ms": 125
+ },
+ {
+  "id": "SAVE-05",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "High",
+  "title": "A refused bill uses up no number and no stock",
+  "data": "A shop whose last bill is 0001; 1 piece in stock.",
+  "steps": [
+   "Try to bill 5 pieces.",
+   "Bill 1 piece."
+  ],
+  "expected": "First refused; second is 0002 and stock is 0.",
+  "status": "Pass",
+  "actual": "Refused: \"Not enough stock: Atta Chakki Classic 200 has only 1 left. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.\" Next: NG/26-27/0002, stock 0.",
+  "ms": 505
+ },
+ {
+  "id": "SAVE-06",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "On 1 April numbers start again and the year changes, by India's clock",
+  "data": "A shop with bills in March 2027.",
+  "steps": [
+   "Save a bill at 11:59 PM on 31 March.",
+   "Save one at 12:01 AM on 1 April."
+  ],
+  "expected": "NG/26-27/0002 dated 31 March; NG/27-28/0001 dated 1 April.",
+  "status": "Pass",
+  "actual": "NG/26-27/0002 on 2027-03-31; NG/27-28/0001 on 2027-04-01.",
+  "ms": 246
+ },
+ {
+  "id": "SAVE-07",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "High",
+  "title": "A bill just after midnight has the new day's date",
+  "data": "It is 12:30 AM on 26 December in India (still 25 December in the server's UTC time).",
+  "steps": [
+   "Save a bill."
+  ],
+  "expected": "Dated 26 December.",
+  "status": "Pass",
+  "actual": "2026-12-26",
+  "ms": 273
+ },
+ {
+  "id": "SAVE-08",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "Low",
+  "title": "After bill 9999 comes 10000, within the 16 characters GST allows",
+  "data": "A shop whose last bill is 9999 (set in the test's database).",
+  "steps": [
+   "Save a bill."
+  ],
+  "expected": "NG/26-27/10000 (14 characters) or GST/26-27/10000 (15).",
+  "status": "Pass",
+  "actual": "NG/26-27/10000",
+  "ms": 151
+ },
+ {
+  "id": "SAVE-09",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "The same bill sent twice is saved once",
+  "data": "A GST shop in Madhya Pradesh. A product with 100 in stock.",
+  "steps": [
+   "Press Save bill; the connection drops before the answer.",
+   "Press Save bill again."
+  ],
+  "expected": "One bill, one number, stock down once.",
+  "status": "Pass",
+  "actual": "Both answers are NG/26-27/0029; stock 97.",
+  "ms": 25
+ },
+ {
+  "id": "SAVE-10",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "Two devices sell the last piece at the same moment",
+  "data": "A GST shop in Madhya Pradesh. 1 piece in stock.",
+  "steps": [
+   "Press Save bill on two devices together."
+  ],
+  "expected": "One bill is saved, the other is told there is not enough stock; stock is 0, never below.",
+  "status": "Pass",
+  "actual": "One saved; the other: \"Not enough stock: B34 has only 0 left. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.\"",
+  "ms": 26
+ },
+ {
+  "id": "SAVE-11",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "30 bills at once from several devices: no number repeated or skipped, stock exact",
+  "data": "A new shop, a product with 100 in stock.",
+  "steps": [
+   "Send 30 bills of 2 pieces at the same moment."
+  ],
+  "expected": "Numbers 0001 to 0030, stock 40.",
+  "status": "Pass",
+  "actual": "0001 to 0030, stock 40.",
+  "ms": 404
+ },
+ {
+  "id": "SAVE-12",
+  "area": "New bill: rules and saving",
+  "type": "negative",
+  "severity": "High",
+  "title": "Two lines of one product can't take more than the stock together",
+  "data": "A GST shop in Madhya Pradesh. 5 in stock.",
+  "steps": [
+   "Add the product twice: 3 and 3.",
+   "Save."
+  ],
+  "expected": "Refused, saying only 5 are left; stock stays 5.",
+  "status": "Pass",
+  "actual": "\"Not enough stock: B35 has only 5 left. Lower the quantity on this bill (the stock shown is now up to date), or add the stock you received first.\" With 3 and 2 it saves.",
+  "ms": 57
+ },
+ {
+  "id": "SAVE-13",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "High",
+  "title": "\"Allow negative stock\" on: the sale saves and stock shows below zero; off again: no further",
+  "data": "A GST shop in Madhya Pradesh. 1 in stock.",
+  "steps": [
+   "Switch on Allow negative stock and bill 3.",
+   "Switch it off and bill 1 more."
+  ],
+  "expected": "First saves, stock −2; second refused.",
+  "status": "Pass",
+  "actual": "Stock −2, then refused.",
+  "ms": 34
+ },
+ {
+  "id": "SAVE-14",
+  "area": "New bill: rules and saving",
+  "type": "positive",
+  "severity": "High",
+  "title": "Sell exactly the last pieces",
+  "data": "A GST shop in Madhya Pradesh. 4 in stock.",
+  "steps": [
+   "Bill 4.",
+   "Try 1 more."
+  ],
+  "expected": "Saved, stock 0; the next is refused.",
+  "status": "Pass",
+  "actual": "Stock 0, next refused.",
+  "ms": 15
+ },
+ {
+  "id": "SAVE-15",
+  "area": "New bill: rules and saving",
+  "type": "negative",
+  "severity": "High",
+  "title": "Serial-numbered product: a piece must be ticked, and only one that is in stock",
+  "data": "A GST shop in Madhya Pradesh. A product with pieces of two designs; one piece already sold.",
+  "steps": [
+   "Send a bill with no piece ticked, with the sold piece, with a piece of the other design, and with one piece twice."
+  ],
+  "expected": "All four refused, each saying why.",
+  "status": "Pass",
+  "actual": "\"Line 1: pick the serial number of each B38 sold.\" / \"Line 1: serial SN-B38-0-0 of B38 was sold or removed a moment ago, so it is taken off this bill. Pick another piece, or remove the line, and save again.\" / \"Line 1: a picked piece is not this product and design.\" / \"Serial SN-B38-0-1 of B38 is ticked on one line twice. One piece can be sold only once: untick it on one line and save again.\"",
+  "ms": 113
+ },
+ {
+  "id": "SAVE-16",
+  "area": "New bill: rules and saving",
+  "type": "positive",
+  "severity": "High",
+  "title": "Sold serial numbers print on the bill and leave stock",
+  "data": "A GST shop in Madhya Pradesh. Pieces of a serial-numbered product.",
+  "steps": [
+   "Bill two ticked pieces."
+  ],
+  "expected": "Quantity 2, both serials on the line, both gone from New bill.",
+  "status": "Pass",
+  "actual": "SN-B39-0-0 and SN-B39-0-1 on the bill; 1 left.",
+  "ms": 17
+ },
+ {
+  "id": "SAVE-17",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "100 lines on a bill are accepted, 101 and none are refused",
+  "data": "A GST shop in Madhya Pradesh. A product with 100 in stock.",
+  "steps": [
+   "Send bills with 100, 101 and 0 lines."
+  ],
+  "expected": "Saved; refused; refused.",
+  "status": "Pass",
+  "actual": "\"A bill can have at most 100 lines.\" / \"Add at least one product.\"",
+  "ms": 28
+ },
+ {
+  "id": "SAVE-18",
+  "area": "New bill: rules and saving",
+  "type": "negative",
+  "severity": "High",
+  "title": "A shop without a GSTIN can't make a GST bill, and its bills carry no tax",
+  "data": "A shop without a GSTIN; a product at ₹1,000 with 18% GST.",
+  "steps": [
+   "Make a bill to a cash customer.",
+   "Send a GST bill."
+  ],
+  "expected": "1,000.00 with no GST, kind \"bill of supply\"; the GST bill is refused.",
+  "status": "Pass",
+  "actual": "taxable 1000.00, CGST 0.00, SGST 0.00, IGST 0.00, round off 0.00, total 1000.00. GST bill: \"Add the shop's GSTIN (ask the administrator) before making GST bills.\"",
+  "ms": 92
+ },
+ {
+  "id": "SAVE-19",
+  "area": "New bill: rules and saving",
+  "type": "positive",
+  "severity": "High",
+  "title": "Bill of supply setting: no GST on bills without GSTIN, GST bills unchanged",
+  "data": "A GST shop in Madhya Pradesh. Settings: bills to customers without GSTIN = Bill of supply. A product at ₹1,000, 18%.",
+  "steps": [
+   "Bill a cash customer, then a customer with GSTIN."
+  ],
+  "expected": "1,000.00 without GST; 1,180.00 with GST.",
+  "status": "Pass",
+  "actual": "1,000.00 and 1,180.00.",
+  "ms": 112
+ },
+ {
+  "id": "SAVE-20",
+  "area": "New bill: rules and saving",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "\"Bills to customers without GSTIN\" off: such a bill is refused",
+  "data": "A GST shop in Madhya Pradesh. The switch is off.",
+  "steps": [
+   "Send a bill without a customer GSTIN."
+  ],
+  "expected": "Refused, naming the switch's purpose.",
+  "status": "Pass",
+  "actual": "\"Bills to customers without GSTIN are switched off for this shop. The owner can switch them on in Settings.\"",
+  "ms": 11
+ },
+ {
+  "id": "SAVE-21",
+  "area": "New bill: rules and saving",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Transport and order details are kept and unknown ones are dropped",
+  "data": "A GST shop in Madhya Pradesh. ",
+  "steps": [
+   "Fill in vehicle MP07 AB 1234, e-way bill 123456789012, order PO-9 of 20/12/2026, and save."
+  ],
+  "expected": "All on the saved bill.",
+  "status": "Pass",
+  "actual": "All four kept.",
+  "ms": 102
+ },
+ {
+  "id": "SAVE-22",
+  "area": "New bill: rules and saving",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "Order and delivery note dates can't be in the future or impossible",
+  "data": "A GST shop in Madhya Pradesh. Today is 25/12/2026.",
+  "steps": [
+   "Try order dates 26/12/2026 and 30/02/2026.",
+   "Try a delivery note date of 01/01/2027."
+  ],
+  "expected": "All refused with the reason.",
+  "status": "Pass",
+  "actual": "The buyer's order date is after today (25/12/2026). Pick today or an earlier day. / The buyer's order date is not a real date. Pick it from the calendar. / The delivery note date is after today (25/12/2026). Pick today or an earlier day.",
+  "ms": 11
+ },
+ {
+  "id": "SAVE-23",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "Low",
+  "title": "A note that is too long is refused, not lost",
+  "data": "A GST shop in Madhya Pradesh. ",
+  "steps": [
+   "Send a bill with a note of 301 letters (the box itself stops at 300)."
+  ],
+  "expected": "Refused with the limit, or kept whole; never dropped without a word.",
+  "where": "src/services/invoiceService.js, create: cleanText(...) ?? ''",
+  "status": "Pass",
+  "actual": "\"Keep the note on the bill to 300 letters or fewer. | Keep it to 300 letters or fewer.\"",
+  "ms": 8
+ },
+ {
+  "id": "SAVE-24",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Buyer names: Hindi, quotes and database commands are kept as plain text",
+  "data": "A GST shop in Madhya Pradesh. ",
+  "steps": [
+   "Bill to \"सीता's Store\"",
+   "Bill to \"Robert'); DROP TABLE invoices;--\""
+  ],
+  "expected": "Both names on the bills exactly; all bills still there.",
+  "status": "Pass",
+  "actual": "Both kept exactly.",
+  "ms": 28
+ },
+ {
+  "id": "SAVE-25",
+  "area": "New bill: rules and saving",
+  "type": "negative",
+  "severity": "Low",
+  "title": "A made-up place of supply is not accepted",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹1,000, 18%. The request sent by hand.",
+  "steps": [
+   "Send a bill with place of supply \"constructor\"."
+  ],
+  "expected": "Refused, or treated as the shop's own state (CGST and SGST).",
+  "where": "src/services/invoiceService.js, create: STATE_CODES[...] also answers for built-in words",
+  "status": "Pass",
+  "actual": "Not accepted.",
+  "ms": 9
+ },
+ {
+  "id": "SAVE-26",
+  "area": "New bill: rules and saving",
+  "type": "negative",
+  "severity": "High",
+  "title": "A product made inactive while a bill is being typed is refused",
+  "data": "A GST shop in Madhya Pradesh. New bill open with the product on it.",
+  "steps": [
+   "On another device make the product inactive.",
+   "Press Save bill."
+  ],
+  "expected": "Refused, naming the line; nothing saved.",
+  "status": "Pass",
+  "actual": "\"Line 1: pick a product.\"",
+  "ms": 9
+ },
+ {
+  "id": "SAVE-27",
+  "area": "New bill: rules and saving",
+  "type": "positive",
+  "severity": "High",
+  "title": "Cash customer from another state pays IGST",
+  "data": "A GST shop in Madhya Pradesh. A product at ₹1,000, 18%.",
+  "steps": [
+   "New bill > Customer without GSTIN; choose Place of supply Rajasthan.",
+   "Save."
+  ],
+  "expected": "IGST 180.00.",
+  "status": "Pass",
+  "actual": "taxable 1000.00, CGST 0.00, SGST 0.00, IGST 180.00, round off 0.00, total 1180.00",
+  "ms": 10
+ },
+ {
+  "id": "CAN-01",
+  "area": "Cancel a bill",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Cancel a bill: number stays, stock comes back",
+  "data": "A GST shop in Madhya Pradesh. 10 in stock, a bill for 4.",
+  "steps": [
+   "Open the bill, press Cancel bill, type a reason and confirm."
+  ],
+  "expected": "Marked Cancelled with the reason, same number, stock 10; the next bill gets the next number.",
+  "status": "Pass",
+  "actual": "NG/26-27/0042 cancelled, stock back to 10; next is NG/26-27/0043.",
+  "ms": 51
+ },
+ {
+  "id": "CAN-02",
+  "area": "Cancel a bill",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "A reason is needed",
+  "data": "A GST shop in Madhya Pradesh. A saved bill.",
+  "steps": [
+   "Confirm with the reason empty, then with only spaces."
+  ],
+  "expected": "Asked for the reason; bill stays saved.",
+  "status": "Pass",
+  "actual": "\"Write why this bill is cancelled.\"",
+  "ms": 12
+ },
+ {
+  "id": "CAN-03",
+  "area": "Cancel a bill",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "A bill can't be cancelled twice, even by two devices together",
+  "data": "A GST shop in Madhya Pradesh. 10 in stock, a bill for 4.",
+  "steps": [
+   "Confirm the cancellation on two devices at the same moment.",
+   "Try once more."
+  ],
+  "expected": "One works, others are told; stock is 10, not 14.",
+  "status": "Pass",
+  "actual": "Stock 10; \"This bill is already cancelled.\"",
+  "ms": 16
+ },
+ {
+  "id": "CAN-04",
+  "area": "Cancel a bill",
+  "type": "positive",
+  "severity": "High",
+  "title": "Serial-numbered pieces of a cancelled bill can be sold again",
+  "data": "A GST shop in Madhya Pradesh. A bill with serial-numbered pieces.",
+  "steps": [
+   "Cancel the bill.",
+   "Bill the same piece to someone else."
+  ],
+  "expected": "The same serial is offered and sells.",
+  "status": "Pass",
+  "actual": "SN-B52-0-0 sold again on NG/26-27/0047.",
+  "ms": 18
+ },
+ {
+  "id": "CAN-05",
+  "area": "Cancel a bill",
+  "type": "edge",
+  "severity": "High",
+  "title": "Cancelling yesterday's bill today leaves today's sales alone",
+  "data": "A bill of ₹1,180 yesterday, none today.",
+  "steps": [
+   "Today cancel yesterday's bill.",
+   "Look at the dashboard."
+  ],
+  "expected": "Today shows ₹0 and 0 bills, not a minus.",
+  "status": "Pass",
+  "actual": "Today shows nothing.",
+  "ms": 217
+ },
+ {
+  "id": "CAN-06",
+  "area": "Cancel a bill",
+  "type": "edge",
+  "severity": "High",
+  "title": "A bill can be cancelled after its product was made inactive",
+  "data": "A GST shop in Madhya Pradesh. A bill for 4 of 10; the product then made inactive.",
+  "steps": [
+   "Cancel the bill.",
+   "Make the product active again."
+  ],
+  "expected": "Cancelled; stock 10.",
+  "status": "Pass",
+  "actual": "Cancelled, stock 10.",
+  "ms": 22
+ },
+ {
+  "id": "CAN-07",
+  "area": "Cancel a bill",
+  "type": "edge",
+  "severity": "Low",
+  "title": "A reason longer than 200 letters is refused with the true reason",
+  "data": "A GST shop in Madhya Pradesh. A saved bill.",
+  "steps": [
+   "Paste 250 letters as the reason and confirm."
+  ],
+  "expected": "Told to shorten it (or kept whole).",
+  "where": "src/services/invoiceService.js, cancel: one message for empty and too long; the pop-up has no limit",
+  "status": "Pass",
+  "actual": "\"Keep the reason to 200 letters or fewer. | Keep it to 200 letters or fewer.\"",
+  "ms": 15
+ },
+ {
+  "id": "LIST-01",
+  "area": "Bills list and dates",
+  "type": "positive",
+  "severity": "High",
+  "title": "Bills opens on this month, newest first, in two lists",
+  "data": "A month with 6 made-up bills: three with GSTIN (₹2,465.00; ₹1,180.00 to Maharashtra; one of ₹1,180.00 cancelled) and three without (₹3,540.00; ₹1,18,000.00 and ₹1,180.00 to Rajasthan).",
+  "steps": [
+   "Open Bills and look at both lists."
+  ],
+  "expected": "3 bills in each, newest on top; the cancelled one is marked.",
+  "status": "Pass",
+  "actual": "01/12 to 25/12; 0003 (cancelled), 0002, 0001 and 3 without GSTIN.",
+  "ms": 198
+ },
+ {
+  "id": "LIST-02",
+  "area": "Bills list and dates",
+  "type": "negative",
+  "severity": "High",
+  "title": "To before From is refused with the reason",
+  "data": "On Bills.",
+  "steps": [
+   "Set From 02/12/2026 and To 01/12/2026.",
+   "Also ask the server directly for that range and its GST file."
+  ],
+  "expected": "The reason is given, no empty list; the file is refused too.",
+  "status": "Pass",
+  "actual": "\"The To date is before the From date. Pick 02/12/2026 or a later day.\"",
+  "ms": 82
+ },
+ {
+  "id": "LIST-03",
+  "area": "Bills list and dates",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "One single day works, and impossible days are refused",
+  "data": "A month with 6 made-up bills: three with GSTIN (₹2,465.00; ₹1,180.00 to Maharashtra; one of ₹1,180.00 cancelled) and three without (₹3,540.00; ₹1,18,000.00 and ₹1,180.00 to Rajasthan).",
+  "steps": [
+   "Set From and To both to 25/12/2026.",
+   "Ask for 31/02/2026."
+  ],
+  "expected": "3 bills with GSTIN on that day; the impossible day is refused.",
+  "status": "Pass",
+  "actual": "3 bills; \"The From date is not a real date. Pick it from the calendar. | The From date is not a real date. Pick it from the calendar.\"",
+  "ms": 3
+ },
+ {
+  "id": "LIST-04",
+  "area": "Bills list and dates",
+  "type": "positive",
+  "severity": "High",
+  "title": "Search by bill number or customer, and filter by status",
+  "data": "A month with 6 made-up bills: three with GSTIN (₹2,465.00; ₹1,180.00 to Maharashtra; one of ₹1,180.00 cancelled) and three without (₹3,540.00; ₹1,18,000.00 and ₹1,180.00 to Rajasthan).",
+  "steps": [
+   "Search 0002, then \"sharma\" (small letters).",
+   "Choose Status Cancelled."
+  ],
+  "expected": "1 bill; 2 bills; 1 bill.",
+  "status": "Pass",
+  "actual": "1, 2 and 1.",
+  "ms": 4
+ },
+ {
+  "id": "LIST-05",
+  "area": "Bills list and dates",
+  "type": "edge",
+  "severity": "High",
+  "title": "More than 50 bills: Show more bills reaches every one once",
+  "data": "120 bills over three days.",
+  "steps": [
+   "Open Bills and press Show more bills until it is gone."
+  ],
+  "expected": "120 different bills, in order.",
+  "status": "Pass",
+  "actual": "0120 down to 0001, none missing or repeated.",
+  "ms": 694
+ },
+ {
+  "id": "LIST-06",
+  "area": "Bills list and dates",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A search finds old bills beyond the first page",
+  "data": "120 bills; 12 of them to customers called Anita.",
+  "steps": [
+   "Search \"anita\"."
+  ],
+  "expected": "12 bills.",
+  "status": "Pass",
+  "actual": "12 found.",
+  "ms": 3
+ },
+ {
+  "id": "CSV-01",
+  "area": "GST files (CSV)",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "GSTR-1 B2B file: one line per bill and rate, with the right amounts",
+  "data": "A month with 6 made-up bills: three with GSTIN (₹2,465.00; ₹1,180.00 to Maharashtra; one of ₹1,180.00 cancelled) and three without (₹3,540.00; ₹1,18,000.00 and ₹1,180.00 to Rajasthan).",
+  "steps": [
+   "On Bills > Customers with GSTIN press GSTR-1 B2B CSV.",
+   "Open it in Excel and compare."
+  ],
+  "expected": "Three lines: bill 0001 at 18% on 2,000.00 and at 5% on 100.00, both with invoice value 2,465.00; bill 0002 at 18% on 1,000.00, value 1,180.00, 27-Maharashtra. The cancelled bill is absent.",
+  "status": "Pass",
+  "actual": "3 lines, amounts as worked out by hand; the name with a comma and quotes stays in one box.",
+  "ms": 2
+ },
+ {
+  "id": "CSV-02",
+  "area": "GST files (CSV)",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "B2CS and B2CL: large inter-state bills listed one by one, the rest summed",
+  "data": "A month with 6 made-up bills: three with GSTIN (₹2,465.00; ₹1,180.00 to Maharashtra; one of ₹1,180.00 cancelled) and three without (₹3,540.00; ₹1,18,000.00 and ₹1,180.00 to Rajasthan).",
+  "steps": [
+   "On Bills > Customers without GSTIN press both files."
+  ],
+  "expected": "B2CL: the ₹1,18,000.00 bill. B2CS: Madhya Pradesh 3,000.00 and Rajasthan 1,000.00, both 18%.",
+  "status": "Pass",
+  "actual": "As worked out by hand.",
+  "ms": 3
+ },
+ {
+  "id": "CSV-03",
+  "area": "GST files (CSV)",
+  "type": "edge",
+  "severity": "High",
+  "title": "A bill of exactly ₹1,00,000 to another state is not \"large\"",
+  "data": "A product at ₹1,00,000 with 0% GST.",
+  "steps": [
+   "Bill 1 to a cash customer in Rajasthan, then 1 at 1,00,001.",
+   "Download both files."
+  ],
+  "expected": "First in B2CS, second in B2CL.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 99
+ },
+ {
+  "id": "CSV-04",
+  "area": "GST files (CSV)",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "HSN summary: quantities and tax per HSN and rate",
+  "data": "A month with 6 made-up bills: three with GSTIN (₹2,465.00; ₹1,180.00 to Maharashtra; one of ₹1,180.00 cancelled) and three without (₹3,540.00; ₹1,18,000.00 and ₹1,180.00 to Rajasthan).",
+  "steps": [
+   "Press HSN summary B2B CSV, then B2C."
+  ],
+  "expected": "B2B: 8437 quantity 3, taxable 3,000.00, IGST 180.00, CGST 180.00, SGST 180.00; 1514 quantity 1, taxable 100.00, 2.50 + 2.50. B2C: 8437 quantity 104, taxable 1,04,000.00, IGST 18,180.00, CGST 270.00, SGST 270.00.",
+  "status": "Pass",
+  "actual": "As worked out by hand.",
+  "ms": 3
+ },
+ {
+  "id": "CSV-05",
+  "area": "GST files (CSV)",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "The files together add up to the bills on screen",
+  "data": "A month with 6 made-up bills: three with GSTIN (₹2,465.00; ₹1,180.00 to Maharashtra; one of ₹1,180.00 cancelled) and three without (₹3,540.00; ₹1,18,000.00 and ₹1,180.00 to Rajasthan).",
+  "steps": [
+   "Add the taxable values of B2B, B2CS and B2CL.",
+   "Add the taxable values of all bills that are not cancelled.",
+   "Add the tax in both HSN files and on the bills."
+  ],
+  "expected": "Taxable 1,07,100.00 and tax 19,265.00 both ways.",
+  "status": "Pass",
+  "actual": "Taxable 107100.00 and tax 19265.00 both ways.",
+  "ms": 9
+ },
+ {
+  "id": "CSV-06",
+  "area": "GST files (CSV)",
+  "type": "negative",
+  "severity": "High",
+  "title": "A name that Excel would run as a formula is made harmless",
+  "data": "A customer called =HYPERLINK(\"http://evil\",\"x\").",
+  "steps": [
+   "Bill that customer and download GSTR-1 B2B."
+  ],
+  "expected": "The name starts with an apostrophe, so Excel shows it as text.",
+  "status": "Pass",
+  "actual": "Shown as text.",
+  "ms": 18
+ },
+ {
+  "id": "CSV-07",
+  "area": "GST files (CSV)",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Dates with no bills give a file with headings only",
+  "data": "No bills in April 2026.",
+  "steps": [
+   "Set 01/04/2026 to 30/04/2026 and press each file."
+  ],
+  "expected": "One line of headings in each, no error.",
+  "status": "Pass",
+  "actual": "Headings only in all five.",
+  "ms": 5
+ },
+ {
+  "id": "CSV-08",
+  "area": "GST files (CSV)",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Hindi names can be read when the file is opened in Excel",
+  "data": "A bill to राम ट्रेडर्स.",
+  "steps": [
+   "Download GSTR-1 B2B and double-click it, so that Excel opens it."
+  ],
+  "expected": "The file starts with the mark (BOM) that tells Excel it holds Hindi letters.",
+  "where": "src/http/routes.js, /exports: the text is sent without a BOM",
+  "status": "Fail",
+  "actual": "First three bytes (without the mark Excel on Windows usually shows Hindi as strange signs; Excel itself was not run): got \"475354\", expected \"efbbbf\"",
+  "ms": 36
+ },
+ {
+  "id": "DASH-01",
+  "area": "Dashboard",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "Today's sales and GST add up",
+  "data": "A month with 6 made-up bills: three with GSTIN (₹2,465.00; ₹1,180.00 to Maharashtra; one of ₹1,180.00 cancelled) and three without (₹3,540.00; ₹1,18,000.00 and ₹1,180.00 to Rajasthan).",
+  "steps": [
+   "Open the dashboard on that day."
+  ],
+  "expected": "With GSTIN ₹3,645.00 (2 bills), without ₹1,22,720.00 (3 bills), GST collected ₹19,265.00.",
+  "status": "Pass",
+  "actual": "As worked out by hand; the cancelled bill is not counted.",
+  "ms": 2
+ },
+ {
+  "id": "DASH-02",
+  "area": "Dashboard",
+  "type": "edge",
+  "severity": "High",
+  "title": "At midnight in India the day starts from zero",
+  "data": "One bill at 11:59 PM on 25 December.",
+  "steps": [
+   "Look at the dashboard at 11:59 PM and at 12:01 AM."
+  ],
+  "expected": "1 bill, then none.",
+  "status": "Pass",
+  "actual": "1 bill on 25 December, none on 26 December.",
+  "ms": 90
+ },
+ {
+  "id": "DASH-03",
+  "area": "Dashboard",
+  "type": "edge",
+  "severity": "High",
+  "title": "Running low: at the level counts, above doesn't, level 0 never warns",
+  "data": "Products that warn below 5, with 5, 6 and 0 in stock, and one with no level and 0 in stock.",
+  "steps": [
+   "Look at Running low on the dashboard."
+  ],
+  "expected": "The products with 5 and 0 are listed; the one with 6 and the one with no level aren't.",
+  "status": "Pass",
+  "actual": "At five and Empty; none when the switch is off.",
+  "ms": 151
+ },
+ {
+  "id": "DASH-04",
+  "area": "Dashboard",
+  "type": "edge",
+  "severity": "Low",
+  "title": "More than 8 products running low: the count is right",
+  "data": "10 products below their level.",
+  "steps": [
+   "Look at the number under Running low."
+  ],
+  "expected": "10 products.",
+  "where": "src/services/invoiceService.js, dashboard: lowStock(..., 8), and Dashboard.jsx shows the length of that list",
+  "status": "Pass",
+  "actual": "10; the list under it names the 8 lowest.",
+  "ms": 124
+ },
+ {
+  "id": "DASH-05",
+  "area": "Dashboard",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Recent bills shows the last six, newest first",
+  "data": "120 bills.",
+  "steps": [
+   "Look at Recent bills."
+  ],
+  "expected": "0120 to 0115.",
+  "status": "Pass",
+  "actual": "0120 to 0115.",
+  "ms": 3
+ },
+ {
+  "id": "SET-01",
+  "area": "Settings, people and activity",
+  "type": "positive",
+  "severity": "High",
+  "title": "Address, bank and terms are saved and print on new bills only",
+  "data": "Signed in as the owner, on Settings. One bill already saved.",
+  "steps": [
+   "Fill in address, bank name, account number, IFSC SBIN0001234, terms and declaration; press Save details.",
+   "Make a new bill and open both."
+  ],
+  "expected": "The new bill has the new details, the old one doesn't.",
+  "status": "Pass",
+  "actual": "New bill: 12 New Street, SBIN0001234. Old bill: Main Road.",
+  "ms": 137
+ },
+ {
+  "id": "SET-02",
+  "area": "Settings, people and activity",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "A bad IFSC or phone is refused with the reason",
+  "data": "Signed in as the owner, on Settings.",
+  "steps": [
+   "Try IFSC SBIN1001234 and SBIN000123; phone 12345."
+  ],
+  "expected": "Each refused at its box.",
+  "status": "Pass",
+  "actual": "The 5th character of an IFSC is always 0 (zero), like SBIN0001234. / An IFSC has 11 characters; this has 10. Example: SBIN0001234. / An Indian phone number has 10 digits (a landline counts its STD code); this has 5. Mobile like 98765 43210, landline like 0751 2345678.",
+  "ms": 10
+ },
+ {
+  "id": "SET-03",
+  "area": "Settings, people and activity",
+  "type": "negative",
+  "severity": "Low",
+  "title": "An email address that can't be one is refused",
+  "data": "Signed in as the owner, on Settings.",
+  "steps": [
+   "Type \"gwalior traders at gmail\" as Email and save."
+  ],
+  "expected": "Refused, as it is printed on every bill.",
+  "where": "src/services/shopService.js, cleanShopFields: email is only checked for length",
+  "status": "Pass",
+  "actual": "\"Please fix the highlighted fields. | Enter an email address like shop@example.com, or leave it empty.\"",
+  "ms": 4
+ },
+ {
+  "id": "SET-04",
+  "area": "Settings, people and activity",
+  "type": "negative",
+  "severity": "High",
+  "title": "An owner can't change the shop's name, GSTIN or state from here",
+  "data": "Signed in as the owner, on Settings.",
+  "steps": [
+   "Send a new name, GSTIN and state with the details."
+  ],
+  "expected": "They stay as the administrator set them.",
+  "status": "Pass",
+  "actual": "Unchanged.",
+  "ms": 7
+ },
+ {
+  "id": "SET-05",
+  "area": "Settings, people and activity",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Address of 500 letters fits, 501 is refused",
+  "data": "Signed in as the owner, on Settings.",
+  "steps": [
+   "Paste 500 letters, then 501."
+  ],
+  "expected": "Saved; refused with the limit.",
+  "status": "Pass",
+  "actual": "\"Keep this under 500 characters.\"",
+  "ms": 7
+ },
+ {
+  "id": "SET-06",
+  "area": "Settings, people and activity",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Two owners saving Settings at once: the second is told",
+  "data": "Settings open on two devices.",
+  "steps": [
+   "Save a city on the first, a phone on the second."
+  ],
+  "expected": "Second refused, newest details shown.",
+  "status": "Pass",
+  "actual": "\"Someone else saved these details a moment ago. The newest values are shown; check them and save again.\"",
+  "ms": 4
+ },
+ {
+  "id": "SET-07",
+  "area": "Settings, people and activity",
+  "type": "positive",
+  "severity": "High",
+  "title": "Every switch turns on and off and stays so",
+  "data": "Signed in as the owner, on Settings.",
+  "steps": [
+   "Turn each of the seven switches the other way, refresh, and turn it back."
+  ],
+  "expected": "Each keeps its place.",
+  "status": "Pass",
+  "actual": "All seven.",
+  "ms": 30
+ },
+ {
+  "id": "SET-08",
+  "area": "Settings, people and activity",
+  "type": "negative",
+  "severity": "Low",
+  "title": "A switch that doesn't exist can't be saved",
+  "data": "The request sent by hand.",
+  "steps": [
+   "Send the switch names \"nonsense\" and \"toString\"."
+  ],
+  "expected": "Both refused.",
+  "where": "src/services/shopService.js, setFlag: key in FLAG_DEFAULTS is true for built-in words",
+  "status": "Pass",
+  "actual": "Both refused.",
+  "ms": 2
+ },
+ {
+  "id": "SET-09",
+  "area": "Settings, people and activity",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Activity shows who did what, newest first",
+  "data": "Signed in as the owner, on Settings.",
+  "steps": [
+   "Add a product, add stock, cancel a bill, flip a switch.",
+   "Look at Activity."
+  ],
+  "expected": "All four with the right name, newest on top.",
+  "status": "Pass",
+  "actual": "All four listed with \"owner1 name\".",
+  "ms": 113
+ },
+ {
+  "id": "SEC-01",
+  "area": "Security and odd requests",
+  "type": "negative",
+  "severity": "High",
+  "title": "Every page tells the browser to block foreign scripts and framing",
+  "data": "The sign-in page.",
+  "steps": [
+   "Open the site and look at its headers."
+  ],
+  "expected": "Scripts only from the site itself, no framing, no guessing of file types.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 1
+ },
+ {
+  "id": "SEC-02",
+  "area": "Security and odd requests",
+  "type": "negative",
+  "severity": "High",
+  "title": "Broken, huge or wrong-shaped requests get a plain refusal, never a crash",
+  "data": "Signed in as the owner.",
+  "steps": [
+   "Send half a JSON, a 200 KB request, a list instead of a form, and wrong kinds of values."
+  ],
+  "expected": "All refused; the site goes on working.",
+  "where": "src/services/invoiceService.js, create: a line that is empty (null) is read before it is checked",
+  "status": "Pass",
+  "actual": "Answers 400, 413, 400, 400, 400, 400, 400, 400.",
+  "ms": 12
+ },
+ {
+  "id": "SEC-03",
+  "area": "Security and odd requests",
+  "type": "negative",
+  "severity": "High",
+  "title": "Errors never show code, file names or database text",
+  "data": "Signed in as the owner.",
+  "steps": [
+   "Cause errors: unknown address, broken JSON, wrong ids."
+  ],
+  "expected": "Only plain messages.",
+  "status": "Pass",
+  "actual": "Plain messages only.",
+  "ms": 4
+ },
+ {
+  "id": "SEC-04",
+  "area": "Security and odd requests",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "Private files of the server can't be downloaded",
+  "data": "Not signed in.",
+  "steps": [
+   "Open addresses like /package.json, /.env, /src/server.js, /var/main.db and /../package.json."
+  ],
+  "expected": "None is given.",
+  "status": "Pass",
+  "actual": "None given.",
+  "ms": 5
+ },
+ {
+  "id": "SEC-05",
+  "area": "Security and odd requests",
+  "type": "negative",
+  "severity": "High",
+  "title": "Database commands in every search box do nothing",
+  "data": "A shop with products, customers and bills.",
+  "steps": [
+   "Search Bills, Customers and serial numbers for \"' OR 1=1 --\" and \"%'; DROP TABLE invoices; --\"."
+  ],
+  "expected": "Nothing found and nothing lost.",
+  "status": "Pass",
+  "actual": "Nothing found, nothing lost.",
+  "ms": 18
+ },
+ {
+  "id": "SEC-06",
+  "area": "Security and odd requests",
+  "type": "positive",
+  "severity": "Low",
+  "title": "The health address works without signing in and gives nothing away",
+  "data": "Not signed in.",
+  "steps": [
+   "Open /api/health."
+  ],
+  "expected": "Only {\"ok\":true}.",
+  "status": "Pass",
+  "actual": "{\"ok\":true}",
+  "ms": 1
+ },
+ {
+  "id": "SEC-07",
+  "area": "Security and odd requests",
+  "type": "edge",
+  "severity": "Low",
+  "title": "A saved bill can't be edited, only cancelled",
+  "data": "A saved bill.",
+  "steps": [
+   "Try to change or delete the bill by its address.",
+   "Try to change its total inside the database."
+  ],
+  "expected": "All refused.",
+  "status": "Pass",
+  "actual": "Refused by the app and by the database itself.",
+  "ms": 16
+ },
+ {
+  "id": "WA-01",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "positive",
+  "severity": "High",
+  "title": "A bill goes out as a PDF and moves from Sent to Delivered to Read",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Tick Send on WhatsApp on New bill, type the customer's mobile and save.",
+   "Watch the WhatsApp box on the bill."
+  ],
+  "expected": "The bill is saved first; the customer gets the PDF with name, shop, number and amount; the status only moves forward.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"a good send: the bill is saved first, then its PDF goes to the customer with the approved …\"",
+  "ms": 7778
+ },
+ {
+  "id": "WA-02",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "negative",
+  "severity": "High",
+  "title": "Connecting with a wrong key, a bad id or another number's id is refused in plain words, and no key is ever shown again",
+  "data": "Settings > WhatsApp, not connected.",
+  "steps": [
+   "Try a wrong access key, letters in the Phone number ID, and an id the key can't use.",
+   "Connect properly and look for the key anywhere."
+  ],
+  "expected": "Each refused with its reason; the key never comes back; staff can't open these settings.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"connecting: plain messages for a wrong key, a bad id and an id the key cannot use; nothing…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-03",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Mobile numbers in every usual form are understood; landlines, toll-free, foreign and short ones are refused",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Type 9876543210, 09876543210, +91-98765-43210, 0091 98765 43210; then 0751 2345678, 1800 123 4567, +1 415 555 0100, 98765 4321."
+  ],
+  "expected": "First four go to the same mobile; the others refused, each with its reason.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"numbers: +91, 0, 0091, spaces and dashes give one mobile number; landlines, toll-free, for…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-04",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "negative",
+  "severity": "High",
+  "title": "Not connected, switched off or a bad number: the bill is still saved",
+  "data": "WhatsApp not connected, then switched off.",
+  "steps": [
+   "Save a bill with a WhatsApp send in each state."
+  ],
+  "expected": "Bill saved every time, with the reason it was not sent beside it.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"not connected, switched off or a bad number: the bill is still saved, and the reason is gi…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-05",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "negative",
+  "severity": "High",
+  "title": "When Meta refuses (expired key, template missing or paused, no balance, limits, account blocked) the reason is plain",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Make the stand-in answer with each of 13 refusals and send a bill."
+  ],
+  "expected": "Failed, each time with its own reason; key problems also show in Settings.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"Meta refuses: wrong or expired key, template missing, waiting, rejected, paused or disable…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-06",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "edge",
+  "severity": "High",
+  "title": "Meta slow or cut off: \"Not sure it went\", never sent again by itself",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Make the stand-in hang, drop the line and answer 503."
+  ],
+  "expected": "\"Not sure it went\" when it may have gone, \"Failed\" when it can't have; Send again works.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"Meta slow, down or cut off: a send that may have gone is \"Not sure\", never resent by itsel…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-07",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "edge",
+  "severity": "High",
+  "title": "A double tap, a repeated request or two devices send the bill once",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Press Send on WhatsApp twice, and on two devices at once.",
+   "Press Send again."
+  ],
+  "expected": "One message; a second only after a clear yes.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"once only: a double tap, a repeated request and two devices send the bill once; sending ag…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-08",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "The server restarts while sending",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Stop the server with one bill waiting and one half sent; start it."
+  ],
+  "expected": "The waiting one goes; the half-sent one becomes \"Not sure it went\".",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"restart or sleep mid-send: waiting sends are picked up; a send cut off midway becomes \"Not…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-09",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "edge",
+  "severity": "High",
+  "title": "Cancelled bills are not sent, and disconnecting stops a send under way",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Send a cancelled bill.",
+   "Cancel a bill that waits to go.",
+   "Disconnect while a PDF is going up."
+  ],
+  "expected": "Nothing reaches the customer in any of the three.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"cancelled bills are not sent; disconnecting mid-send stops it; an edited customer number d…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-10",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Hindi names and 100 lines: the PDF has several pages and the Hindi letters",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Send a bill with 100 lines, Hindi product names and a very long customer name."
+  ],
+  "expected": "Sent; 4 pages or more; the Hindi font is inside.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"long names, Hindi text and a hundred lines: the PDF runs to several pages and the template…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-11",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "Each shop uses only its own WhatsApp number and key",
+  "data": "Two shops, each connected to its own number.",
+  "steps": [
+   "Send a bill from each.",
+   "Try to see or send the other shop's bill."
+  ],
+  "expected": "Each goes from its own number; the other shop's bill can't be seen.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"shops stay apart: another shop cannot see, send or report on this shop's bills, and uses o…\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-12",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "negative",
+  "severity": "High",
+  "title": "Forged delivery reports change nothing",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Send a report with a wrong signature, none, for another number, and for an unknown message."
+  ],
+  "expected": "Refused or ignored; the bill stays at Sent.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"status reports: forged, for another number, for an unknown message, or to a wrong address …\"",
+  "ms": 0
+ },
+ {
+  "id": "WA-13",
+  "area": "WhatsApp bills (stand-in for Meta)",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Test message, switching off and disconnecting work and are logged",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Send a test message, switch sending off, disconnect."
+  ],
+  "expected": "The sample bill TEST-0001 arrives; both steps are in Activity.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"the owner can send a test message, switch sending off and disconnect; each is logged\"",
+  "ms": 0
+ },
+ {
+  "id": "BAK-01",
+  "area": "Backup and restore",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "The nightly backup holds every shop and loads into an empty database",
+  "data": "Two shops, each with a bill and stock.",
+  "steps": [
+   "Run the backup.",
+   "Load one shop's file into a new, empty database."
+  ],
+  "expected": "The bill GST/26-27/0001 and 3 in stock are there, selling below zero is still refused, and no token is in the files.",
+  "how": "The app's own automated test, test/backup.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/backup.test.js, \"the nightly backup covers the main database and every shop, holds no token, and restores\"",
+  "ms": 1143
+ },
+ {
+  "id": "BAK-02",
+  "area": "Backup and restore",
+  "type": "edge",
+  "severity": "High",
+  "title": "One shop's broken database doesn't stop the others' backup",
+  "data": "Two shops, one with an unreachable database.",
+  "steps": [
+   "Run the backup."
+  ],
+  "expected": "The other shop and the main database are saved; the broken one is named.",
+  "how": "The app's own automated test, test/backup.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/backup.test.js, \"one unreachable shop database does not stop the backup of the others\"",
+  "ms": 0
+ },
+ {
+  "id": "BAK-03",
+  "area": "Backup and restore",
+  "type": "negative",
+  "severity": "High",
+  "title": "A shop's own backup holds no logins",
+  "data": "One shop's backup kit.",
+  "steps": [
+   "Run it and look for users, sessions and other shops."
+  ],
+  "expected": "Only that shop's own data.",
+  "how": "The app's own automated test, test/backup.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/backup.test.js, \"a shop's own backup kit needs only that shop's database address and token\"",
+  "ms": 0
+ },
+ {
+  "id": "BAK-04",
+  "area": "Backup and restore",
+  "type": "negative",
+  "severity": "High",
+  "title": "No WhatsApp key in logs or backups",
+  "data": "WhatsApp connected to the stand-in for Meta (no real message is sent).",
+  "steps": [
+   "Cause a failed send, run the backup, search logs and files for the key."
+  ],
+  "expected": "Not there.",
+  "how": "The app's own automated test, test/whatsapp.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/whatsapp.test.js, \"no key or secret in the logs or the backup; the backup still restores with the WhatsApp se…\"",
+  "ms": 0
+ },
+ {
+  "id": "DB-01",
+  "area": "Databases and updates",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "One shop's database down or blocked: only that shop stops, and it comes back",
+  "data": "Two shops.",
+  "steps": [
+   "Block shop A's database.",
+   "Use both shops.",
+   "Unblock it and press Check again now."
+  ],
+  "expected": "Shop A sees \"try again in a minute\"; shop B works; the administrator sees the reason.",
+  "how": "The app's own automated test, test/shopdb.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/shopdb.test.js, \"one shop's database down or blocked: that shop gets \"try again\", other shops and the admin…\"",
+  "ms": 1607
+ },
+ {
+  "id": "DB-02",
+  "area": "Databases and updates",
+  "type": "negative",
+  "severity": "High",
+  "title": "An expired database token is refused when added and can be replaced",
+  "data": "A shop whose token expired.",
+  "steps": [
+   "Paste a new token in Manage > Shop's database."
+  ],
+  "expected": "The shop works again.",
+  "how": "The app's own automated test, test/shopdb.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/shopdb.test.js, \"a wrong or expired token: refused when added, and fixable by pasting a new one\"",
+  "ms": 0
+ },
+ {
+  "id": "DB-03",
+  "area": "Databases and updates",
+  "type": "edge",
+  "severity": "High",
+  "title": "An update that fails for one shop leaves its data as it was",
+  "data": "Two shops; an update that can't work on one.",
+  "steps": [
+   "Start the new version."
+  ],
+  "expected": "That shop stops safely with its data untouched; the other is updated.",
+  "how": "The app's own automated test, test/shopdb.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/shopdb.test.js, \"a migration that fails on one shop leaves that shop as it was, and the others are brought …\"",
+  "ms": 0
+ },
+ {
+  "id": "DB-04",
+  "area": "Databases and updates",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "A copy of one shop's database can't be given to another shop",
+  "data": "A copy of shop one's database.",
+  "steps": [
+   "Add it as a new shop's database, then as shop two's."
+  ],
+  "expected": "Both refused; shop one itself may use it.",
+  "how": "The app's own automated test, test/shopdb.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/shopdb.test.js, \"a database that already holds another shop's data is refused, for a new shop and as a repl…\"",
+  "ms": 0
+ },
+ {
+  "id": "DB-05",
+  "area": "Databases and updates",
+  "type": "edge",
+  "severity": "High",
+  "title": "Older shops moved to GST on bills without GSTIN keep all else",
+  "data": "A database from before that change.",
+  "steps": [
+   "Start the new version twice."
+  ],
+  "expected": "Shops with a GSTIN moved once and logged; shops without one unchanged.",
+  "how": "The app's own automated test, test/migrations.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/migrations.test.js, \"existing shops with a GSTIN move to GST on bills without GSTIN; shops without one stay; ea…\"",
+  "ms": 324
+ },
+ {
+  "id": "DB-06",
+  "area": "Databases and updates",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "More shops than open connections allowed: all still work",
+  "data": "4 shops, at most 2 open at once.",
+  "steps": [
+   "Use all four in turn, twice."
+  ],
+  "expected": "All work.",
+  "how": "The app's own automated test, test/shopdb.test.js",
+  "status": "Pass",
+  "actual": "Passed: test/shopdb.test.js, \"only so many shop databases stay open at once\"",
+  "ms": 0
+ },
+ {
+  "id": "BAK-05",
+  "area": "Backup and restore",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "A restored shop is the same to the last letter, also with Hindi, quotes, line breaks and semicolons",
+  "data": "A shop with a product called O'Brien \"मिक्सर\"; a customer address on three lines; a bill, a cancelled bill and a note ending in \";\".",
+  "steps": [
+   "Make the shop's backup.",
+   "Load it with the restore command into a new database.",
+   "Compare every table, row by row."
+  ],
+  "expected": "Every row of every table is equal.",
+  "status": "Pass",
+  "actual": "15 tables and 22 rows, all equal.",
+  "ms": 370
+ },
+ {
+  "id": "BAK-06",
+  "area": "Backup and restore",
+  "type": "negative",
+  "severity": "Critical",
+  "title": "Restore refuses a database that already has data, so it can't overwrite a live shop",
+  "data": "A shop's backup file and that same shop's live database.",
+  "steps": [
+   "Run the restore command against the live database."
+  ],
+  "expected": "Refused; the shop is unchanged.",
+  "status": "Pass",
+  "actual": "Restore failed: That database already has tables. Restore into a new, empty database.",
+  "ms": 284
+ },
+ {
+  "id": "STK-24",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "High",
+  "title": "The same correction sent twice by a broken connection is done once",
+  "data": "A product with 10 in stock.",
+  "steps": [
+   "Correct stock: -2; the connection drops before the answer comes.",
+   "Press Save correction again."
+  ],
+  "expected": "8 in stock, one line in the history.",
+  "status": "Pass",
+  "actual": "8 after the repeat; two sent at the very same moment also counted once.",
+  "ms": 146
+ },
+ {
+  "id": "STK-25",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "High",
+  "title": "A serial piece put back keeps its history and can be sold and taken off again",
+  "data": "A product with designs Red and Blue, serial RB1 in stock as Red.",
+  "steps": [
+   "Correct stock: take RB1 off.",
+   "Add stock with rb1, now as Blue.",
+   "Sell it, cancel the bill, take it off and add it once more."
+  ],
+  "expected": "One piece called RB1 all along; under Blue; the history lists every step and adds up.",
+  "status": "Pass",
+  "actual": "The same piece all along, moved to Blue; history +1, −1, +1, −1, +1, −1, +1 = 1.",
+  "ms": 57
+ },
+ {
+  "id": "STK-26",
+  "area": "Stock in, corrections and history",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Two devices put the same removed piece back at the same moment",
+  "data": "Serial TW1 taken off by a correction. The database answers in 30 thousandths of a second, as a hosted one does.",
+  "steps": [
+   "On two devices type TW1 in Add stock received and press Save stock together."
+  ],
+  "expected": "One saves, the other is told it is already in stock; stock is 1 and one piece is listed.",
+  "where": "src/repositories/catalog.js, unitBack: when the piece came back a moment ago the UPDATE changes nothing, but the stock is still raised",
+  "status": "Pass",
+  "actual": "8 tries: one saved, one refused, stock 1.",
+  "ms": 1541
+ },
+ {
+  "id": "CUST-16",
+  "area": "Customers",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "The same new customer sent twice is added once",
+  "data": "Customers > Add a customer.",
+  "steps": [
+   "Fill in the form; the connection drops before the answer comes.",
+   "Press Save customer again."
+  ],
+  "expected": "One customer.",
+  "status": "Pass",
+  "actual": "One; a real namesake can still be added.",
+  "ms": 10
+ },
+ {
+  "id": "CUST-17",
+  "area": "Customers",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Search by part of a phone, with or without spaces, and by words in any order",
+  "data": "Meena Devi Agarwal, 98260 11223; Kiran Stores, 0751 2345678.",
+  "steps": [
+   "Search \"11223\", \"98260 11223\", \"0751-2345678\", \"agarwal meena\" and \"eena\"."
+  ],
+  "expected": "The right one each time; \"eena\" (the middle of a word) finds nobody.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 12
+ },
+ {
+  "id": "SAVE-28",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "High",
+  "title": "Every way of writing a discount",
+  "data": "A product at ₹1,000 with 18% GST.",
+  "steps": [
+   "Try 0, 0.01, 1.1, 33.33, 99.99, 100, \"5%\" and \" 7.5 \".",
+   "Try 100.01, -1, 1.234, 1e1, abc and \"5 5\"."
+  ],
+  "expected": "The first eight save with the exact amount; the others are refused.",
+  "status": "Pass",
+  "actual": "Taxable values 1000.00, 999.90, 989.00, 666.70, 0.10, 0.00, 950.00, 925.00; the six others refused.",
+  "ms": 48
+ },
+ {
+  "id": "SET-10",
+  "area": "Settings, people and activity",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Older activity can be read back to the first entry",
+  "data": "70 changes of a switch, a minute apart.",
+  "steps": [
+   "Settings > Activity: press Show older activity until it goes away."
+  ],
+  "expected": "All 70 and what came before, none twice.",
+  "status": "Pass",
+  "actual": "71 entries, none twice.",
+  "ms": 182
+ },
+ {
+  "id": "DB-07",
+  "area": "Databases and updates",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "A shop's database from before the fixes is updated without touching its data",
+  "data": "A shop database as it stood at commit 862223f, with a product and a customer.",
+  "steps": [
+   "Start the new version and open the shop.",
+   "Start it again."
+  ],
+  "expected": "Products, stock and customers are the same; the new table is there; the second start changes nothing.",
+  "status": "Pass",
+  "actual": "Same data; the new table is there and empty; the second start did nothing.",
+  "ms": 385
+ },
+ {
+  "id": "DB-08",
+  "area": "Databases and updates",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "A shop's database from the first round of fixes is updated too, and a save made before the update is still recognised",
+  "data": "A shop database as it stood at commit b63ac1b, with a customer saved under a key.",
+  "steps": [
+   "Start the new version.",
+   "Send that same save again."
+  ],
+  "expected": "Same data; the old save is answered as before, not refused.",
+  "status": "Pass",
+  "actual": "Updated; the old save is recognised.",
+  "ms": 316
+ },
+ {
+  "id": "SAVE-29",
+  "area": "New bill: rules and saving",
+  "type": "edge",
+  "severity": "High",
+  "title": "The same bill sent twice at the very same moment is one bill, changed or not",
+  "data": "A product with 50 in stock; a slow database.",
+  "steps": [
+   "Send the same bill twice together.",
+   "Send one bill and, with the same key, a changed one together."
+  ],
+  "expected": "One bill each time; the changed one is refused naming the bill that was saved.",
+  "status": "Pass",
+  "actual": "One bill each time; the changed one told that bill 0002 was already saved.",
+  "ms": 323
+ }
+]

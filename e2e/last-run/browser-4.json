@@ -1,0 +1,819 @@
+[
+ {
+  "id": "LAY-01",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Dashboard on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Dashboard on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 2758,
+  "shots": [
+   "LAY-01-dashboard-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-02",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "New bill on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with a line picked.",
+  "steps": [
+   "Open New bill on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "crash": "locator.click: Timeout 8000ms exceeded.\nCall log:\n  - waiting for getByRole('option').filter({ hasText: 'Atta' }).first()\n    - locator resolved to <li id=\"_r_0_-0\" role=\"option\" class=\"active \" aria-selected=\"true\">…</li>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - element is outside of the viewport\n  - retrying click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - <button type=\"button\" class=\"btn gst\">Save bill</button> from <div aria-hidden=\"false\" class=\"phone-bar no-print\">…</div> subtree intercepts pointer events\n  - retrying click action\n    - waiting 20ms\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - <button type=\"button\" class=\"btn gst\">Save bill</button> from <div aria-hidden=\"false\" class=\"phone-bar no-print\">…</div> subtree intercepts pointer events\n  2 × retrying click action\n      - waiting 100ms\n      - waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - element is outside of the viewport\n  3 × retrying click action\n      - waiting 500ms\n      - waitin",
+  "status": "Fail",
+  "actual": "TimeoutError: locator.click: Timeout 8000ms exceeded. Call log:   - waiting for getByRole('option').filter({ hasText: 'Atta' }).first()     - locator resolved to <li id=\"_r_0_-0\" role=\"option\" class=\"active \" aria-selected=\"true\">…</li>   - attempting click action     - waiting for element to be visible, enabled and stable",
+  "ms": 9144,
+  "shots": [
+   "LAY-02-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-03",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Saved bill on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Saved bill on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1179,
+  "shots": [
+   "LAY-03-saved-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-04",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Bills on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Bills on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1125,
+  "shots": [
+   "LAY-04-bills-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-05",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Customers on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with the form open.",
+  "steps": [
+   "Open Customers on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1579,
+  "shots": [
+   "LAY-05-customers-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-06",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Stock on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with Add stock open.",
+  "steps": [
+   "Open Stock on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1159,
+  "shots": [
+   "LAY-06-stock-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-07",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Correct stock on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Correct stock on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1125,
+  "shots": [
+   "LAY-07-correct-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-08",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Product history on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Product history on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1141,
+  "shots": [
+   "LAY-08-product-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-09",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Products on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with the form open.",
+  "steps": [
+   "Open Products on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1557,
+  "shots": [
+   "LAY-09-products-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-10",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Settings on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Settings on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1157,
+  "shots": [
+   "LAY-10-settings-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-11",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Change password on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Change password on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1120,
+  "shots": [
+   "LAY-11-change-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-12",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Shops (administrator) on a phone, 360 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with Manage open.",
+  "steps": [
+   "Open Shops (administrator) on a phone, 360 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1538,
+  "shots": [
+   "LAY-12-shops-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-13",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Dashboard on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Dashboard on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1113,
+  "shots": [
+   "LAY-13-dashboard-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-14",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "New bill on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with a line picked.",
+  "steps": [
+   "Open New bill on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1689,
+  "shots": [
+   "LAY-14-new-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-15",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Saved bill on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Saved bill on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1150,
+  "shots": [
+   "LAY-15-saved-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-16",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Bills on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Bills on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1104,
+  "shots": [
+   "LAY-16-bills-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-17",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Customers on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with the form open.",
+  "steps": [
+   "Open Customers on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1529,
+  "shots": [
+   "LAY-17-customers-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-18",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Stock on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with Add stock open.",
+  "steps": [
+   "Open Stock on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1121,
+  "shots": [
+   "LAY-18-stock-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-19",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Correct stock on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Correct stock on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1223,
+  "shots": [
+   "LAY-19-correct-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-20",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Product history on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Product history on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1119,
+  "shots": [
+   "LAY-20-product-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-21",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Products on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with the form open.",
+  "steps": [
+   "Open Products on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1575,
+  "shots": [
+   "LAY-21-products-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-22",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Settings on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Settings on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1170,
+  "shots": [
+   "LAY-22-settings-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-23",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Change password on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Change password on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1101,
+  "shots": [
+   "LAY-23-change-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-24",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Shops (administrator) on a tablet, 768 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with Manage open.",
+  "steps": [
+   "Open Shops (administrator) on a tablet, 768 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1555,
+  "shots": [
+   "LAY-24-shops-768.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-25",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Dashboard on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Dashboard on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1142,
+  "shots": [
+   "LAY-25-dashboard-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-26",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "New bill on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with a line picked.",
+  "steps": [
+   "Open New bill on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1694,
+  "shots": [
+   "LAY-26-new-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-27",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Saved bill on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Saved bill on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1153,
+  "shots": [
+   "LAY-27-saved-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-28",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Bills on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Bills on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1114,
+  "shots": [
+   "LAY-28-bills-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-29",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Customers on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with the form open.",
+  "steps": [
+   "Open Customers on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1562,
+  "shots": [
+   "LAY-29-customers-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-30",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Stock on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with Add stock open.",
+  "steps": [
+   "Open Stock on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1149,
+  "shots": [
+   "LAY-30-stock-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-31",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Correct stock on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Correct stock on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1175,
+  "shots": [
+   "LAY-31-correct-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-32",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Product history on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Product history on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1159,
+  "shots": [
+   "LAY-32-product-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-33",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Products on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with the form open.",
+  "steps": [
+   "Open Products on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1578,
+  "shots": [
+   "LAY-33-products-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-34",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Settings on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Settings on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1218,
+  "shots": [
+   "LAY-34-settings-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-35",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Change password on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills.",
+  "steps": [
+   "Open Change password on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1128,
+  "shots": [
+   "LAY-35-change-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-36",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Shops (administrator) on a laptop, 1366 wide",
+  "data": "A shop with long names, seven-figure amounts and bills. The screen with Manage open.",
+  "steps": [
+   "Open Shops (administrator) on a laptop, 1366 wide.",
+   "Scroll down and look for anything cut off or sticking out."
+  ],
+  "expected": "Nothing sticks out sideways.",
+  "status": "Pass",
+  "actual": "Nothing sticks out; no browser errors.",
+  "ms": 1533,
+  "shots": [
+   "LAY-36-shops-1366.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-37",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Buttons and boxes on a phone are big enough for a finger",
+  "data": "The 12 phone screens above.",
+  "steps": [
+   "On each phone screen, look for buttons and boxes that are hard to hit with a thumb."
+  ],
+  "expected": "Every button and box is at least 40 dots high.",
+  "status": "Fail",
+  "actual": "Only 35 screens measured",
+  "ms": 0,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-38",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Low",
+  "title": "Long names and big amounts stay inside their cards and buttons",
+  "data": "The 36 screens above; sales of more than 10 lakh and a product with a long name.",
+  "steps": [
+   "On each screen, look for text running over the edge of a card or a button."
+  ],
+  "expected": "Text wraps or shrinks; nothing runs over an edge.",
+  "status": "Fail",
+  "actual": "Only 35 screens measured",
+  "ms": 0,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-41",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "The box to sign in again on a phone",
+  "data": "A half-typed bill on a phone, 360 wide; the session has ended.",
+  "steps": [
+   "Press Save bill."
+  ],
+  "expected": "The whole box fits on the screen, with room for a thumb on each button.",
+  "status": "Pass",
+  "actual": "Fits.",
+  "ms": 1206,
+  "shots": [
+   "LAY-41-signin-360.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-42",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Long lists on a phone: cards, Show more, and a search that finds nothing",
+  "data": "55 customers with long names, 8 bills of seven figures; a phone, 360 wide.",
+  "steps": [
+   "Open Customers and scroll to Show more customers.",
+   "Open Bills; search a number that isn't there."
+  ],
+  "expected": "Every row is a card with its labels; the amount, status and Open button are on the screen; the buttons fit.",
+  "status": "Pass",
+  "actual": "Cards with labels; everything on the screen.",
+  "ms": 1183,
+  "shots": [
+   "LAY-42-customers.jpg",
+   "LAY-42-bills.jpg",
+   "LAY-42-none.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "LAY-43",
+  "area": "Phone, tablet and laptop screens",
+  "type": "edge",
+  "severity": "Low",
+  "title": "On a phone card, a number and its word stay together",
+  "data": "Stock and a product's history on a phone, 360 wide.",
+  "steps": [
+   "Look at In stock on a Stock card and at Change on a history card."
+  ],
+  "expected": "\"13 No.\" and \"+1 Bill cancelled\" read as one, not torn to two sides of the card.",
+  "where": "client/src/styles.css, table.stack td: justify-content: space-between also pushes the bold number and its word apart",
+  "status": "Pass",
+  "actual": "Together.",
+  "ms": 662,
+  "shots": [
+   "LAY-43-stock.jpg",
+   "LAY-43-product.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ }
+]

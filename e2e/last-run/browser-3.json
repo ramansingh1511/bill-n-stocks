@@ -1,0 +1,563 @@
+[
+ {
+  "id": "E2E-03",
+  "area": "End to end",
+  "type": "end to end",
+  "severity": "Critical",
+  "title": "A flour mill with a serial number: in, sold, printed, cancelled, sold again",
+  "data": "A product tracked by serial number at ₹15,000 with 18% GST.",
+  "steps": [
+   "Add stock with serials MILL-01 and MILL-02.",
+   "New bill: type the full serial MILL-02 and pick it. Save.",
+   "Check the printed serial. Cancel the bill.",
+   "Bill MILL-02 again."
+  ],
+  "expected": "₹17,700.00 each time; MILL-02 printed; after the second bill only MILL-01 is left.",
+  "status": "Fail",
+  "actual": "The page never showed Stock saved.. It says: \"Gwalior Traders Shop ID SH-AFYGBA Dashboard New bill Bills Customers Stock Products Settings owner1 name · Owner Change password Sign out Stock 1 product · one stock for every bill Add stock received Correct stock Add product Product Designs and stock In stock Low at Atta Chakki Serial numbers — 2 No. Add stock History Add stock received ✕ Hide pan\"",
+  "ms": 10098,
+  "shots": [
+   "E2E-03-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "E2E-06",
+  "area": "End to end",
+  "type": "end to end",
+  "severity": "High",
+  "title": "A new staff member: added, first sign-in, a sale, then the login switched off",
+  "data": "The owner signed in on a laptop; a phone for the new person.",
+  "steps": [
+   "Settings > People: add Kiran, username kiran, a temporary password.",
+   "On the phone sign in as kiran and choose a password.",
+   "Look for Products and Settings in the menu; make a sale.",
+   "On the laptop press Switch off login and confirm.",
+   "Use the phone."
+  ],
+  "expected": "No Products or Settings for staff; the sale saves; after switching off, the phone is back at Sign in.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 2238,
+  "shots": [
+   "E2E-06-choose-password.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-01",
+  "area": "New bill: the screen",
+  "type": "negative",
+  "severity": "High",
+  "title": "A serial number ticked on one line can't be ticked on another (the fault you found)",
+  "data": "New bill > Customer without GSTIN. A product with one piece, serial 1122.",
+  "steps": [
+   "Pick the product and tick 1122.",
+   "Press Add product line and look for the same product."
+  ],
+  "expected": "The product is shown as \"none left, the rest is on this bill\" and can't be picked.",
+  "status": "Pass",
+  "actual": "Shown as none left; can't be picked.",
+  "ms": 1022,
+  "shots": [
+   "UI-BILL-01.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-04",
+  "area": "New bill: the screen",
+  "type": "negative",
+  "severity": "High",
+  "title": "More than the stock is stopped before saving, naming the product",
+  "data": "New bill > Customer without GSTIN. 5 in stock.",
+  "steps": [
+   "Type 6 and press Save bill.",
+   "Split it over two lines, 3 and 3."
+  ],
+  "expected": "Refused both times with the product, the lines and what is left.",
+  "status": "Pass",
+  "actual": "Refused both times.",
+  "ms": 1503,
+  "shots": [
+   "UI-BILL-04.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-07",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "Pressing Save bill twice quickly saves one bill",
+  "data": "New bill > Customer without GSTIN. A product with 10 in stock.",
+  "steps": [
+   "Double-click Save bill on a slow connection."
+  ],
+  "expected": "One bill; stock 9.",
+  "status": "Pass",
+  "actual": "One bill, stock 9.",
+  "ms": 1658,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-10",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "The session ends while a bill is being typed: the work isn't lost",
+  "data": "New bill > Customer without GSTIN. A bill half typed, 7 pieces at ₹100; meanwhile the owner's password is changed on another device.",
+  "steps": [
+   "Press Save bill.",
+   "Sign in again with the new password.",
+   "Press Save bill."
+  ],
+  "expected": "After signing in, the half-typed bill is still there and saves once.",
+  "where": "client/src/App.jsx: a 401 answer replaces the whole page with Sign in",
+  "status": "Pass",
+  "actual": "Asked to sign in over the page; the bill stayed, saved once at ₹826.00, stock 3.",
+  "ms": 1236,
+  "shots": [
+   "UI-BILL-10.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-13",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Changing the kind of bill keeps the lines and clears the customer",
+  "data": "A customer with GSTIN picked and two lines typed.",
+  "steps": [
+   "Press Customer without GSTIN, then back."
+  ],
+  "expected": "Lines stay, customer must be picked again, tax follows the new choice.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 2436,
+  "shots": [
+   "UI-BILL-13.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-16",
+  "area": "New bill: the screen",
+  "type": "negative",
+  "severity": "Medium",
+  "title": "An order date in the future is refused before saving",
+  "data": "New bill > Customer without GSTIN. ",
+  "steps": [
+   "Type tomorrow as the order date and save."
+  ],
+  "expected": "The reason is given and where the box is; nothing saved.",
+  "status": "Pass",
+  "actual": "Refused with the reason.",
+  "ms": 882,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-01",
+  "area": "Bill page and printing",
+  "type": "positive",
+  "severity": "Critical",
+  "title": "The printout is the bill only, on one A4 page",
+  "data": "A saved bill with 2 lines.",
+  "steps": [
+   "Open the bill and press Print or save as PDF.",
+   "Look at the preview."
+  ],
+  "expected": "One A4 page with the bill; no menu, buttons or messages.",
+  "status": "Pass",
+  "actual": "One page, only the bill.",
+  "ms": 723,
+  "shots": [
+   "UI-PRINT-01-paper.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-04",
+  "area": "Bill page and printing",
+  "type": "positive",
+  "severity": "High",
+  "title": "All parts of a tax invoice are on the paper",
+  "data": "A shop with bank, terms and PAN filled in; a GST bill.",
+  "steps": [
+   "Compare the bill with the list."
+  ],
+  "expected": "GST INVOICE, both GSTINs, number, date, HSN, rate, taxable value, CGST and SGST with rates, total in figures and words, place of supply, bank details, signature line.",
+  "status": "Pass",
+  "actual": "All 17 parts found.",
+  "ms": 707,
+  "shots": [
+   "UI-PRINT-04.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-LIST-01",
+  "area": "Bills screen",
+  "type": "negative",
+  "severity": "High",
+  "title": "To can't be before From (the fault you found)",
+  "data": "On Bills.",
+  "steps": [
+   "Set From to the 2nd of this month.",
+   "Type the 1st as To.",
+   "Look at the calendar's limits."
+  ],
+  "expected": "The reason is shown at the To box, the files can't be pressed, and the calendar greys out earlier days and days after today.",
+  "status": "Pass",
+  "actual": "Reason shown; earlier and future days greyed out; files off.",
+  "ms": 746,
+  "shots": [
+   "UI-LIST-01.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-LIST-04",
+  "area": "Bills screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A bill from an earlier month is found when you search its number",
+  "data": "A bill made last month; Bills opens on this month.",
+  "steps": [
+   "Type the bill's number in Search."
+  ],
+  "expected": "The bill is found, or the page says it only looked in these dates and offers to look in all.",
+  "where": "client/src/pages/Bills.jsx: the search stays inside the dates",
+  "status": "Pass",
+  "actual": "Told that only these dates were searched; Search all dates found it; a number that doesn't exist finds nothing.",
+  "ms": 2256,
+  "shots": [
+   "UI-LIST-04.jpg",
+   "UI-LIST-04-found.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-02",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "High",
+  "title": "Pressing Save correction twice quickly corrects once",
+  "data": "A product with 10 in stock; a slow connection.",
+  "steps": [
+   "Correct stock: -2, reason Recount.",
+   "Double-click Save correction."
+  ],
+  "expected": "8 in stock.",
+  "where": "client/src/pages/Stock.jsx, Adjust: the button stays active while saving",
+  "crash": "locator.fill: Timeout 8000ms exceeded.\nCall log:\n  - waiting for getByLabel('Change (like -2 or 3)')\n\n    at /home/runner/work/bill-n-stocks/bill-n-stocks/e2e/browser/03-screens.js:29:443\n    at async Object.fn (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/bworld.js:9:97)\n    at async runCases (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/cases.js:36:20)\n    at async file:///home/runner/work/bill-n-stocks/bill-n-stocks/e2e/run.js:30:14",
+  "status": "Fail",
+  "actual": "TimeoutError: locator.fill: Timeout 8000ms exceeded. Call log:   - waiting for getByLabel('Change (like -2 or 3)') ",
+  "ms": 8482,
+  "shots": [
+   "UI-STK-02-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-HIST-01",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "History shows more than the last 50 changes",
+  "data": "A product with 60 stock changes.",
+  "steps": [
+   "Open History and look for the first change."
+  ],
+  "expected": "A way to see older changes.",
+  "where": "client/src/pages/ProductHistory.jsx",
+  "status": "Pass",
+  "actual": "50 shown, then all 60, down to the first; the button goes away.",
+  "ms": 1631,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-NAV-01",
+  "area": "Pop-ups, Back and unsaved work",
+  "type": "positive",
+  "severity": "High",
+  "title": "A half-made bill asks before every way out, and Stay keeps it",
+  "data": "New bill with one line typed.",
+  "steps": [
+   "Press Stock in the menu, the browser's Back button, and Sign out; choose to stay each time.",
+   "Then leave on purpose."
+  ],
+  "expected": "\"Leave without saving?\" (or the sign-out warning) each time; the line stays; leaving on purpose works.",
+  "crash": "locator.waitFor: Timeout 8000ms exceeded.\nCall log:\n  - waiting for getByRole('alertdialog').getByText('Leave without saving?') to be visible\n\n    at /home/runner/work/bill-n-stocks/bill-n-stocks/e2e/browser/03-screens.js:37:622\n    at async Object.fn (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/bworld.js:9:97)\n    at async runCases (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/cases.js:36:20)\n    at async file:///home/runner/work/bill-n-stocks/bill-n-stocks/e2e/run.js:30:14",
+  "status": "Fail",
+  "actual": "TimeoutError: locator.waitFor: Timeout 8000ms exceeded. Call log:   - waiting for getByRole('alertdialog').getByText('Leave without saving?') to be visible ",
+  "ms": 8764,
+  "shots": [
+   "UI-NAV-01-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-NAV-04",
+  "area": "Pop-ups, Back and unsaved work",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "Back goes to the page you came from",
+  "data": "A bill opened from the dashboard, and one opened by its address.",
+  "steps": [
+   "Open a bill from the dashboard and press Back on the page.",
+   "Open the bill's address in a new tab and press Back on the page."
+  ],
+  "expected": "Dashboard; then Bills. Never off the site.",
+  "status": "Pass",
+  "actual": "Dashboard, then Bills.",
+  "ms": 866,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-LIVE-01",
+  "area": "Several devices and live updates",
+  "type": "positive",
+  "severity": "High",
+  "title": "A sale on one device shows on another's dashboard and stock without refreshing",
+  "data": "The dashboard open on a laptop, Stock on a tablet.",
+  "steps": [
+   "Save a bill of ₹236 on a phone.",
+   "Wait up to 25 seconds."
+  ],
+  "expected": "Dashboard shows ₹236.00; Stock shows the lower number.",
+  "status": "Pass",
+  "actual": "Both updated by themselves.",
+  "ms": 29084,
+  "shots": [
+   "UI-LIVE-01-tablet.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-ADM-01",
+  "area": "Administrator and settings screens",
+  "type": "positive",
+  "severity": "High",
+  "title": "Close shop asks first; \"Keep it open\" changes nothing",
+  "data": "Signed in as the administrator, Manage open for a shop.",
+  "steps": [
+   "Press Close shop, then Keep it open.",
+   "Press it again and confirm. Press Reopen shop."
+  ],
+  "expected": "Open, closed, open again, each said on the screen.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 808,
+  "shots": [
+   "UI-ADM-01-manage.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-AUTH-01",
+  "area": "Administrator and settings screens",
+  "type": "negative",
+  "severity": "High",
+  "title": "The sign-in page shows the reason and keeps the username",
+  "data": "The sign-in page.",
+  "steps": [
+   "Type owner1 and a wrong password; press Enter."
+  ],
+  "expected": "\"Username or password is incorrect.\"; the username stays; the password is hidden.",
+  "status": "Pass",
+  "actual": "As expected.",
+  "ms": 471,
+  "shots": [
+   "UI-AUTH-01-page.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-20",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "The owner sets a temporary password while staff are typing a bill: the bill isn't lost",
+  "data": "Ravi has a bill half typed.",
+  "steps": [
+   "As the owner reset ravi's password in Settings > People.",
+   "As ravi press Save bill; sign in with the temporary password; choose a new one."
+  ],
+  "expected": "After choosing the password the bill is still there (or ravi was told before it was thrown away).",
+  "where": "client/src/App.jsx: with a temporary password the whole page is replaced by ChangePassword, so New bill is thrown away",
+  "status": "Pass",
+  "actual": "Still there.",
+  "ms": 1861,
+  "shots": [
+   "UI-BILL-20.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-23",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "The bill was saved but the answer got lost, and the bill is changed before pressing Save again",
+  "data": "New bill > Customer without GSTIN. 1 piece at ₹100 with 18% GST.",
+  "steps": [
+   "Press Save bill; the connection breaks after the server saved it.",
+   "Change the quantity to 3 and press Save bill again."
+  ],
+  "expected": "The page says that the bill had already been saved with 1 piece, so nobody hands over 3 on a bill for 1.",
+  "where": "src/services/invoiceService.js, create: the same clientKey returns the first bill without comparing it; client/src/pages/NewBill.jsx doesn't look at \"replayed\"",
+  "status": "Pass",
+  "actual": "Told that bill 0001 (₹118.00) was already saved; pressing again made 0002 for 3 pieces (₹354.00) and left 0001 as it was. Stock 6.",
+  "ms": 11147,
+  "shots": [
+   "UI-BILL-23.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-26",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "Critical",
+  "title": "Someone with a temporary password signs in over another person's half-typed bill",
+  "data": "The owner has a bill half typed for \"Secret Buyer\"; the session has ended. Kiran is new and has a temporary password.",
+  "steps": [
+   "In the box sign in as kiran.",
+   "Choose a new password.",
+   "Open New bill."
+  ],
+  "expected": "Kiran chooses a password and gets an empty app; the owner's bill is gone from the screen.",
+  "status": "Pass",
+  "actual": "The bill went as soon as Kiran signed in; New bill is empty.",
+  "ms": 1221,
+  "shots": [
+   "UI-BILL-26.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-BILL-29",
+  "area": "New bill: the screen",
+  "type": "edge",
+  "severity": "High",
+  "title": "A real shortage of a serial piece: another device sells it while this one has no connection",
+  "data": "New bill > Customer without GSTIN. A mill with serials M1 and M2, both ticked.",
+  "steps": [
+   "Switch the internet off and press Save bill.",
+   "On another device sell M1. Switch the internet on.",
+   "Press Save bill, and once more after the message."
+  ],
+  "expected": "Told that M1 was sold; it comes off the bill; the next press saves M2 only.",
+  "status": "Pass",
+  "actual": "M1 named and taken off; M2 saved; stock 0.",
+  "ms": 2017,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-09",
+  "area": "Bill page and printing",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "The biggest amounts fit on the paper",
+  "data": "A bill of 1,000 pieces at ₹99,99,999.99 with 18% GST, 33.33% discount and an 8-digit HSN, and a product name of 90 letters.",
+  "steps": [
+   "Print the bill."
+  ],
+  "expected": "Every column is on the paper; nothing is cut at the right edge.",
+  "status": "Pass",
+  "actual": "Everything on the paper.",
+  "ms": 585,
+  "shots": [
+   "UI-PRINT-09.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-PRINT-11",
+  "area": "Bill page and printing",
+  "type": "edge",
+  "severity": "Medium",
+  "title": "A bill with every transport box filled in the way shops fill them",
+  "data": "A GST bill with an e-way number, delivery note DN/2026-27/000123/GWL, payment terms, transport company, vehicle MP07GA1234, buyer's order and a full sentence as terms of delivery.",
+  "steps": [
+   "Print the bill."
+  ],
+  "expected": "The shop's and buyer's names keep a readable width; nothing is cut at the right edge.",
+  "status": "Pass",
+  "actual": "Everything on the paper; the names have 360 dots of 718.",
+  "ms": 635,
+  "shots": [
+   "UI-PRINT-11.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-06",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "High",
+  "title": "Save stock, the connection drops, the quantity is corrected before pressing it again",
+  "data": "A product with 0 in stock.",
+  "steps": [
+   "Add stock received: quantity 10. The connection breaks after the server saved it.",
+   "Change the quantity to 12 and press Save stock again."
+  ],
+  "expected": "12 in stock, or a message that 10 had already been saved.",
+  "where": "src/services/catalogService.js, firstAnswer: a known request key returns the first answer without comparing what was sent",
+  "status": "Fail",
+  "actual": "The page never showed Stock saved.. It says: \"Gwalior Traders Shop ID SH-LDP2UB Dashboard New bill Bills Customers Stock Products Settings owner1 name · Owner Change password Sign out Stock 1 product · one stock for every bill Add stock received Correct stock Add product Product Designs and stock In stock Low at Rice — 22 No. Add stock History Add stock received ✕ Hide panel For goods that cam\"",
+  "ms": 10427,
+  "shots": [
+   "UI-STK-06.jpg",
+   "UI-STK-06-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-STK-09",
+  "area": "Products and stock screens",
+  "type": "edge",
+  "severity": "High",
+  "title": "A correction whose answer got lost is changed before pressing again",
+  "data": "A product with 10 in stock.",
+  "steps": [
+   "Correct stock: -2, reason Recount. The connection breaks after the server saved it.",
+   "Change it to -3 and press Save correction again.",
+   "Press it once more."
+  ],
+  "expected": "Told that -2 was already saved and -3 was not; the next press takes 3 more off.",
+  "crash": "locator.fill: Timeout 8000ms exceeded.\nCall log:\n  - waiting for getByLabel('Change (like -2 or 3)')\n\n    at /home/runner/work/bill-n-stocks/bill-n-stocks/e2e/browser/05-after-fixes.js:53:598\n    at async Object.fn (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/bworld.js:9:97)\n    at async runCases (/home/runner/work/bill-n-stocks/bill-n-stocks/e2e/lib/cases.js:36:20)\n    at async file:///home/runner/work/bill-n-stocks/bill-n-stocks/e2e/run.js:30:14",
+  "status": "Fail",
+  "actual": "TimeoutError: locator.fill: Timeout 8000ms exceeded. Call log:   - waiting for getByLabel('Change (like -2 or 3)') ",
+  "ms": 8496,
+  "shots": [
+   "UI-STK-09-fail.jpg"
+  ],
+  "how": "Real Chrome on GitHub, by script"
+ },
+ {
+  "id": "UI-CUST-02",
+  "area": "Products and stock screens",
+  "type": "positive",
+  "severity": "Medium",
+  "title": "Finding a customer by surname and by phone on the screen",
+  "data": "Ramesh Chouhan, phone 91111 22222, without GSTIN.",
+  "steps": [
+   "On Customers search \"chouhan\", then \"22222\".",
+   "On New bill search \"chouhan\" and pick that customer."
+  ],
+  "expected": "Found each time.",
+  "status": "Pass",
+  "actual": "Found and picked.",
+  "ms": 732,
+  "shots": [],
+  "how": "Real Chrome on GitHub, by script"
+ }
+]
