@@ -58,7 +58,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       if (book === 'gst' && !shop.gstin) throw badRequest('Add the shop\'s GSTIN (ask the administrator) before making GST bills.');
       const clientKey = String(body.clientKey || '');
       if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientKey)) throw badRequest('Reload the page and try again (bill key missing).');
-      const requestHash = bodyHash(body, ['clientKey', 'whatsapp', 'startedBy']); // who started it is not part of the bill
+      const requestHash = bodyHash(body, ['clientKey', 'whatsapp', 'startedBy', 'expectedTotalPaise']); // who started it, and the total shown, are not part of the bill
       // The same Save sent again (a retry) gets the first bill back. If the bill was changed in between, the first
       // one stands and the change is not taken: say so, never "saved".
       const replay = async (inv) => {

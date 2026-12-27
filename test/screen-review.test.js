@@ -147,7 +147,7 @@ test('review 5: the rate says per what and whether GST is on top; a new product 
     await page.select('GST rate', '18%');
     await page.waitText('Customer pays ₹590.00 for each No.: ₹500.00 + 18% GST ₹90.00.');
     await page.check('With GST included: the customer pays this price');
-    await page.waitText('Customer pays ₹500.00 for each No.: ₹423.73 + 18% GST ₹76.27.');
+    await page.waitText('Customer pays ₹500.00 for each No.: ₹423.72 + 18% GST ₹76.28.');
   } finally { page?.close(); await srv.close(); }
 });
 

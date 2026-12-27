@@ -5,7 +5,7 @@ import { hashQuery } from '../App.jsx';
 import { HINTS } from '../../../shared/validate.js';
 import { PRODUCT_CHECKS } from '../idFields.js';
 import { clearLeaveGuard, okToLeave, useLeaveGuard } from '../dialog.jsx';
-import { GST_RATES_BP, formatPaise, formatQty, parseRupees } from '../../../shared/gst.js';
+import { GST_RATES_BP, formatPaise, formatQty, parseRupees, splitIncluded, withGst } from '../../../shared/gst.js';
 
 export default function Products({ ctx }) {
   const { data, error, reload } = useLoad(() => get('/products?all=1'), []);
@@ -49,7 +49,7 @@ export default function Products({ ctx }) {
                 <thead><tr><th>Product</th><th>HSN</th><th>GST</th><th className="num">Price</th><th>Designs</th><th>Status</th><th /></tr></thead>
                 <tbody>{products.map((p) => (
                   <tr key={p.id}><td><b>{p.name}</b>{p.sku && <div className="small muted">{p.sku}</div>}</td><td>{p.hsn}</td><td>{p.gstRateBp / 100}%</td>
-                    <td className="num">{money(p.pricePaise)}{p.gstRateBp ? (p.priceIncludesTax ? ' GST included' : ' GST extra') : ''}</td>
+                    <td className="num">{money(p.pricePaise)}{p.gstRateBp && ctx.me.shop?.gstin ? (p.priceIncludesTax ? ' GST included' : ' GST extra') : ''}</td>
                     <td className="small">{p.designs.filter((d) => d.active && d.design).map((d) => d.design).join(', ')}</td>
                     <td><span className={`tag ${p.active ? 'tag-ok' : 'tag-off'}`}>{p.active ? 'Active' : 'Inactive'}</span></td>
                     <td><div className="row-actions">
@@ -76,8 +76,9 @@ function CustomerPays({ price, rateBp, included, unit }) {
   const paise = parseRupees(price);
   if (paise === null || price === '' || rateBp === '') return <p className="hint">Pick the GST rate and type the price to see what the customer pays.</p>;
   const r = Number(rateBp);
-  const total = included ? paise : Math.round(paise * (10000 + r) / 10000);
-  const base = included ? Math.round(paise * 10000 / (10000 + r)) : paise;
+  // The same split as on the bill (equal CGST and SGST halves), so the two never differ by a paisa.
+  const total = included ? paise : withGst(paise, r);
+  const base = included ? splitIncluded(paise, r, 'intra').taxable : paise;
   return <p className="customer-pays" role="status">Customer pays <b>{money(total)}</b> for each {unit}: {money(base)} + {r / 100}% GST {money(total - base)}.</p>;
 }
 

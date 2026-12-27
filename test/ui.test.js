@@ -231,6 +231,7 @@ test('screens: serial-numbered stock counts its pieces, a half-made bill asks be
     await page.waitText('This is the bill you started earlier on this device.');
     await page.waitFor(() => page.value('Line 1 product') === 'Plain Item', 'the kept line, once the products are loaded');
     await page.click('Start a new bill');
+    await page.answer('Start a new bill'); // the bill has a line on it, so it asks first
     await page.waitFor(() => page.value('Line 1 product') === '', 'a fresh bill');
     await page.go('#stock');
     await page.waitText('one stock for every bill');

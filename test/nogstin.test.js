@@ -79,6 +79,7 @@ test('the address decides the page: a link to the same page with other choices, 
     await page.sleep(100);
     assert.equal(page.value('Line 1 product'), 'Plain Item', 'the line is kept');
     await page.click('Start a new bill');
+    await page.answer('Start a new bill'); // the bill has a line on it, so it asks first
     await page.waitFor(() => page.value('Line 1 product') === '', 'a fresh bill');
 
     // Stock: a link to add stock for one product opens that panel even when Stock is already open.
