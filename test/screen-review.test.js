@@ -331,12 +331,11 @@ test('fault 42: while a saved bill\'s answer is missing, the line doesn\'t say t
     globalThis.fetch = drop; page.w.fetch = drop;
     await page.click('Save bill');
     await page.waitText('The bill may already be saved.');
-    page.doc.dispatchEvent(new page.w.Event('visibilitychange')); // the stock list is read again, as every 20 seconds
-    await page.waitFor(() => page.text().includes('Last One') && page.text().includes('out of stock') || true, 'reload');
-    await page.sleep(300);
     assert.ok(!page.text().includes('Only 0 in stock'), page.text().slice(0, 400));
-    await page.click('Save bill');
-    await page.waitText('saved');
+    // Coming back to the tab (when the stock list is also read again): the server is asked first, and the saved bill opens.
+    page.doc.dispatchEvent(new page.w.Event('visibilitychange'));
+    await page.waitText('Stock updated');
+    assert.ok(!page.text().includes('Only 0 in stock'));
   } finally { page?.close(); await srv.close(); }
 });
 

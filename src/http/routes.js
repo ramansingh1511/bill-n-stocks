@@ -79,6 +79,7 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
     }
     res.status(out.replayed ? 200 : 201).json(out);
   }));
+  r.get('/invoices/by-key/:key', shop, wrap(async (req, res) => res.json(await invoices.byClientKey(req.user, req.params.key))));
   r.get('/invoices/:id', shop, wrap(async (req, res) => res.json(await invoices.get(req.user, req.params.id))));
   r.get('/invoices/:id/whatsapp', shop, wrap(async (req, res) => res.json(await whatsapp.list(req.user, req.params.id))));
   r.post('/invoices/:id/whatsapp/dismiss', owner, wrap(async (req, res) => res.json(await whatsapp.dismiss(req.user, req.params.id))));

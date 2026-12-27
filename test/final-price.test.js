@@ -222,10 +222,8 @@ test('check 1: a Save with no answer, then a price change, then Save again opens
     await page.click('Save bill');
     await page.waitText('The bill may already be saved.');
     await changePrice(owner, extra, '52000');
-    page.doc.dispatchEvent(new page.w.Event('visibilitychange')); // the product list is read again
-    await page.sleep(300);
-    await page.click('Save bill');
-    await page.waitText('Stock updated');
+    page.doc.dispatchEvent(new page.w.Event('visibilitychange')); // coming back to the tab: the server is asked first
+    await page.waitText('Stock updated'); // the saved bill opens
     assert.ok(!page.text().includes('before your change'));
     const bills = (await owner.get('/api/invoices?book=ng')).body.invoices;
     assert.equal(bills.length, 2, 'the API bill and this one, not a third');
@@ -335,5 +333,99 @@ test('F1 and F2: a product switched off while on an open bill says so (not "stil
     await page.click('Save bill');
     await page.waitText('Line 1 (Atta Chakki): this product is no longer on sale, so it can\'t be billed.');
     assert.ok(!page.text().includes('still loading'));
+  } finally { page?.close(); await srv.close(); }
+});
+
+// ---- The check of the final price fixes (27 Dec 2026): A, B, C, and a Save with no answer as one thing ------------------
+
+const dropSave = (page, { reach = true } = {}) => {
+  const real = globalThis.fetch; let done = false;
+  const f = async (url, opts) => { if (!done && /api\/invoices$/.test(String(url)) && opts?.method === 'POST') { done = true; if (reach) await real(url, opts); throw new TypeError('fetch failed'); } return real(url, opts); };
+  globalThis.fetch = f; page.w.fetch = f;
+};
+
+test('a Save with no answer, then any way back (another page, a reload of the page, the tab shown again, Save again after a piece was unticked): the server is asked first, and the saved bill opens', async () => {
+  const { srv, owner } = await shop();
+  let page;
+  try {
+    const mill = await addProduct(owner, { name: 'Solo Mill', trackSerials: true, designs: [], stock: 3, price: '15000' });
+    assert.equal((await owner.get('/api/invoices/by-key/abcdefghijklmnop12')).body.invoice, null);
+    page = await ownerIn(srv);
+    const sold = async () => (await owner.get('/api/invoices?book=ng')).body.invoices.length;
+    for (const how of ['another page', 'tab shown again', 'save again']) {
+      await page.go('#new?book=ng');
+      await page.waitText('Add product line');
+      await page.select('Line 1 product', 'Solo Mill');
+      const box = await page.waitFor(() => [...page.doc.querySelectorAll('.serials input[type="checkbox"]')].find((x) => !x.disabled), 'a piece');
+      box.click(); await page.sleep(30);
+      const before = await sold();
+      dropSave(page);
+      await page.click('Save bill');
+      await page.waitText('The bill may already be saved.');
+      if (how === 'another page') { await page.go('#bills'); await page.waitText('Bills'); await page.go('#new?book=ng'); }
+      if (how === 'tab shown again') page.doc.dispatchEvent(new page.w.Event('visibilitychange'));
+      if (how === 'save again') { await page.sleep(100); await page.click('Save bill'); }
+      await page.waitText('Stock updated');
+      assert.equal(await sold(), before + 1, `${how}: one bill`);
+      assert.equal(Object.keys(page.w.sessionStorage).filter((k) => k.startsWith('new-bill-')).length, 0, `${how}: nothing kept to bill again`);
+    }
+    assert.equal((await owner.get(`/api/products/${mill.id}`)).body.stockMilli, 0, 'one piece for each of the three bills, none twice');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('a Save that never arrived: coming back finds nothing saved, and the bill on the screen saves once', async () => {
+  const { srv, owner } = await shop();
+  let page;
+  try {
+    page = await ownerIn(srv);
+    await page.go('#new?book=ng');
+    await page.select('Line 1 product', 'Atta Chakki');
+    dropSave(page, { reach: false });
+    await page.click('Save bill');
+    await page.waitText('The bill may already be saved.');
+    await page.go('#bills'); await page.waitText('Bills');
+    await page.go('#new?book=ng');
+    await page.waitText('This is the bill you started earlier on this device.');
+    await page.sleep(200);
+    assert.equal((await owner.get('/api/invoices?book=ng')).body.invoices.length, 0);
+    await page.waitFor(() => total(page) === '₹59,000.00', 'the total');
+    await page.click('Save bill');
+    await page.waitText('Stock updated');
+    assert.equal((await owner.get('/api/invoices?book=ng')).body.invoices.length, 1);
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('check B and C: a serial typed for a product the page hasn\'t listed yet never keeps the line\'s earlier price; a typed price keeps the GST setting it was typed under', async () => {
+  const { srv, owner, extra } = await shop();
+  let page;
+  try {
+    const fan = await addProduct(owner, { name: 'Fan', designs: [], stock: 5, price: '2000' });
+    page = await ownerIn(srv);
+    await page.go('#new?book=ng');
+    await page.select('Line 1 product', 'Fan');
+    await page.waitFor(() => total(page) === '₹2,360.00', 'the fan');
+    // The owner adds a chakki with serials; staff type its serial on the same line before the list is read again.
+    await addProduct(owner, { name: 'New Chakki', trackSerials: true, designs: [], stock: 1, price: '50000' });
+    const rows = await page.matches('Line 1 product', 'SN-New-0-0');
+    const hit = await page.waitFor(() => [...page.doc.querySelectorAll('[role="option"]')].find((o) => o.textContent.includes('Serial SN-New-0-0')), 'the serial');
+    hit.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true })); await page.sleep(50);
+    void rows;
+    page.doc.dispatchEvent(new page.w.Event('visibilitychange')); // the list is read again
+    await page.waitFor(() => total(page) === '₹59,000.00', 'the chakki\'s own price, not the fan\'s');
+    await page.click('Save bill');
+    await page.waitText('Stock updated');
+    assert.equal((await owner.get('/api/invoices?book=ng')).body.invoices[0].totalPaise, 5900000);
+    // C: 50,000 typed under GST extra; the owner then keeps the product "GST included". The bill saves as typed.
+    await page.go('#new?book=ng');
+    await page.select('Line 1 product', 'Atta Chakki');
+    await page.fill('Line 1 rate', '50000');
+    const cur = (await owner.get(`/api/products/${extra.id}`)).body;
+    assert.equal((await owner.patch(`/api/products/${extra.id}`, { name: cur.name, price: '50000', gstRateBp: 1800, unit: 'No.', hsn: cur.hsn, priceIncludesTax: true, version: cur.version })).status, 200);
+    page.doc.dispatchEvent(new page.w.Event('visibilitychange'));
+    await page.sleep(300);
+    await page.click('Save bill');
+    await page.waitText('Stock updated');
+    assert.equal((await owner.get('/api/invoices?book=ng')).body.invoices[0].totalPaise, 5900000);
+    void fan;
   } finally { page?.close(); await srv.close(); }
 });

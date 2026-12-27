@@ -205,6 +205,15 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       return { invoice: publicInvoice(await invoices.get(user.shopId, inv.id)), replayed: false };
     },
 
+    /** The bill saved with this clientKey, or null: how a page whose Save got no answer finds out whether it went through. */
+    async byClientKey(user, key) {
+      const { invoices } = await shopRepos(user.shopId);
+      const k = String(key || '');
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(k)) throw badRequest('That is not a bill key.');
+      const inv = await invoices.findByClientKey(user.shopId, k);
+      return { invoice: inv ? publicInvoice(await invoices.get(user.shopId, inv.id)) : null };
+    },
+
     async get(user, id) {
       const { invoices } = await shopRepos(user.shopId);
       const inv = await invoices.get(user.shopId, String(id));

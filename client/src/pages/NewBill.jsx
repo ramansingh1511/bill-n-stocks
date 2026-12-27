@@ -127,7 +127,9 @@ export default function NewBill({ ctx }) {
   const started = lines.some((l) => l.productId) || Boolean(customer) || Object.values(meta).some(Boolean) || Boolean(note);
   // Moving to another page keeps the bill (below), so it doesn't ask; closing the tab still warns.
   useLeaveGuard(started, 'This bill is not saved yet.', { kept: true });
+  const finished = useRef(false); // saved (or found saved): nothing of it is kept any more, even by a last redraw
   useEffect(() => { // keep the bill on this device until it is saved
+    if (finished.current) return;
     try {
       if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, placeOfSupply, meta, note, wa, fpRow, priceMode,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, unanswered: unanswered.current, startedBy: startedBy.current }));
@@ -137,10 +139,10 @@ export default function NewBill({ ctx }) {
   const confirm = useConfirm();
   // "Start a new bill" clears everything on this bill: it asks first when there is something to lose.
   const startAgain = async () => {
-    if (started || unanswered.current) {
+    if (started || unanswered.current || running.current) {
       const ok = await confirm({
         title: 'Start a new bill?',
-        body: `The lines, customer and details of this bill are deleted.${unanswered.current
+        body: `The lines, customer and details of this bill are deleted.${unanswered.current || running.current
           ? ' Its last Save got no answer, so it may already be saved: check Bills before typing it again, so it isn\'t billed twice.' : ''}`,
         confirmLabel: 'Start a new bill', cancelLabel: 'Keep this bill', danger: true,
       });
@@ -197,8 +199,41 @@ export default function NewBill({ ctx }) {
     return null;
   }
 
+  /**
+   * A Save that got no answer may have gone through. Before anything else happens to such a bill (Save pressed again,
+   * coming back to the page or the tab, a reload or an app update that restores it), the server is asked whether a bill
+   * with this key was saved. If it was, that bill opens and the kept copy here is deleted, so it can't be billed twice
+   * whatever changed on the screen since (a piece unticked, a price or product changed). If it wasn't, the answer is
+   * definite and the bill on the screen is saved as usual. Returns 'saved', 'not_saved' or 'unknown'.
+   */
+  async function settleUnanswered() {
+    if (!unanswered.current) return 'not_saved';
+    let found;
+    try { found = (await get(`/invoices/by-key/${clientKey.current}`)).invoice; } catch { return 'unknown'; }
+    if (!found) { unanswered.current = false; setWaiting(false); return 'not_saved'; }
+    finished.current = true; unanswered.current = false; setWaiting(false);
+    try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
+    clientKey.current = newClientKey();
+    clearLeaveGuard();
+    go(`bill/${found.id}?saved=1`);
+    return 'saved';
+  }
+  useEffect(() => { // coming back to a bill whose Save got no answer (a reload, another page, the app updated, the tab)
+    const look = () => { if (unanswered.current && window.document.visibilityState === 'visible') settleUnanswered(); };
+    look();
+    window.document.addEventListener('visibilitychange', look);
+    return () => window.document.removeEventListener('visibilitychange', look);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function save() {
     setError(null);
+    if (unanswered.current) {
+      if (running.current) return;
+      running.current = true; setBusy(true);
+      const was = await settleUnanswered().finally(() => { running.current = false; setBusy(false); });
+      if (was === 'saved') return;
+      if (was === 'unknown') { setError({ message: 'Still no connection to the server, so it is not known whether the bill was saved. Press Save bill again when the connection is back: if it was saved, it opens; it is never saved twice.' }); return; }
+    }
     // A bill kept on the device opens before the product list has loaded: its total can't be shown yet, so wait.
     const gone = products.data ? lines.findIndex((l) => l.productId && !byId.has(l.productId)) : -1;
     if (gone >= 0 && !unanswered.current) { // switched off in Products, or removed, while the bill was open (F1)
@@ -253,7 +288,8 @@ export default function NewBill({ ctx }) {
         const discountPct = flags.line_discounts ? l.discountPct : '';
         // A typed price with the bill's choice; a price nobody typed as it was when the product was picked, with that
         // product's own GST setting then; nothing for a line kept before that was recorded (the server's price).
-        const price = isTyped(l) ? { rate: l.rate, ...(rowActive ? { rateIncludesTax: priceMode === 'final' } : {}) }
+        // A typed price goes with the GST setting it was typed under: the bill's choice, or the product's when picked.
+        const price = isTyped(l) ? { rate: l.rate, ...(rowActive ? { rateIncludesTax: priceMode === 'final' } : l.keptIncl != null ? { rateIncludesTax: Boolean(l.keptIncl) } : {}) }
           : l.keptPaise != null ? { rate: asBox(l.keptPaise), rateIncludesTax: Boolean(l.keptIncl) } : {};
         // Built from the line itself, so a repeat of an unanswered Save goes even if the product left the list.
         return l.unitIds.length ? { designId: l.designId, unitIds: l.unitIds, ...price, discountPct }
@@ -264,7 +300,7 @@ export default function NewBill({ ctx }) {
     running.current = true; setBusy(true);
     try {
       const { invoice, whatsapp } = await post('/invoices', body);
-      unanswered.current = false; setWaiting(false);
+      finished.current = true; unanswered.current = false; setWaiting(false);
       try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ }
       // The bill is saved either way; a WhatsApp problem is shown on the bill, where it can be sent again.
       if (whatsapp?.error) window.sessionStorage.setItem(`wa-note-${invoice.id}`, whatsapp.error);
@@ -490,8 +526,9 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   // Only a list loaded for this very product may take pieces off the line (not the list of the product picked before).
   const inStockIds = units.data && !units.loading && product?.trackSerials && units.data.forProduct === product.id ? units.data.units.map((u) => u.id) : null;
   useEffect(() => { // a ticked piece that is no longer in stock comes off this line
-    if (inStockIds && line.unitIds.some((u) => !inStockIds.includes(u))) update(i, { unitIds: line.unitIds.filter((u) => inStockIds.includes(u)) });
-  }, [inStockIds?.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Not while a Save has no answer: the piece may be sold by this very bill (the next Save asks the server first).
+    if (inStockIds && !waiting && line.unitIds.some((u) => !inStockIds.includes(u))) update(i, { unitIds: line.unitIds.filter((u) => inStockIds.includes(u)) });
+  }, [inStockIds?.join(','), waiting]); // eslint-disable-line react-hooks/exhaustive-deps
   const negativeOk = Boolean(flags.allow_negative_stock);
   const productLeft = (p) => p.stockMilli - (others.product.get(p.id) || 0);
   const designLeft = (d) => d.stockMilli - (others.design.get(d.id) || 0);
@@ -503,7 +540,8 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   const designs = product?.designs || [];
   const design = designs.find((d) => d.id === line.designId);
   // The price as it stands now is kept on the line: the bill doesn't change if the owner changes it meanwhile.
-  const keep = (p) => (p ? { keptPaise: p.pricePaise, keptIncl: Boolean(p.priceIncludesTax), productName: p.name } : {});
+  // A product not in the page's list yet (added a moment ago): nothing of the line's earlier product stays (check B).
+  const keep = (p) => (p ? { keptPaise: p.pricePaise, keptIncl: Boolean(p.priceIncludesTax), productName: p.name } : { keptPaise: null, keptIncl: null, productName: '' });
   const pickProduct = (id, serial) => {
     const p = products.find((x) => x.id === id);
     if (serial) { // a serial number typed in full: that very piece, unless another line already has it
