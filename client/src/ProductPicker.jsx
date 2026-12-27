@@ -64,14 +64,21 @@ export default function ProductPicker({ label, id, products, value, onPick, desc
     const measure = () => {
       const r = input?.getBoundingClientRect?.();
       if (!r || !r.width) { setPlace(null); return; }
-      const below = window.innerHeight - r.bottom - 12; const above = r.top - 12;
+      // The part of the screen that can be seen: on a phone the keyboard takes the bottom of it.
+      const vv = window.visualViewport;
+      const screenH = vv?.height || window.innerHeight;
+      const below = screenH - r.bottom - 12; const above = r.top - 12;
       const up = below < 200 && above > below;
-      setPlace({ left: r.left, width: Math.max(r.width, Math.min(320, window.innerWidth - r.left - 8)),
-        ...(up ? { bottom: window.innerHeight - r.top + 4, maxHeight: Math.min(360, above) } : { top: r.bottom + 4, maxHeight: Math.min(360, Math.max(below, 120)) }) });
+      // Both edges are always given: the style sheet's top: 100% must never stay in force (it put an upward list
+      // below the screen's edge, where nothing could be tapped).
+      setPlace({ left: r.left, width: Math.max(r.width, Math.min(320, window.innerWidth - r.left - 8)), marginTop: 0,
+        ...(up ? { top: 'auto', bottom: window.innerHeight - r.top + 4, maxHeight: Math.max(Math.min(360, above), 96) }
+          : { top: r.bottom + 4, bottom: 'auto', maxHeight: Math.max(Math.min(360, below), 96) }) });
     };
     measure();
-    window.addEventListener('scroll', measure, true); window.addEventListener('resize', measure);
-    return () => { window.removeEventListener('scroll', measure, true); window.removeEventListener('resize', measure); };
+    const vv = window.visualViewport;
+    window.addEventListener('scroll', measure, true); window.addEventListener('resize', measure); vv?.addEventListener?.('resize', measure);
+    return () => { window.removeEventListener('scroll', measure, true); window.removeEventListener('resize', measure); vv?.removeEventListener?.('resize', measure); };
   }, [open]);
   useEffect(() => { // the highlighted row stays in sight while the arrow keys move it
     if (open) window.document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: 'nearest' });

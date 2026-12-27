@@ -339,3 +339,38 @@ test('fault 42: while a saved bill\'s answer is missing, the line doesn\'t say t
     await page.waitText('saved');
   } finally { page?.close(); await srv.close(); }
 });
+
+test('phone list fix (LAY-48, LAY-49): near the bottom of the screen the list opens upwards, fully on the screen; lower boxes and laptops keep opening downwards', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    const { owner } = await openShop(srv);
+    for (let k = 1; k <= 8; k += 1) await addProduct(owner, { name: `Item ${k}`, designs: [], stock: 2 });
+    page = await signIn(srv);
+    await page.go('#new?book=ng');
+    const box = await page.waitFor(() => page.doc.querySelector('[aria-label="Line 1 product"]'), 'box');
+    Object.defineProperty(page.w, 'innerHeight', { value: 740, configurable: true });
+    Object.defineProperty(page.w, 'innerWidth', { value: 360, configurable: true });
+    // A phone, 360 by 740: the box lies at 607 to 650, as the browser test found it.
+    box.getBoundingClientRect = () => ({ left: 36, top: 607, bottom: 650, right: 324, width: 288, height: 43 });
+    await page.matches('Line 1 product', 'item');
+    let list = page.doc.querySelector('.picker-list');
+    assert.equal(list.style.position, 'fixed');
+    assert.equal(list.style.top, 'auto', 'the style sheet\'s top: 100% is not left in force');
+    assert.equal(list.style.bottom, `${740 - 607 + 4}px`, 'its bottom edge is just above the box');
+    assert.ok(parseFloat(list.style.maxHeight) >= 96 && parseFloat(list.style.maxHeight) <= 607, 'it fits above the box');
+    assert.ok(list.querySelectorAll('[role="option"]').length >= 3);
+    // The page scrolls the box up (as the phone does on tap): the list follows it and opens downwards.
+    box.getBoundingClientRect = () => ({ left: 36, top: 60, bottom: 103, right: 324, width: 288, height: 43 });
+    page.w.dispatchEvent(new page.w.Event('scroll')); await page.sleep(30);
+    list = page.doc.querySelector('.picker-list');
+    assert.equal(list.style.top, '107px'); assert.equal(list.style.bottom, 'auto');
+    // A low laptop window, 1366 by 560, with the box near its bottom: upwards too.
+    Object.defineProperty(page.w, 'innerHeight', { value: 560, configurable: true });
+    Object.defineProperty(page.w, 'innerWidth', { value: 1366, configurable: true });
+    box.getBoundingClientRect = () => ({ left: 271, top: 307, bottom: 351, right: 618, width: 347, height: 44 });
+    page.w.dispatchEvent(new page.w.Event('resize')); await page.sleep(30);
+    list = page.doc.querySelector('.picker-list');
+    assert.equal(list.style.top, 'auto'); assert.equal(list.style.bottom, `${560 - 307 + 4}px`);
+  } finally { page?.close(); await srv.close(); }
+});
