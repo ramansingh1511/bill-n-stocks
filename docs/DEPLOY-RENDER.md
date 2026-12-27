@@ -69,7 +69,8 @@ needs the same key. If it is ever lost, the site keeps working only after you pa
    - `ADMIN_USERNAME`: for example `admin`
    - `ADMIN_PASSWORD`: a temporary password. You must change it at the first login.
 4. **Apply**. The first build takes a few minutes.
-5. Open the address Render shows (like `https://bill-n-stocks-testing.onrender.com`) and sign in as the admin. Choose your
+5. Open the address Render shows (like `https://bill-n-stocks-testing.onrender.com` for testing, or
+   `https://bill-n-stocks.onrender.com` for production) and sign in as the admin. Choose your
    own password when asked. After that, `ADMIN_PASSWORD` is no longer used, and you can delete it in **Environment**.
 
 ## 5. Add a shop
@@ -124,6 +125,28 @@ New database tables reach each shop's database the next time the shop is used, o
 needs them is tried on test shops before real ones. Both free sites share the workspace's 750 hours a month. A testing
 site that is rarely opened mostly sleeps and uses few hours, but a busy free production site can use most of them;
 moving production to Starter ($7 a month) takes it out of the free hours.
+
+## Going live (production), step by step
+
+Checked on 27 Dec 2026 against `render.yaml` and the app's own settings. The code goes to `main` first; then:
+
+1. **Turso:** create `bnsprod-main` near Singapore, copy its `libsql://` URL and create a full-access token for it
+   (step 2). Never reuse the testing database or its token.
+2. **Key:** make a new `SHOP_TOKEN_KEY` with `openssl rand -base64 32` (step 3). It must differ from the testing key.
+   Keep a copy in your password manager: backups and a restored main database need it.
+3. **Render:** in the same workspace as testing (or a new one, see the note on free hours), **New > Blueprint**, the
+   `bill-n-stocks` repository, branch `main`, Blueprint Path `render.yaml`. Render asks for exactly five values:
+   `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SHOP_TOKEN_KEY`, `ADMIN_USERNAME` and `ADMIN_PASSWORD` (a temporary
+   one). Everything else has a safe default in `render.yaml` or in the app.
+4. **Apply**, wait for the first build, open `https://bill-n-stocks.onrender.com` (or the address Render shows), sign
+   in as the admin and choose your own password. Then delete `ADMIN_PASSWORD` in **Environment**.
+5. **Shops:** for each real shop, a new empty shop database and the steps in "Add a shop". New tables (stock from a
+   file, "no price yet") are made in each shop's database the first time the shop is used.
+6. **Backups:** set up the nightly backup for the production databases ([BACKUPS.md](BACKUPS.md)).
+
+Nothing extra is needed for WhatsApp or for stock from a file: WhatsApp is set up by each shop owner in the app, and
+its webhook address is built from the site's own address. Only if you later put the site on your own domain, add
+`APP_ORIGIN` (like `https://billing.example.in`) under **Environment**, so links and the WhatsApp webhook use it.
 
 ## 6. Nightly backup
 
