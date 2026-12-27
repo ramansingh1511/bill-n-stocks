@@ -511,3 +511,57 @@ test('no price yet: a page that would turn it into ₹0 is refused unless it say
     assert.deepEqual((await owner.get('/api/products/without-price')).body.products, []);
   } finally { await srv.close(); }
 });
+
+// ---- the last check before a real shop (27 Dec 2026) --------------------------------------------------------------
+
+test('scanning missing serial numbers one after the other: each scan (ending in Enter) fills its own row, never joins the one before', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    await openShop(srv);
+    page = await ownerIn(srv);
+    await pasteRows(page, ['Product,Serial no,Qty,Unit,HSN,GST %', 'Tea Maker,TM-?1,,No.,8516,18', 'Tea Maker,TM-?2,,No.,8516,18'].join('\n'));
+    await page.waitText('Needs you (2)');
+    const scan = async (el, text) => {
+      const set = Object.getOwnPropertyDescriptor(page.w.HTMLInputElement.prototype, 'value').set;
+      set.call(el, text); el.dispatchEvent(new page.w.Event('input', { bubbles: true }));
+      el.dispatchEvent(new page.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await page.sleep(20);
+    };
+    const first = await page.waitFor(() => page.doc.querySelector('[aria-label="Row 2 serial"]'), 'row 2 box');
+    first.focus();
+    await scan(first, 'TM-0001');
+    // The next question gets the cursor; the second scan goes there.
+    const second = await page.waitFor(() => (page.doc.activeElement?.getAttribute('aria-label') === 'Row 3 serial' ? page.doc.activeElement : null), 'the cursor on row 3');
+    await scan(second, 'TM-0002');
+    await page.waitFor(() => page.text().includes('Adds 1 product'), 'both settled');
+    await page.click('See and change (2 rows)');
+    assert.equal(page.value('Row 2 serial'), 'TM-0001');
+    assert.equal(page.value('Row 3 serial'), 'TM-0002');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('a cost split at its comma: typing the cost empties the sale price read from the rest of the number; a file price below the cost is asked until the owner types it', async () => {
+  const srv = await startServer();
+  let page;
+  try {
+    const { owner } = await openShop(srv);
+    // The server: a price from the file below the cost is asked; typed on the card, it stands.
+    const f = await read([HEAD, ',,,Ice Box,,,1,No.,8418,18,10000,338.98'].join('\n'));
+    const ck = (await owner.post('/api/stock/imports/check', f)).body;
+    assert.ok(ck.problems.some((p) => p.code === 'new_product' && /below its cost/.test(p.message)));
+    const typed = (await owner.post('/api/stock/imports/check', { ...f, newProducts: [{ text: 'Ice Box', price: '338.98' }] })).body;
+    assert.deepEqual(typed.problems, []);
+    // The page: "Type the cost" for 10 and 338.98 takes the sale price away too.
+    page = await ownerIn(srv);
+    await pasteRows(page, [HEAD, ',,,Ice Chest,,,1,No.,8418,18,10,338.98'].join('\n'));
+    await page.waitText('may be one number');
+    await page.fill('Row 2 cost', '10338.98');
+    await page.click('Use this');
+    await page.waitFor(() => page.text().includes('Adds 1 product'), 'settled');
+    assert.equal(page.value('Sale price of Ice Chest'), '', 'no ₹338.98 left behind');
+    await page.click('Save stock');
+    await page.waitText('Saved. 1 piece');
+    assert.equal((await owner.get('/api/products')).body.products.find((p) => p.name === 'Ice Chest').pricePaise, null);
+  } finally { page?.close(); await srv.close(); }
+});

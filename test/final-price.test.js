@@ -658,3 +658,22 @@ test('server: a Save sent again after its bill was saved gets that bill, even wh
     assert.equal((await owner.post('/api/invoices', { ...body, clientKey: key() })).status, 403, 'a new bill is refused');
   } finally { await srv.close(); }
 });
+
+test('bills without GSTIN switched off while one is open: the locked bill can be left with Start a new bill, which goes to a GST bill at the shop\'s own state', async () => {
+  const { srv, owner } = await shop();
+  let page;
+  try {
+    page = await ownerIn(srv);
+    await startBill(page, 'Atta Chakki', false);
+    await page.select('Place of supply', 'Gujarat');
+    const pf = globalThis.fetch; globalThis.fetch = globalThis.__realFetch;
+    try { await owner.put('/api/shop/flags/non_gst_billing', { on: false }); } finally { globalThis.fetch = pf; }
+    await page.click('Save bill');
+    await page.waitText('The bill stays here, locked');
+    await page.click('Start a new bill');
+    await page.answer('Start a new bill');
+    await page.waitText('Customer with GSTIN');
+    assert.equal(page.value('Place of supply'), '23', 'the shop\'s own state, no IGST carried over');
+    assert.ok(!page.doc.querySelector('fieldset.bill-form').disabled);
+  } finally { page?.close(); await srv.close(); }
+});

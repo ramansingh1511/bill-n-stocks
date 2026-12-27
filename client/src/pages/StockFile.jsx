@@ -45,7 +45,7 @@ function Box({ value, onDone, label, ...rest }) {
   useEffect(() => { if (!typing.current) setV(value ?? ''); }, [value]);
   const done = () => { typing.current = false; if ((v ?? '') !== (value ?? '')) onDone(v); };
   return <input aria-label={label} value={v} {...rest} onChange={(e) => { typing.current = true; typingCtx.start(); setV(e.target.value); }}
-    onBlur={() => { done(); typingCtx.end(); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } }} />;
+    onBlur={() => { done(); typingCtx.end(); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done(); typingCtx.end(); } }} />;
 }
 
 export default function StockFile({ ctx }) {
@@ -122,8 +122,7 @@ export default function StockFile({ ctx }) {
   useEffect(() => {
     if (!nextFocus.current || !current) return;
     nextFocus.current = false;
-    const busyBox = window.document.activeElement;
-    if (busyBox && ['INPUT', 'TEXTAREA', 'SELECT'].includes(busyBox.tagName) && busyBox !== window.document.body) return; // the owner is typing
+    if (typingNow.current) return; // the owner is typing in a box
     const next = window.document.querySelector('.needs-you [data-q] button, .needs-you [data-q] input') || window.document.querySelector('.save-bar .btn.primary');
     next?.focus?.();
   }, [current]);
@@ -417,7 +416,11 @@ function RowProblem({ p, row, setRow, renameProduct, setBill }) {
     const x = v.trim(); if (!x) return;
     if (billField) setBill({ [p.field]: x });
     else if (p.field === 'product' && row) renameProduct(row.line, row.product, x);
+    // A cost typed for "split by its comma": the sale price read from the rest of that number goes too.
+    else if (p.code === 'split_number') setRow(p.line, { cost: x, salePrice: '' }, { focus: true });
     else setRow(p.line, { [p.field]: x }, { focus: true });
+    // Enter (a scanner sends one) finishes this box: the next scan goes to the next question, never joins this one.
+    setV(''); typingCtx.end();
   };
   const typable = p.field && (row || billField) && !['two_bills', 'bill_details', 'extra_cells'].includes(p.code);
   return (

@@ -166,6 +166,9 @@ export default function NewBill({ ctx }) {
     // the button.
     running.current = false; setBusy(false); setSavedBefore(null);
     clientKey.current = newClientKey(); sent.current = null; legacy.current = false; setWaiting(false); setNoAnswers(0); startedBy.current = ctx.me.user?.id || '';
+    // The next bill is of a type that is switched on, and starts at the shop's own state (no IGST carried over).
+    if (book === 'ng' ? !canNg : !canGst) setBook(canGst ? 'gst' : 'ng');
+    setPlaceOfSupply(shop.stateCode);
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
     setFpRow(fpOn); setPriceMode('final'); setModeNote('');
     setWa({ send: false, phone: '' });

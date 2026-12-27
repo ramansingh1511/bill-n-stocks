@@ -1,6 +1,6 @@
 import { AppError, badRequest, conflict, forbidden } from '../lib/errors.js';
 import { publicId } from '../lib/ids.js';
-import { GST_RATES_BP, formatQty, parseRupees } from '../../shared/gst.js';
+import { GST_RATES_BP, formatPaise, formatQty, parseRupees } from '../../shared/gst.js';
 import { checkHsn, cleanText } from '../../shared/validate.js';
 import { dayOf, printDate } from '../../shared/dates.js';
 import { createHash } from 'node:crypto';
@@ -162,6 +162,12 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
           if (fields) for (const [field, message] of Object.entries(fields)) bad(firstLine, field, 'new_product', `${g.text}: ${message}`, { product: g.text });
           else if (f) {
             out.newProduct = f;
+            // A sale price from the file below the product's cost is asked once (a number split at its comma, like
+            // 10,338.98 read as cost 10 and price 338.98): the owner types the price on the card to confirm it.
+            const topCost = Math.max(...g.lines.map((l) => l.cost ?? 0));
+            if (f.pricePaise != null && newDetails.get(g.key)?.price === undefined && topCost > f.pricePaise) {
+              bad(firstLine, 'price', 'new_product', `${g.text}: the sale price ${formatPaise(f.pricePaise, { symbol: true })} from the file is below its cost of ${formatPaise(topCost, { symbol: true })}. Type the sale price on the card to confirm or correct it.`, { product: g.text });
+            }
             if (all.some((x) => x.name.toLowerCase() === f.name.toLowerCase())) bad(firstLine, 'name', 'name_taken', `A product called ${f.name} already exists. Press "I already have this" and pick it, or change the name.`, { product: g.text });
             if (!f.trackSerials && serialRows) bad(firstLine, 'serial', 'serials_not_tracked', `${f.name} will be counted, so its serial numbers can't be kept. Use Counted on its card, or Each piece has a serial number.`, { product: g.text });
             if (f.trackSerials && countedRows) for (const l of g.lines.filter((x) => !x.serials.length)) for (const line of l.rows) bad(line, 'serial', 'missing_serial', `Row ${line}, ${f.name}: no serial number.`, { product: g.text });
