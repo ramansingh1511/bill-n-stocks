@@ -5,6 +5,8 @@ import { bodyHash } from '../repositories/requestKeys.js';
 import { checkDateRange, checkPastDate, dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
 import { INVOICE_META_FIELDS, checkPhone, cleanText } from '../../shared/validate.js';
 import * as W from '../repositories/places.js';
+import * as CR from '../repositories/credit.js';
+import { mayOf } from './creditService.js';
 
 /**
  * The bill as its fingerprint sees it: without the warehouse (placeId, and each line's placeId), which is never part of
@@ -82,7 +84,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
     },
 
     async createOnce(user, body) {
-      const { shop, flags, features } = await cache.get(user.shopId);
+      const { shop, flags, features, staffCredit } = await cache.get(user.shopId);
       const { catalog, customers, invoices } = await shopRepos(user.shopId);
       const book = body.book;
       const clientKey = String(body.clientKey || '');
@@ -222,6 +224,14 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           throw conflict('total_changed', `The total is now ${formatPaise(sums.totalPaise, { symbol: true })}, not ${formatPaise(want, { symbol: true })}: the price or GST rate changed a moment ago. Check the bill and save again.`, { totalPaise: sums.totalPaise });
         }
       }
+      // Credit: how the bill is paid, when the page says so. Never saved as paid when it isn't, and every refusal is a 400
+      // (New bill unlocks a bill only on a 400). Nothing sent (an older page, a bill kept from before): "not recorded".
+      const credit = features?.credit || body.payment !== undefined ? await (async () => {
+        const { db } = await shopRepos(user.shopId);
+        const theirs = customer ? await CR.theirMoney(db, customer.rowId, clock.now()) : {};
+        return CR.readPayment(body.payment, { on: Boolean(features?.credit), mayCredit: mayOf(user, { flags, staffCredit }).in, totalPaise: sums.totalPaise,
+          hasCustomer: Boolean(customer), extraPaise: theirs.extraPaise ?? 0, keptPaise: theirs.keptPaise ?? 0, toPaise: parseRupees });
+      })() : null;
       const now = clock.now();
       const date = dayOf(now);
       const inv = {
@@ -256,6 +266,11 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         statements.push(...W.sale({ shopId: user.shopId, invoiceId: inv.id, placeId: billPlace, userId: user.id, userName: user.name, now,
           lines: sums.lines.map((l, i) => ({ productRowId: l.productRowId, variantRowId: l.variantRowId, qtyMilli: l.qtyMilli, placeId: linePlaces[i],
             unitRowIds: l.serials.length ? l.serials.map((x) => x.rowId) : undefined })) }));
+      }
+      // Its money, at the very end of the same batch: the bill and its credit are saved together or not at all.
+      if (credit) {
+        statements.push(...CR.sale({ shopId: user.shopId, invoiceId: inv.id, customerRowId: customer?.rowId ?? null, totalPaise: sums.totalPaise, paidPaise: credit.paidPaise,
+          how: credit.how, day: date, userId: user.id, userName: user.name, now }));
       }
       try {
         await invoices.run(statements);
@@ -328,6 +343,9 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
     /** Cancels a bill: it keeps its number, and its stock and pieces go back, all in one batch. */
     async cancel(user, id, body) {
       const { flags } = await cache.get(user.shopId);
+      const givenBack = body.givenBack === undefined || body.givenBack === null ? null : body.givenBack;
+      const sameAs = body.sameAs === undefined || body.sameAs === null || body.sameAs === '' ? null : String(body.sameAs);
+      if (givenBack !== null && (!Number.isSafeInteger(givenBack) || givenBack < 0)) throw badRequest('Type the money given back, from 0.', { fields: { givenBack: 'Check the amount.' } });
       if (user.role !== 'owner' && !flags.staff_can_cancel) throw forbidden('Only the shop owner can cancel bills.');
       const reason = cleanText(body.reason ?? '', { max: 200 });
       if (reason === null) throw badRequest('Keep the reason to 200 letters or fewer.', { fields: { reason: 'Keep it to 200 letters or fewer.' } });
@@ -349,10 +367,26 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'bill_cancelled', target: inv.number, detail: { reason }, now }));
       // Warehouses: goods go back to the place they really left (after the pieces are back in stock, above).
       if (features?.warehouses) statements.push(...W.cancel({ shopId: user.shopId, invoiceId: inv.id, note: reason, userId: user.id, userName: user.name, now }));
+      // Credit: the database takes the bill's amount off its account by itself. Money really paid on it is given back
+      // (givenBack, paise), or found to be the same cash as on a later bill (sameAs). Done whenever it is sent and the
+      // bill has an account, also if credit was switched off while the box was open. At the end of the same batch.
+      let money = null;
+      if ((givenBack || sameAs) && (await (await shopRepos(user.shopId)).db.get("SELECT 1 FROM bill_money WHERE invoice_id = ? AND state = 'account'", inv.id))) {
+        const { db } = await shopRepos(user.shopId);
+        money = await CR.cancelMoney(db, { shopId: user.shopId, invoiceId: inv.id });
+        const day = dayOf(now);
+        if (givenBack) { CR.checkGivenBack(money, givenBack); statements.push(CR.cancelGiveBack({ shopId: user.shopId, invoiceId: inv.id, money, givenBackPaise: givenBack, now, day, userId: user.id, userName: user.name })); }
+        else statements.push(...CR.sameMoney({ money, laterInvoiceId: sameAs, now, day, userId: user.id, userName: user.name }));
+      }
       try {
         await invoices.run(statements);
       } catch (e) {
         if (/already_cancelled/.test(e.message)) throw conflict('already_cancelled', 'This bill was cancelled a moment ago on another device.');
+        if (money && CR.isGiveBackClash(e)) {
+          const { db } = await shopRepos(user.shopId);
+          const again = await CR.cancelMoney(db, { shopId: user.shopId, invoiceId: inv.id });
+          throw conflict('give_back_changed', 'What was paid on this bill changed a moment ago. Look at the figure again.', { paidPaise: again?.paidPaise ?? 0 });
+        }
         throw e;
       }
       log.info?.(`Bill cancelled in shop ${user.shopId}`);

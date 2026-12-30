@@ -30,6 +30,7 @@ import { createPlacesService } from './services/placesService.js';
 import { createCustomerService } from './services/customerService.js';
 import { createInvoiceService } from './services/invoiceService.js';
 import { createExportService } from './services/exportService.js';
+import { createCreditService } from './services/creditService.js';
 import { clientIp, errorHandler, loadSession, sameOriginWrites, securityHeaders } from './http/middleware.js';
 import { apiRoutes } from './http/routes.js';
 
@@ -56,6 +57,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
     const sdb = await pool.get(shopId);
     return {
       catalog: catalogRepo(sdb), customers: customersRepo(sdb), invoices: invoicesRepo(sdb), audit: auditRepo(sdb), imports: importsRepo(sdb), whatsapp: whatsappMessagesRepo(sdb), requestKeys: requestKeysRepo(sdb), places: placesRepo(sdb),
+      db: sdb, // credit's statements and steps take the database itself
       setNegativeStock: (on) => sdb.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', on ? 1 : 0, shopId),
     };
   }
@@ -75,6 +77,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
   const customers = createCustomerService({ shopRepos, clock });
   const placesService = createPlacesService({ shopRepos, cache, clock, log });
   const invoices = createInvoiceService({ shopRepos, cache, clock, log });
+  const credit = createCreditService({ shopRepos, cache, clock });
   const whatsapp = createWhatsappService({
     settings: whatsappSettingsRepo(db), shopRepos, cache, box, clock, log, audit: mainAudit, renderPdf: renderBillPdf,
     meta: createMetaClient({ base: config.whatsappApiBase, timeoutMs: config.whatsappTimeoutMs }), appOrigin: () => config.appOrigin,
@@ -119,7 +122,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
     (req, res, next) => (BIG_BODY.test(req.path) ? next() : smallJson(req, res, next)),
     loadSession(config, auth),
     (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); },
-    apiRoutes({ config, auth, shops: shopsApi, cache, catalog, customers, invoices, exportsService, whatsapp, importsService, places: placesService }));
+    apiRoutes({ config, auth, shops: shopsApi, cache, catalog, customers, invoices, exportsService, whatsapp, importsService, places: placesService, credit }));
 
   const index = path.join(DIST, 'index.html');
   if (fs.existsSync(index)) {
