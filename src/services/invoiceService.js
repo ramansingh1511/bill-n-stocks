@@ -94,12 +94,23 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         const saved = body.customerId ? ((await customers.get(user.shopId, String(body.customerId)))?.phone ?? '') : '';
         if (body.buyerPhone.trim() === String(saved).trim()) { hashed = { ...hashed }; delete hashed.buyerPhone; }
       }
-      const requestHash = bodyHash(hashed, ['clientKey', 'whatsapp', 'startedBy', 'expectedTotalPaise']); // who started it, and the total shown, are not part of the bill
+      const hashSkip = ['clientKey', 'whatsapp', 'startedBy', 'expectedTotalPaise']; // who started it, and the total shown, are not part of the bill
+      const requestHash = bodyHash(hashed, hashSkip);
       // The same Save sent again (a retry) gets the first bill back. If the bill was changed in between, the first
       // one stands and the change is not taken: say so, never "saved".
       const replay = async (inv) => {
         const full = publicInvoice(await invoices.get(user.shopId, inv.id));
-        if (inv.requestHash && inv.requestHash !== requestHash) {
+        // The number is compared with the one on the saved bill, not the customer's number now: the customer's number
+        // edited between two presses of Save is no change to this bill.
+        let same = !inv.requestHash || inv.requestHash === requestHash;
+        if (inv.requestHash && typeof body.buyerPhone === 'string') {
+          const withPhone = bodyHash(withoutPlaces(body), hashSkip);
+          const without = { ...withoutPlaces(body) }; delete without.buyerPhone;
+          same = body.buyerPhone.trim() === String(full.buyer?.phone ?? '').trim()
+            ? [bodyHash(without, hashSkip), withPhone].includes(inv.requestHash) // the number on the bill, sent again
+            : inv.requestHash === withPhone; // another number than the bill's: a change, whatever the customer's is now
+        }
+        if (!same) {
           throw conflict('repeat_changed', `Bill ${full.number} was already saved a moment ago, before your change (total ₹${formatPaise(full.totalPaise)}). Your change was not saved. Open that bill to check it; press Save bill again to make a new bill with what is on screen now.`, { invoiceId: full.id, number: full.number });
         }
         return { invoice: full, replayed: true };

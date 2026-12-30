@@ -371,9 +371,11 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .designs-qty .design-qty > .bad, .designs-qty .design-qty > .place-note { grid-column: 1 / -1; }
 .rate-worked { display: inline-block; padding: 10px 0; }
 @media (max-width: 860px) {
-  table.lines td.c-qty { order: 2; } table.lines td.c-disc { order: 3; }
-  table.lines td.c-incl { order: 4; } table.lines td.c-excl { order: 5; }
+  /* Two to a row under the product, which takes a row of its own: the two rates always share one row. */
+  table.lines td.c-product { order: 1; }
+  table.lines td.c-incl { order: 2; } table.lines td.c-excl { order: 3; }
+  table.lines td.c-rate:not(.c-incl):not(.c-excl) { order: 2; }
+  table.lines td.c-qty { order: 4; } table.lines td.c-disc { order: 5; }
   table.lines td.c-gst { order: 6; } table.lines td.c-amt { order: 7; }
-  table.lines td.c-remove { order: 8; } table.lines td.c-product { order: 1; }
-  table.lines td.c-rate:not(.c-incl):not(.c-excl) { order: 4; }
+  table.lines td.c-remove { order: 8; }
 }

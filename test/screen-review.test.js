@@ -221,7 +221,9 @@ test('review 8 and 9: a missing design is named; staff are told who can cancel a
     await page.click('Save bill');
     // One line per product (30 Dec 2026): a quantity for each design, named when none is typed.
     await page.waitText('Line 1: type how many of each design of Atta Chakki.');
+    assert.equal(page.doc.querySelector('[aria-label="Line 1 Amber quantity"]').getAttribute('aria-invalid'), 'true');
     await page.fill('Line 1 Amber quantity', '1');
+    assert.equal(page.doc.querySelector('[aria-label="Line 1 Amber quantity"]').getAttribute('aria-invalid'), null, 'no longer marked once typed');
     await page.click('Save bill');
     await page.waitText('saved');
     const billHash = page.w.location.hash.split('?')[0];

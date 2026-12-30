@@ -228,7 +228,8 @@ export function billLines(inv) {
         else for (const p of mine) subs.push(`${p.serial}${d ? ` ${d}` : ''}`);
       }
     } else if (rows.length === 1) { if (f.design) subs.push(f.design); }
-    else for (const r of rows) subs.push(`${formatQty(r.qtyMilli)} ${r.design || 'Default'}`);
+    // "2 x 12 Inch" when the colour's name starts with a number, so the count and the name don't run together.
+    else for (const r of rows) { const name = r.design || 'Default'; subs.push(`${formatQty(r.qtyMilli)} ${/^\d/.test(name) ? 'x ' : ''}${name}`); }
     return {
       pos, description: f.description, hsn: f.hsn, unit: f.unit, gstRateBp: f.gstRateBp, discountBp: f.discountBp, ratePaise: f.ratePaise, rateIncludesTax: f.rateIncludesTax,
       qtyMilli, taxablePaise: sum('taxablePaise'), cgstPaise: sum('cgstPaise'), sgstPaise: sum('sgstPaise'), igstPaise: sum('igstPaise'), amountPaise: sum('amountPaise'),

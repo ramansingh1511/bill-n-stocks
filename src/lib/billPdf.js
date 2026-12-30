@@ -100,7 +100,7 @@ export function renderBillPdf(inv, { compress = true } = {}) {
 
   // The lines.
   const cols = lines && taxed
-    ? [['#', 16, 'left'], ['Item', 0, 'left'], ['HSN', 38, 'left'], ['Qty', 38, 'right'], ['Rate incl. GST', 64, 'right'], ['Rate excl. GST', 64, 'right'], ['Taxable', 64, 'right'], ['GST', 28, 'right'], ['Amount', 70, 'right']]
+    ? [['#', 16, 'left'], ['Item', 0, 'left'], ['HSN', 44, 'left'], ['Qty', 54, 'right'], ['Rate incl. GST', 64, 'right'], ['Rate excl. GST', 64, 'right'], ['Taxable', 64, 'right'], ['GST', 28, 'right'], ['Amount', 70, 'right']]
     : taxed ? [['#', 18, 'left'], ['Item', 0, 'left'], ['HSN', 44, 'left'], ['Qty', 46, 'right'], ['Rate', 62, 'right'], ['Taxable', 66, 'right'], ['GST', 34, 'right'], ['Amount', 70, 'right']]
     : [['#', 18, 'left'], ['Item', 0, 'left'], ['HSN', 50, 'left'], ['Qty', 52, 'right'], ['Rate', 70, 'right'], ['Amount', 80, 'right']];
   const fixed = cols.reduce((a, c) => a + c[1], 0);
@@ -123,8 +123,11 @@ export function renderBillPdf(inv, { compress = true } = {}) {
       : [String(l.pos), '', l.hsn, `${formatQty(l.qtyMilli)} ${l.unit}`, money(l.ratePaise), money(l.amountPaise)];
     const nameH = Math.max(12, height(name, cols[1][1]));
     const subH = l.subs.map((x) => height(x, cols[1][1] - 8, { size: 8 }));
-    const total = nameH + subH.reduce((a, b2) => a + b2, 0);
+    // The row is as tall as its tallest cell: a long HSN or quantity never runs into the next row.
+    const cellH = Math.max(0, ...cells.map((v, k) => (k === 1 ? 0 : height(v, cols[k][1], { size: k > 1 ? 8.5 : 9 }))));
+    const total = Math.max(cellH, nameH + subH.reduce((a, b2) => a + b2, 0));
     if (y + Math.min(total, bottom - M - 40) > bottom) { doc.addPage(); y = M; head(); }
+    const rowTop = y;
     cells.forEach((v, k) => { if (k !== 1) write(v, xs[k], y, { width: cols[k][1], align: cols[k][2], size: k > 1 ? 8.5 : 9 }); }); // crores fit on one line
     write(name, xs[1], y, { width: cols[1][1] });
     y += nameH;
@@ -132,6 +135,7 @@ export function renderBillPdf(inv, { compress = true } = {}) {
       if (y + subH[k] > bottom) { doc.addPage(); y = M; head(); } // a very long line runs onto the next page
       write(x, xs[1] + 8, y, { width: cols[1][1] - 8, size: 8 }); y += subH[k];
     });
+    if (y < rowTop + cellH) y = rowTop + cellH;
     y += 4;
     doc.moveTo(M, y - 2).lineTo(W - M, y - 2).lineWidth(0.3).stroke('#e2e8f0');
   }

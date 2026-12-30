@@ -44,10 +44,27 @@ export function partsOf(l, p) {
     const qtys = l.qtyBy || (l.designId ? { [l.designId]: l.qty } : {});
     const places = l.placeBy || (l.designId && l.placeId ? { [l.designId]: l.placeId } : {});
     return p.designs.filter((d) => String(qtys[d.id] ?? '').trim() !== '')
-      .map((d) => ({ designId: d.id, qtyText: String(qtys[d.id]), milli: parseQty(String(qtys[d.id])) || 0, unitIds: [], placeId: places[d.id] || '' }));
+      .map((d) => ({ designId: d.id, qtyText: String(qtys[d.id]), milli: parseQty(String(qtys[d.id])) || 0, unitIds: [], placeId: places[d.id] || '', bad: badQty(qtys[d.id]) }));
   }
   const d = l.designId || p.designs[0]?.id;
-  return d ? [{ designId: d, qtyText: l.qty, milli: parseQty(l.qty) || 0, unitIds: [], placeId: l.placeId || '' }] : [];
+  // Typed per colour and now one colour left (the others switched off): the quantity typed for that colour.
+  const text = l.qtyBy && !l.designId ? String(l.qtyBy[d] ?? '') : l.qty;
+  const place = l.placeBy && !l.designId ? (l.placeBy[d] || '') : (l.placeId || '');
+  return d ? [{ designId: d, qtyText: text, milli: parseQty(text) || 0, unitIds: [], placeId: place }] : [];
+}
+
+/** Something typed in a quantity box that is neither a quantity nor a plain 0 ("2.", ".5", "2x"): never read as nothing. */
+export const badQty = (t) => {
+  const s = String(t ?? '').replace(/[,\s]/g, '');
+  return s !== '' && parseQty(s) === null && !/^(0+(\.0*)?|\.0+)$/.test(s);
+};
+
+/** A quantity typed for a colour the product no longer has (switched off while the bill was open). */
+export function goneQty(l, p) {
+  if (!p || p.trackSerials) return false;
+  const listed = new Set(p.designs.map((d) => d.id));
+  if (l.qtyBy && !l.designId) return Object.entries(l.qtyBy).some(([id, t]) => !listed.has(id) && String(t ?? '').trim() !== '' && (badQty(t) || parseQty(String(t)) !== null));
+  return Boolean(l.designId && !listed.has(l.designId));
 }
 
 /**
@@ -126,6 +143,8 @@ export default function NewBill({ ctx }) {
   const [billPlace, setBillPlace] = useState(draft?.placeId || '');
   // The customer's number, printed on the bill: from the picked customer, changed or cleared for this bill only.
   const [buyerPhone, setBuyerPhone] = useState(draft ? (draft.buyerPhone ?? draft.customer?.phone ?? '') : '');
+  // Typed by hand (not taken from a customer): kept when a customer with no number is picked.
+  const [phoneTyped, setPhoneTyped] = useState(Boolean(draft?.buyerPhoneTyped));
   const [placeNote, setPlaceNote] = useState('');
 
   // These follow the customer, but not on the first draw, so a bill kept from before comes back as it was.
@@ -133,9 +152,18 @@ export default function NewBill({ ctx }) {
   useEffect(() => { if (!firstDraw.current) setCustomer(null); }, [book]);
   useEffect(() => { if (!firstDraw.current) setPlaceOfSupply(customer?.stateCode || shop.stateCode); }, [customer, shop.stateCode]);
   // The WhatsApp number is the customer's: another customer (or none) never keeps the one before's number.
-  useEffect(() => { if (!firstDraw.current) { setWa({ send: tickFor(customer), phone: customer?.phone || '' }); setBuyerPhone(customer?.phone || ''); } }, [customer]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A customer with a number brings it; a customer without one leaves a number typed by hand, and clears one that came
+  // from the customer before.
+  useEffect(() => {
+    if (firstDraw.current) return;
+    const keep = !customer?.phone && phoneTyped ? buyerPhone : '';
+    setWa({ send: tickFor(customer), phone: customer?.phone || keep });
+    setBuyerPhone(customer?.phone || keep);
+    if (customer?.phone) setPhoneTyped(false);
+  }, [customer]); // eslint-disable-line react-hooks/exhaustive-deps
   // The WhatsApp number starts as the mobile number and follows it until someone types in the WhatsApp box.
-  useEffect(() => { if (!firstDraw.current) setWa((w) => (w.typed ? w : { ...w, phone: buyerPhone })); }, [buyerPhone]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Clearing the mobile number doesn't clear the WhatsApp number: the bill can still be sent there.
+  useEffect(() => { if (!firstDraw.current) setWa((w) => (w.typed || !buyerPhone.trim() ? w : { ...w, phone: buyerPhone })); }, [buyerPhone]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { firstDraw.current = false; }, []);
 
   const list = products.data?.products || [];
@@ -203,11 +231,11 @@ export default function NewBill({ ctx }) {
   useEffect(() => { // keep the bill on this device until it is saved
     if (finished.current) return;
     try {
-      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
+      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
       else window.sessionStorage.removeItem(draftKey(ctx.me));
     } catch { /* a full or blocked storage: the bill only isn't kept */ }
-  }, [started, book, customer, buyerName, buyerPhone, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode, billPlace]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [started, book, customer, buyerName, buyerPhone, phoneTyped, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode, billPlace]); // eslint-disable-line react-hooks/exhaustive-deps
   const confirm = useConfirm();
   // "Start a new bill" clears everything on this bill: it asks first when there is something to lose.
   const startAgain = async () => {
@@ -233,11 +261,14 @@ export default function NewBill({ ctx }) {
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
     setFpRow(fpOn); setPriceMode('final'); setModeNote('');
     setWa({ send: false, phone: '' });
-    setBillPlace(''); setPlaceNote(''); setBuyerPhone('');
+    setBillPlace(''); setPlaceNote(''); setBuyerPhone(''); setPhoneTyped(false);
   };
 
   // "Total is now …" is about one tap: anything else that changes the bill takes it away (F2).
   useEffect(() => { setModeNote(''); }, [lines.length, customer, placeOfSupply, book]);
+  // The box Save stopped at, marked as wrong until the line changes.
+  const [mark, setMark] = useState(null);
+  useEffect(() => { setMark(null); }, [lines]);
   const update = (i, patch) => { setModeNote(''); setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l))); };
   const [stockRound, setStockRound] = useState(0); // reloads the serial lists after a refused save
   /**
@@ -245,10 +276,12 @@ export default function NewBill({ ctx }) {
    * there and line i stays free. False when there is no such line (or the piece is already on one).
    */
   const pieceElsewhere = (i, productId, serial) => {
-    const j = lines.findIndex((l, k) => k !== i && l.productId === productId && !isTyped(l));
+    const discounted = (l) => Boolean(flags.line_discounts && parseDiscount(l.discountPct));
+    const j = lines.findIndex((l, k) => k !== i && l.productId === productId && !isTyped(l) && !discounted(l));
     if (j < 0) return false;
     setLines((ls) => ls.map((l, k) => {
-      if (k === i) return { ...l, typed: null };
+      // The line it was typed on is emptied (no other product stays on the bill from it), and says where the piece went.
+      if (k === i) return { ...emptyLine(), key: l.key, joined: `${serial.serial} added to line ${j + 1}, with the other pieces of ${l.productName && l.productId === productId ? l.productName : (byId.get(productId)?.name || 'this product')}.` };
       if (k !== j || l.unitIds.includes(serial.unitId) || ls.some((x, m) => m !== j && x.unitIds.includes(serial.unitId))) return l;
       return { ...l, unitIds: [...l.unitIds, serial.unitId], unitDesign: { ...(l.unitDesign || {}), [serial.unitId]: serial.designId } };
     }));
@@ -315,7 +348,7 @@ export default function NewBill({ ctx }) {
   /** Keeps the bill on this device now, not at the next redraw: before a Save goes, and when its answer comes. */
   const keepNow = () => {
     try {
-      window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
+      window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
     } catch { /* storage blocked */ }
   };
@@ -452,12 +485,31 @@ export default function NewBill({ ctx }) {
       window.document.querySelector(`[aria-label="Line ${noPrice + 1} rate"]`)?.focus();
       return;
     }
+    // A quantity box with something that is not a quantity: Save stops and names the colour (never left off the bill).
+    for (let n = 0; n < lines.length; n += 1) {
+      const p = byId.get(lines[n].productId);
+      const badPart = p ? partsOf(lines[n], p).find((x) => x.bad) : null;
+      if (badPart) {
+        const d = p.designs.find((x) => x.id === badPart.designId);
+        setMark({ line: n, designId: badPart.designId });
+        setError({ message: `Line ${n + 1}: check the quantity of ${d?.design || p.name}. "${badPart.qtyText.trim()}" is not a quantity. Like 2 or 2.5.` });
+        window.document.querySelector(`[aria-label="Line ${n + 1} ${d?.design || 'Default'} quantity"]`)?.focus();
+        return;
+      }
+      if (p && goneQty(lines[n], p)) {
+        setError({ message: `Line ${n + 1}: a colour of ${p.name} with a quantity typed is no longer offered (it was switched off). Check the quantities on this line.` });
+        window.document.querySelector(`[aria-label^="Line ${n + 1} "]`)?.focus();
+        return;
+      }
+    }
     // Nothing to bill on a line: no pieces ticked, or no quantity in any design.
     const empty = lines.findIndex((l) => l.productId && byId.get(l.productId) && !partsOf(l, byId.get(l.productId)).some((x) => x.milli > 0));
     if (empty >= 0) {
       const p = byId.get(lines[empty].productId);
+      setMark({ line: empty, designId: null });
       setError({ message: p.trackSerials ? `Line ${empty + 1}: tick the pieces of ${p.name} sold.` : p.designs.length > 1 ? `Line ${empty + 1}: type how many of each design of ${p.name}.` : `Line ${empty + 1}: enter a quantity above zero.` });
-      window.document.querySelector(`[aria-label^="Line ${empty + 1} "]`)?.focus();
+      const first = p.designs.length > 1 && !p.trackSerials ? `[aria-label="Line ${empty + 1} ${p.designs[0].design || 'Default'} quantity"]` : p.trackSerials ? `.line-row:nth-child(${empty + 1}) .pieces input` : `[aria-label="Line ${empty + 1} quantity"]`;
+      window.document.querySelector(first)?.focus();
       return;
     }
     const rowCount = lines.reduce((a, l) => a + partsOf(l, byId.get(l.productId)).length, 0);
@@ -560,7 +612,7 @@ export default function NewBill({ ctx }) {
           <CustomerPicker shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName}
             setPending={setCustomerPending} />
           <Field label="Mobile number (optional)" id="buyer-phone" hint="Prints on the bill." error={error?.fields?.buyerPhone}>
-            <input id="buyer-phone" type="tel" inputMode="tel" autoComplete="off" placeholder={EXAMPLES.mobile} value={buyerPhone} onChange={(e) => setBuyerPhone(e.target.value)} />
+            <input id="buyer-phone" type="tel" inputMode="tel" autoComplete="off" placeholder={EXAMPLES.mobile} value={buyerPhone} onChange={(e) => { setBuyerPhone(e.target.value); setPhoneTyped(true); }} />
           </Field>
         </div>
         <Field label="Place of supply" id="pos" hint={taxMode === 'inter' ? 'Another state: IGST' : taxMode === 'intra' ? 'Same state: CGST + SGST' : (shop.gstin ? 'Bill of supply: no GST (set in Settings)' : 'No GST: the shop has no GSTIN')}>
@@ -608,7 +660,7 @@ export default function NewBill({ ctx }) {
               <BillLine key={l.key} line={l} i={i} products={list} product={byId.get(l.productId)} update={update} flags={flags} taxMode={taxMode}
                 others={elsewhere(i)} stockRound={stockRound} canAdd={ctx.isOwner} waiting={waiting} want={want}
                 productsLoading={products.loading && !products.data} productsError={products.data ? null : products.error} retryProducts={products.reload}
-                amount={preview.perLine[i]} rates={preview.rates[i]} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))}
+                amount={preview.perLine[i]} rates={preview.rates[i]} mark={mark?.line === i ? mark : null} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))}
                 pieceElsewhere={pieceElsewhere}
                 wh={whOn ? { places: openPlaces, fromOf: (pl) => partFrom({ placeId: pl }), billFrom: fromId, usual: usualPlace, takenFor: (designId) => roomTaken(i, designId), owner: ctx.isOwner, name: placeName,
                   many: lines.filter((x) => x.productId).length >= 2 } : null} />
@@ -738,7 +790,7 @@ export const rateNote = (p, taxMode, want = null, filled = false) => {
 // Every product that has this serial in stock: two suppliers may use the same numbers, so none is taken silently.
 const findSerial = async (serial) => { const r = await get(`/units/find?serial=${encodeURIComponent(serial)}`); return r.units || (r.unit ? [r.unit] : []); };
 
-function BillLine({ line, i, products, product, update, flags, taxMode, amount, rates, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts, want, wh, pieceElsewhere }) {
+function BillLine({ line, i, products, product, update, flags, taxMode, amount, rates, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts, want, wh, pieceElsewhere, mark }) {
   const units = useLoad(async () => ({ forProduct: product?.id, ...(product?.trackSerials ? await get(`/products/${product.id}/units`) : { units: [] }) }), [product?.id, stockRound]);
   // Only a list loaded for this very product may take pieces off the line (not the list of the product picked before).
   const inStockIds = units.data && !units.loading && product?.trackSerials && units.data.forProduct === product.id ? units.data.units.map((u) => u.id) : null;
@@ -776,17 +828,18 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
         else update(i, { typed: null });
         return;
       }
-      update(i, { typed: null, productId: id, designId: serial.designId, rate: '', typedRate: false, ...fresh, unitIds: elsewhereLine ? [] : [serial.unitId], unitDesign: elsewhereLine ? {} : { [serial.unitId]: serial.designId }, ...keep(p) });
+      update(i, { typed: null, joined: null, productId: id, designId: serial.designId, rate: '', typedRate: false, ...fresh, unitIds: elsewhereLine ? [] : [serial.unitId], unitDesign: elsewhereLine ? {} : { [serial.unitId]: serial.designId }, ...keep(p) });
       return;
     }
     if (id === line.productId) { update(i, { typed: null }); return; }
-    update(i, { typed: null, productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: '', typedRate: false, unitIds: [], ...fresh, ...keep(p) });
+    update(i, { typed: null, joined: null, productId: id, designId: p?.designs.length === 1 ? p.designs[0].id : '', rate: '', typedRate: false, unitIds: [], ...fresh, ...keep(p) });
   };
   const tick = (u, on) => update(i, on
     ? { unitIds: [...line.unitIds, u.id], unitDesign: { ...(line.unitDesign || {}), [u.id]: u.variantId } }
     : { unitIds: line.unitIds.filter((x) => x !== u.id) });
   const all = units.data?.units || [];
-  const k = find.trim().toLowerCase();
+  useEffect(() => { setFind(''); }, [product?.id]);
+  const k = (units.data?.units || []).length > 12 ? find.trim().toLowerCase() : '';
   const shown = k ? all.filter((u) => u.serial.toLowerCase().includes(k) || line.unitIds.includes(u.id)) : all;
   const byDesign = designs.map((d) => ({ d, pieces: shown.filter((u) => u.variantId === d.id) })).filter((x) => x.pieces.length);
   const totalMilli = parts.reduce((a, x) => a + x.milli, 0);
@@ -824,6 +877,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
             const price = p.pricePaise == null ? 'No price yet' : want === null || !p.gstRateBp ? undefined : `${money(shownPrice(p, want, taxMode))} ${want ? 'GST included' : 'GST extra'}`;
             return { note: stockNote(left, others.product.has(p.id), p.stockMilli), disabled, why, price };
           }} />
+        {line.joined && <div className="small muted" role="status">{line.joined}</div>}
         {product?.trackSerials && (
           <fieldset className="serials pieces"><legend>{designs.length > 1 ? 'Tick the pieces sold, in any colour' : 'Serial numbers sold'}</legend>
             {all.length > 12 && <input aria-label={`Line ${i + 1} find a serial`} placeholder="Find a serial" value={find} onChange={(e) => setFind(e.target.value)} />}
@@ -855,7 +909,9 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
                 <div key={d.id} className="design-qty">
                   <label htmlFor={`l${i}-d-${d.id}`}><b>{d.design || 'Default'}</b> <span className="small muted">{stockNote(left, others.design.has(d.id), d.stockMilli)}</span></label>
                   <input id={`l${i}-d-${d.id}`} aria-label={`Line ${i + 1} ${d.design || 'Default'} quantity`} inputMode="decimal" value={qtyBy[d.id] ?? ''}
+                    aria-invalid={badQty(qtyBy[d.id]) || (mark && (mark.designId === d.id || (!mark.designId && d === designs[0]))) || undefined}
                     onChange={(e) => update(i, { qtyBy: { ...qtyBy, [d.id]: e.target.value }, placeBy, designId: '' })} />
+                  {badQty(qtyBy[d.id]) && <div className="bad small">Check this quantity. Like 2 or 2.5.</div>}
                   {!waiting && asked > left && <div className="bad small">{others.design.has(d.id) ? `Only ${qty(Math.max(0, left))} left after the bill's other lines.` : `Only ${qty(d.stockMilli)} in stock.`} {negativeOk ? 'Stock will go below zero.' : 'Lower the quantity, or add the stock you received first.'}</div>}
                   {wh && asked > 0 && <RoomLine i={i} label={d.design || 'Default'} designId={d.id} design={d} asked={asked} wh={{ ...wh, from: wh.fromOf(placeBy[d.id]), taken: wh.takenFor(d.id) }} placeId={placeBy[d.id] || ''}
                     setPlace={(id) => update(i, { placeBy: { ...placeBy, [d.id]: id }, qtyBy, designId: '' })} />}
@@ -881,7 +937,9 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
         {product && !product.trackSerials && others.linesOf.has(product.id) && <div className="small muted">Also on line {others.linesOf.get(product.id).join(' and ')} of this bill.</div>}
       </td>
       <td className="c-qty" data-label="Qty">{product?.trackSerials || multi ? <span className="qty-fixed">{qty(totalMilli)}</span>
-        : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={line.qty} {...selectOnTap} onChange={(e) => update(i, { qty: e.target.value })} />}</td>
+        : <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={parts[0] ? parts[0].qtyText : line.qty} {...selectOnTap}
+          aria-invalid={(mark && !mark.designId) || undefined}
+          onChange={(e) => update(i, parts[0] && line.qtyBy && !line.designId ? { qty: e.target.value, designId: parts[0].designId, placeId: parts[0].placeId, qtyBy: null, placeBy: null } : { qty: e.target.value })} />}</td>
       {twoRates ? (
         <>
           <td className="c-rate c-incl" data-label="Rate incl. GST (₹)">{typesIncl ? rateBox : worked(rates?.rateIncl)}</td>
