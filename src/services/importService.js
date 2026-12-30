@@ -6,6 +6,8 @@ import { dayOf, printDate } from '../../shared/dates.js';
 import { createHash } from 'node:crypto';
 import { FIELDS, IMPORT_LIMITS, NEAR, UNITS, alike, amountOk, billKey, checkRows, keyOf, nameKey, rateOf, unitOf } from '../../shared/importCsv.js';
 import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
+import { deliveryCredit, stockHashBody } from './creditService.js';
+import { isTotalClash } from '../repositories/credit.js';
 import * as W from '../repositories/places.js';
 
 // Stock from a file (plan step 2). The browser reads the file; the owner checks and settles every row on the check
@@ -263,15 +265,16 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
 
     async saveOnce(user, body) {
       await canImport(user);
-      const { imports, audit, requestKeys, places } = await shopRepos(user.shopId);
-      const { features } = await cache.get(user.shopId);
+      const { imports, audit, requestKeys, places, db } = await shopRepos(user.shopId);
+      const cached = await cache.get(user.shopId);
+      const { features } = cached;
       // Warehouses: one place for the whole file; the answer names the place it really went to, read from the record.
       const withInto = async (r) => (features?.warehouses && r?.receiptId ? { ...r, into: await places.receiptPlace(user.shopId, r.receiptId) } : r);
       if (isRequestKey(body.requestKey)) {
         const hit = await requestKeys.find(user.shopId, body.requestKey, 'stock_import');
         if (hit) {
           if (!hit.sameKind) throw badRequest('Reload the page and try again (request key reused).');
-          if (hit.bodyHash && hit.bodyHash !== bodyHash(body)) throw conflict('repeat_changed', `This stock was already saved a moment ago, before your change: ${hit.result.summary}. Your change was not saved. Open Stock to see it.`, { summary: hit.result.summary });
+          if (hit.bodyHash && hit.bodyHash !== bodyHash(stockHashBody(body))) throw conflict('repeat_changed', `This stock was already saved a moment ago, before your change: ${hit.result.summary}. Your change was not saved. Open Stock to see it.`, { summary: hit.result.summary });
           return withInto({ ...hit.result, replayed: true });
         }
       } else throw badRequest('Reload the page and try again (request key missing).');
@@ -336,13 +339,16 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
       st.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'stock_imported', target: a.bill.billNo || a.bill.supplier, detail: { lines, pieces, newProducts, newDesigns }, now }));
       const summary = `${formatQty(Math.round(pieces * 1000))} ${pieces === 1 ? 'piece' : 'pieces'}${a.bill.supplier ? ` from ${a.bill.supplier.replace(/\.$/, '')}` : ''}${a.bill.billNo ? `, bill ${a.bill.billNo}` : ''}.${newProducts ? ` ${newProducts} new ${newProducts === 1 ? 'product' : 'products'}` : ''}${newDesigns ? `${newProducts ? ',' : ''} ${newDesigns} new ${newDesigns === 1 ? 'design' : 'designs'}` : ''}${newProducts || newDesigns ? '.' : ''}`;
       const result = { receiptId, pieces, lines, newProducts, newDesigns, summary };
-      st.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_import', result, now, bodyHash(body)));
+      st.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_import', result, now, bodyHash(stockHashBody(body))));
       if (warehouses) st.push(...W.delivery({ shopId: user.shopId, receiptPublicId: receiptId, placeId, now }));
+      // Credit: the supplier bill's total and what was paid, at the end of the same batch.
+      st.push(...await deliveryCredit(db, { user, cache: cached, body, supplier: a.bill.supplier, billNo: a.bill.billNo, billDate: a.bill.billDate || null, receiptId, now, billKey: a.billKey || null }));
       try {
         await imports.run(st);
       } catch (e) {
         const msg = String(e?.message);
         if (requestKeys.isClash(e)) return this.saveOnce(user, body);
+        if (isTotalClash(e)) throw conflict('bill_total_known', 'This bill\'s total was recorded a moment ago on another device. Nothing was saved. Look again.');
         // Another device saved the same rows or bill a moment ago: read the repeats again and ask with the new one listed.
         if (/UNIQUE/i.test(msg) && /stock_receipts/i.test(msg)) {
           const again = await analyse(user, body, { forSave: true });

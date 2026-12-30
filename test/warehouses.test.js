@@ -81,7 +81,7 @@ test('off: nothing changes for the shop; answers carry nothing new and nothing w
     assert.deepEqual(placeWrites(rec.writes.slice(before)), []);
     assert.deepEqual(placeWrites(rec.writes), [], 'not even when the shop was opened');
     const admin = (await t.admin.get('/api/admin/shops')).body.shops[0];
-    assert.deepEqual(admin.features, { warehouses: false });
+    assert.deepEqual(admin.features, { warehouses: false, credit: false });
   } finally { await t.srv.close(); }
 });
 
@@ -91,7 +91,7 @@ test('switched on by the admin: Main shop holds everything; the owner names the 
     const { owner, staff, admin, d, md, mill } = t;
     const r = await t.on();
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(r.body.features, { warehouses: true });
+    assert.deepEqual(r.body.features, { warehouses: true, credit: false });
     assert.equal((await owner.get('/api/me')).body.warehouses, true);
     const w = await where(owner);
     assert.deepEqual(w.places.map((p) => [p.name, p.isFirst, p.isUsual, p.state]), [['Main shop', true, true, 'open']]);

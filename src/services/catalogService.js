@@ -6,6 +6,9 @@ import { checkPastDate, dayOf } from '../../shared/dates.js';
 import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
 import { billKey as billKeyOf, keyOf } from '../../shared/importCsv.js';
 import * as W from '../repositories/places.js';
+import { deliveryCredit, stockHashBody } from './creditService.js';
+import { isTotalClash } from '../repositories/credit.js';
+import { AppError } from '../lib/errors.js';
 
 const UNITS = ['No.', 'Pcs', 'Set', 'Box', 'Kg', 'g', 'Metre', 'Litre', 'Pair', 'Roll', 'Bag', 'Dozen'];
 const MAX_DESIGNS = 100;
@@ -63,7 +66,7 @@ async function firstAnswer(requestKeys, user, body, kind) {
   if (!hit) return null;
   if (!hit.sameKind) throw badRequest('Reload the page and try again (request key reused).');
   // The same press sent again after a dropped connection, but with details changed in between: never answer "saved".
-  if (hit.bodyHash && hit.bodyHash !== bodyHash(body)) throw repeatChanged(hit.result.summary, kind === 'stock_receipt' ? 'delivery' : 'correction');
+  if (hit.bodyHash && hit.bodyHash !== bodyHash(stockHashBody(body))) throw repeatChanged(hit.result.summary, kind === 'stock_receipt' ? 'delivery' : 'correction');
   return { ...hit.result, replayed: true };
 }
 
@@ -229,9 +232,23 @@ export function createCatalogService({ shopRepos, clock, cache }) {
      * "Add stock": one delivery from a supplier with a line per design, written in one atomic batch.
      * Lines: [{ designId, qty, cost?, serials?: ['AB-0003', ...] }]. For serial products the quantity is the count of serials.
      */
-    async addStock(user, body, again = false) {
-      const { catalog, audit, requestKeys, places } = await shopRepos(user.shopId);
-      const { features } = await cache.get(user.shopId);
+    /** Before any refusal, the press's key is looked for once more: a Save sent again while its first was still being written gets that answer. */
+    async addStock(user, body) {
+      try {
+        return await this.addStockOnce(user, body);
+      } catch (e) {
+        if (e instanceof AppError && e.code !== 'repeat_changed' && isRequestKey(body?.requestKey)) {
+          const { requestKeys } = await shopRepos(user.shopId);
+          if (await requestKeys.find(user.shopId, body.requestKey, 'stock_receipt')) return this.addStockOnce(user, body);
+        }
+        throw e;
+      }
+    },
+
+    async addStockOnce(user, body, again = false) {
+      const { catalog, audit, requestKeys, places, db } = await shopRepos(user.shopId);
+      const cached = await cache.get(user.shopId);
+      const { features } = cached;
       // Warehouses: the place the goods came into, read from the record after the save, so a repeat says the same.
       const withInto = async (r) => (features?.warehouses && r?.receiptId ? { ...r, into: await places.receiptPlace(user.shopId, r.receiptId) } : r);
       const repeat = await firstAnswer(requestKeys, user, body, 'stock_receipt');
@@ -304,14 +321,18 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'stock_added', target: billNo || supplier, detail: { lines: lines.length }, now }));
       const summary = lines.map((l) => { const v = byId.get(String(l.designId)); return `${v.trackSerials ? l.serials.length : String(l.qty).trim()} ${v.name}${v.design ? ` (${v.design})` : ''}`; }).join(', ').slice(0, 300);
       const result = { added: lines.length, receiptId, summary };
-      if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_receipt', result, now, bodyHash(body)));
+      if (isRequestKey(body.requestKey)) statements.push(requestKeys.statement(user.shopId, body.requestKey, 'stock_receipt', result, now, bodyHash(stockHashBody(body))));
       if (warehouses) statements.push(...W.delivery({ shopId: user.shopId, receiptPublicId: receiptId, placeId, now }));
+      // Credit: the supplier bill's total and what was paid, at the end of the same batch.
+      statements.push(...await deliveryCredit(db, { user, cache: cached, body, supplier, billNo, billDate, receiptId, now, billKey: bKey }));
       try {
         await catalog.run(statements);
       } catch (e) {
         if (requestKeys.isClash(e)) return withInto((await firstAnswer(requestKeys, user, body, 'stock_receipt')) || result);
+        // Another device recorded this bill's total a moment ago: checked before any other UNIQUE message.
+        if (isTotalClash(e)) throw conflict('bill_total_known', 'This bill\'s total was recorded a moment ago on another device. Nothing was saved. Look again.');
         // Two parts of one bill saved at the same moment: the part numbers clashed, so this one takes the next number.
-        if (/UNIQUE/.test(e.message) && /stock_receipts/.test(e.message) && !again) return this.addStock(user, body, true);
+        if (/UNIQUE/.test(e.message) && /stock_receipts/.test(e.message) && !again) return this.addStockOnce(user, body, true);
         if (/UNIQUE|unit_already_in_stock/.test(e.message)) throw conflict('serial_taken', 'One of these serial numbers was added a moment ago on another device.');
         throw e;
       }

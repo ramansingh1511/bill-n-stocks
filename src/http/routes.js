@@ -16,7 +16,7 @@ const platform = requireRole('platform_admin');
 
 const bigJson = express.json({ limit: '256kb' });
 
-export function apiRoutes({ config, auth, shops, cache, catalog, customers, invoices, exportsService, whatsapp, importsService, places }) {
+export function apiRoutes({ config, auth, shops, cache, catalog, customers, invoices, exportsService, whatsapp, importsService, places, credit }) {
   const r = express.Router();
 
   r.get('/health', (req, res) => res.json({ ok: true }));
@@ -42,9 +42,10 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   /** Who is signed in, their shop and its switches: everything the page needs to start. */
   r.get('/me', requireAuth, wrap(async (req, res) => {
     if (!req.user.shopId) return res.json({ user: publicUser(req.user), shop: null, flags: null });
-    const { shop: s, flags, features } = await cache.get(req.user.shopId);
-    // warehouses: only when the administrator switched it on, so a shop without it gets the same answer as before.
-    res.json({ user: publicUser(req.user), shop: publicShop(s), flags, whatsapp: await whatsapp.status(req.user), ...(features?.warehouses ? { warehouses: true } : {}) });
+    const { shop: s, flags, features, staffCredit } = await cache.get(req.user.shopId);
+    // warehouses and credit: only when the administrator switched them on, so a shop without them gets the same answer as before.
+    res.json({ user: publicUser(req.user), shop: publicShop(s), flags, whatsapp: await whatsapp.status(req.user), ...(features?.warehouses ? { warehouses: true } : {}),
+      ...(features?.credit ? { credit: { staff: Boolean(staffCredit) } } : {}) });
   }));
 
   // ---- the shop's day -------------------------------------------------------------------------------------------
@@ -107,6 +108,28 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.post('/invoices/:id/places', owner, wrap(async (req, res) => res.status(201).json(await places.fix(req.user, req.params.id, jsonBody(req)))));
   r.post('/invoices/:id/cancel', shop, wrap(async (req, res) => res.json(await invoices.cancel(req.user, req.params.id, jsonBody(req)))));
 
+  // ---- credit: the shop's own record of money to receive and to pay (never on a bill) ------------------------------
+  r.get('/credit', shop, wrap(async (req, res) => res.json(await credit.list(req.user, req.query))));
+  r.get('/credit/not-recorded', shop, wrap(async (req, res) => res.json(await credit.notRecorded(req.user, req.query))));
+  r.post('/credit/not-recorded/start-again', shop, wrap(async (req, res) => res.json(await credit.startAgain(req.user))));
+  r.get('/credit/customer/:id', shop, wrap(async (req, res) => res.json(await credit.forCustomer(req.user, req.params.id))));
+  r.post('/credit/accounts', shop, wrap(async (req, res) => res.json(await credit.openAccount(req.user, jsonBody(req)))));
+  r.get('/credit/accounts/:id', shop, wrap(async (req, res) => res.json(await credit.account(req.user, req.params.id, req.query))));
+  for (const kind of ['payments', 'let-off', 'settle', 'returns', 'opening']) {
+    r.post(`/credit/accounts/:id/${kind}`, shop, wrap(async (req, res) => { const out = await credit.onAccount(req.user, req.params.id, kind, jsonBody(req)); res.status(out.replayed ? 200 : 201).json(out); }));
+  }
+  r.post('/credit/entries/:id/correct', shop, wrap(async (req, res) => res.json(await credit.correct(req.user, req.params.id, jsonBody(req)))));
+  r.post('/credit/set-off', shop, wrap(async (req, res) => { const out = await credit.setOff(req.user, jsonBody(req)); res.status(out.replayed ? 200 : 201).json(out); }));
+  r.post('/invoices/:id/cancel-answer', shop, wrap(async (req, res) => res.json(await credit.answerCancel(req.user, req.params.id, jsonBody(req)))));
+  r.post('/credit/supplier-bills', shop, wrap(async (req, res) => { const out = await credit.addSupplierBill(req.user, jsonBody(req)); res.status(out.replayed ? 200 : 201).json(out); }));
+  r.post('/credit/supplier-bills/check', shop, wrap(async (req, res) => res.json(await credit.checkSupplierBill(req.user, jsonBody(req)))));
+  r.get('/invoices/:id/money', shop, wrap(async (req, res) => res.json(await credit.billMoney(req.user, req.params.id))));
+  r.post('/invoices/:id/money', shop, wrap(async (req, res) => res.json(await credit.recordBill(req.user, req.params.id, jsonBody(req)))));
+  r.post('/invoices/:id/money/undo', shop, wrap(async (req, res) => res.json(await credit.unrecordBill(req.user, req.params.id, jsonBody(req)))));
+  r.get('/dealers', shop, wrap(async (req, res) => res.json(await credit.dealers(req.user))));
+  r.get('/dealers/supplies', shop, wrap(async (req, res) => res.json(await credit.supplies(req.user, req.query))));
+  r.put('/customers/:id/dealer', shop, wrap(async (req, res) => res.json(await credit.setDealer(req.user, req.params.id, jsonBody(req).on))));
+
   r.get('/exports/:kind.csv', owner, wrap(async (req, res) => {
     const text = await exportsService.gstr1(req.user, req.params.kind, String(req.query.from || ''), String(req.query.to || ''));
     res.set('Content-Disposition', `attachment; filename="${req.params.kind}-${req.query.from}-to-${req.query.to}.csv"`);
@@ -115,6 +138,7 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
 
   // ---- the shop owner's settings --------------------------------------------------------------------------------
   r.put('/shop', owner, wrap(async (req, res) => res.json(await shops.updateOwnShop(req.user, jsonBody(req)))));
+  r.put('/shop/settings/staff-credit', owner, wrap(async (req, res) => res.json(await shops.setStaffCredit(req.user, jsonBody(req).on))));
   r.get('/shop/next-bill-number', owner, wrap(async (req, res) => res.json(await shops.nextBillNumber(req.user, req.query.letters))));
   r.put('/shop/bill-number-start', owner, wrap(async (req, res) => res.json(await shops.setBillNumberStart(req.user, jsonBody(req)))));
   r.put('/shop/flags/:key', owner, wrap(async (req, res) => res.json(await shops.setFlag(req.user, req.params.key, jsonBody(req).on))));
@@ -139,6 +163,8 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.put('/admin/shops/:code/database', platform, wrap(async (req, res) => res.json(await shops.setDatabase(req.user, req.params.code, jsonBody(req)))));
   r.post('/admin/shops/:code/database/retry', platform, wrap(async (req, res) => res.json(await shops.retryDatabase(req.user, req.params.code))));
   r.get('/admin/shops/:code/features/warehouses', platform, wrap(async (req, res) => res.json(await shops.warehousesWhere(req.params.code))));
+  r.get('/admin/shops/:code/features/credit', platform, wrap(async (req, res) => res.json(await shops.creditCounts(req.params.code))));
+  r.put('/admin/shops/:code/features/credit', platform, wrap(async (req, res) => res.json(await shops.setCredit(req.user, req.params.code, jsonBody(req).on))));
   r.put('/admin/shops/:code/features/warehouses', platform, wrap(async (req, res) => res.json(await shops.setWarehouses(req.user, req.params.code, jsonBody(req).on))));
   r.post('/admin/shops/:code/owner-password', platform, wrap(async (req, res) => res.json(await shops.adminResetOwner(req.user, req.params.code, jsonBody(req)))));
 

@@ -28,6 +28,7 @@ export default function Settings({ ctx }) {
       <h1>Settings</h1>
       <div className="row">
         <Flags ctx={ctx} />
+        {ctx.me.credit && <StaffCredit ctx={ctx} />}
         <ShopDetails key={detailsRound} ctx={ctx} conflict={detailsConflict}
           onConflict={async (cur, e) => { clearLeaveGuard(); setDetailsConflict(e); await ctx.reloadMe(); setDetailsRound((r) => r + 1); }} />
       </div>
@@ -227,5 +228,23 @@ function StartFrom({ letters, preview, reload }) {
       {err && <div className="field-error" role="alert">{err}</div>}
       {ok && <div className="small" role="status">{ok}</div>}
     </div>
+  );
+}
+
+/** Credit's own setting for the owner, shown only while the administrator has credit on for the shop. */
+function StaffCredit({ ctx }) {
+  const [on, setOn] = useState(Boolean(ctx.me.credit?.staff));
+  const [err, setErr] = useState(null);
+  const flip = async (v) => {
+    setErr(null);
+    try { setOn((await put('/shop/settings/staff-credit', { on: v })).staff); ctx.reloadMe(); } catch (e) { setErr(e); }
+  };
+  return (
+    <section className="card grow1">
+      <h2>Credit</h2>
+      <ErrorBox error={err} />
+      <div className="flag"><div><b>Staff can use credit</b><div className="small muted">Staff can give credit on a bill, see what customers owe and add their payments. Off: only you can. Paying suppliers is always yours.</div></div>
+        <Toggle on={on} label="Staff can use credit" onChange={flip} /></div>
+    </section>
   );
 }

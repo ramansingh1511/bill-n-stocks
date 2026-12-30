@@ -124,7 +124,7 @@ export function jsonBody(req) {
 }
 
 /** True for a failure reaching a shop's database (network, token, Turso block), as opposed to a rule a query broke. */
-const isReachFailure = (err) => !(err instanceof AppError) && !/SQLITE_CONSTRAINT|insufficient_stock|unit_not_available|already_cancelled/.test(String(err?.message))
+const isReachFailure = (err) => !(err instanceof AppError) && !/SQLITE_CONSTRAINT|insufficient_stock|unit_not_available|already_cancelled|bill_mismatch|undo_mismatch|pin_mismatch|account_mismatch|supplier_bill_known|entry_is_final|entry_amount/.test(String(err?.message))
   && (/401|403|unauthori[sz]ed|blocked|quota|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ECONNRESET|fetch failed|socket|timeout|network|HRANGE|STREAM/i.test(String(err?.message)) || err?.code === 'SERVER_ERROR');
 
 export function errorHandler(log, pool) {
