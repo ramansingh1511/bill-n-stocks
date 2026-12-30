@@ -29,13 +29,13 @@ export const SWITCH_SETTINGS = Object.freeze({
 });
 
 const SHOP_FIELDS = ['name', 'address', 'city', 'state_code', 'gstin', 'pan', 'phone', 'email', 'bank_name', 'bank_account',
-  'bank_ifsc', 'bank_branch', 'terms', 'declaration', 'jurisdiction', 'non_gst_mode', 'invoice_layout'];
+  'bank_ifsc', 'bank_branch', 'terms', 'declaration', 'jurisdiction', 'non_gst_mode', 'invoice_layout', 'bill_letters'];
 
 const toShop = (r) => r && ({
   id: Number(r.id), code: r.code, name: r.name, address: r.address, city: r.city, stateCode: r.state_code, gstin: r.gstin,
   pan: r.pan, phone: r.phone, email: r.email, bankName: r.bank_name, bankAccount: r.bank_account, bankIfsc: r.bank_ifsc,
   bankBranch: r.bank_branch, terms: r.terms, declaration: r.declaration, jurisdiction: r.jurisdiction,
-  nonGstMode: r.non_gst_mode, invoiceLayout: r.invoice_layout, active: Number(r.active) === 1, version: Number(r.version),
+  nonGstMode: r.non_gst_mode, invoiceLayout: r.invoice_layout, billLetters: r.bill_letters || '', active: Number(r.active) === 1, version: Number(r.version),
   createdAt: Number(r.created_at), dbUrl: r.db_url, dbTokenEnc: r.db_token_enc, dbStatus: r.db_status, dbError: r.db_error,
   dbCheckedAt: r.db_checked_at == null ? null : Number(r.db_checked_at),
 });

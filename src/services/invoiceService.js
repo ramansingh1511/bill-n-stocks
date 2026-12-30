@@ -250,7 +250,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         return { ...l, billLine: lineOf.get(k), serials: l.serials.map(({ id, serial, design }) => ({ id, serial, design })) };
       });
       const statements = [
-        ...invoices.saveStatements({ inv, items, shopId: user.shopId, prefix: PREFIX[book], now }),
+        ...invoices.saveStatements({ inv, items, shopId: user.shopId, prefix: PREFIX[book], letters: shop.billLetters || '', now }),
       ];
       for (const l of sums.lines) {
         statements.push(...catalog.stockChange({ shopId: user.shopId, variantRowId: l.variantRowId, productRowId: l.productRowId, deltaMilli: -l.qtyMilli,

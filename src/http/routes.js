@@ -139,6 +139,8 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   // ---- the shop owner's settings --------------------------------------------------------------------------------
   r.put('/shop', owner, wrap(async (req, res) => res.json(await shops.updateOwnShop(req.user, jsonBody(req)))));
   r.put('/shop/settings/staff-credit', owner, wrap(async (req, res) => res.json(await shops.setStaffCredit(req.user, jsonBody(req).on))));
+  r.get('/shop/next-bill-number', owner, wrap(async (req, res) => res.json(await shops.nextBillNumber(req.user, req.query.letters))));
+  r.put('/shop/bill-number-start', owner, wrap(async (req, res) => res.json(await shops.setBillNumberStart(req.user, jsonBody(req)))));
   r.put('/shop/flags/:key', owner, wrap(async (req, res) => res.json(await shops.setFlag(req.user, req.params.key, jsonBody(req).on))));
   r.get('/shop/users', owner, wrap(async (req, res) => res.json({ users: await shops.listStaff(req.user) })));
   r.post('/shop/users', owner, wrap(async (req, res) => res.status(201).json(await shops.addStaff(req.user, jsonBody(req)))));

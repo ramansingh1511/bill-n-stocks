@@ -1,4 +1,5 @@
 import { STATE_CODES } from '../../shared/gst.js';
+import { dayOf, financialYear } from '../../shared/dates.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId, shopCode } from '../lib/ids.js';
 import { checkShopDbUrl } from '../db/shopPool.js';
@@ -12,7 +13,19 @@ import {
 // Details the platform admin sets when opening a shop. The owner can change the rest (address, phone, bank, terms).
 const LEGAL_FIELDS = ['name', 'gstin', 'stateCode', 'pan'];
 const OWNER_FIELDS = ['address', 'city', 'phone', 'email', 'bankName', 'bankAccount', 'bankIfsc', 'bankBranch', 'terms',
-  'declaration', 'jurisdiction', 'nonGstMode', 'invoiceLayout'];
+  'declaration', 'jurisdiction', 'nonGstMode', 'invoiceLayout', 'billLetters'];
+
+/**
+ * The shop's own letters for bill numbers: 1 to 4 capital letters or digits, starting with a letter, so that
+ * "AVS/26-27/10000" keeps within the 16 characters GST allows, with only the characters it allows. Not GST or NG, which
+ * are the numbers of shops without letters (and of this shop's bills before), so no number can come twice.
+ */
+export function checkBillLetters(v) {
+  if (v === '') return null;
+  if (!/^[A-Z][A-Z0-9]{0,3}$/.test(v)) return 'Use 1 to 4 letters or digits, starting with a letter, like AVS.';
+  if (['GST', 'NG'].includes(v)) return `${v} is used by the numbers without your own letters. Pick other letters.`;
+  return null;
+}
 
 /** Checks and cleans shop details; throws 400 naming each bad field. */
 function cleanShopFields(body, allowed) {
@@ -36,6 +49,7 @@ function cleanShopFields(body, allowed) {
     if (k === 'phone') { const v = String(body.phone ?? '').trim(); const e = checkPhone(v); if (e) errors.phone = e; else out.phone = v; continue; }
     if (k === 'bankIfsc') { const v = compactId(body.bankIfsc); const e = checkIfsc(v); if (e) errors.bankIfsc = e; else out.bankIfsc = v; continue; }
     if (k === 'nonGstMode') { if (!['bill_of_supply', 'tax_invoice'].includes(body.nonGstMode)) errors.nonGstMode = 'Pick how bills without GST are made.'; else out.nonGstMode = body.nonGstMode; continue; }
+    if (k === 'billLetters') { const v = String(body.billLetters ?? '').trim().toUpperCase(); const e = checkBillLetters(v); if (e) errors.billLetters = e; else out.billLetters = v; continue; }
     if (k === 'invoiceLayout') { if (!['standard', 'compact'].includes(body.invoiceLayout)) errors.invoiceLayout = 'Pick a bill layout.'; else out.invoiceLayout = body.invoiceLayout; continue; }
     if (k === 'email') {
       const v = String(body.email ?? '').trim();
@@ -53,7 +67,7 @@ function cleanShopFields(body, allowed) {
 export const publicShop = (s) => ({
   code: s.code, name: s.name, address: s.address, city: s.city, stateCode: s.stateCode, gstin: s.gstin, pan: s.pan, phone: s.phone,
   email: s.email, bankName: s.bankName, bankAccount: s.bankAccount, bankIfsc: s.bankIfsc, bankBranch: s.bankBranch, terms: s.terms,
-  declaration: s.declaration, jurisdiction: s.jurisdiction, nonGstMode: s.nonGstMode, invoiceLayout: s.invoiceLayout, active: s.active,
+  declaration: s.declaration, jurisdiction: s.jurisdiction, nonGstMode: s.nonGstMode, invoiceLayout: s.invoiceLayout, billLetters: s.billLetters || '', active: s.active,
   version: s.version,
 });
 /** For the platform admin: where the shop's database is and whether it works. The token is never sent back. */
@@ -262,6 +276,53 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
     },
 
     // ---- shop owner ---------------------------------------------------------------------------------------------
+    /** The next bill number with these letters (or the shop's own), for the preview in Settings. */
+    async nextBillNumber(user, letters) {
+      const shop = await shops.findById(user.shopId);
+      const v = letters === undefined ? shop.billLetters : String(letters).trim().toUpperCase();
+      const e = checkBillLetters(v);
+      if (e) throw badRequest(e, { fields: { billLetters: e } });
+      const fy = financialYear(dayOf(clock.now()));
+      const { db } = await shopRepos(user.shopId);
+      const next = async (book) => Number((await db.get('SELECT last FROM invoice_counters WHERE shop_id = ? AND book = ? AND fy = ?', user.shopId, book, fy))?.last ?? 0) + 1;
+      const n = (x) => String(x).padStart(4, '0');
+      return v ? { letters: v, next: `${v}/${fy}/${n(await next(`S:${v}`))}`, nextCount: await next(`S:${v}`), fy } : { letters: '', next: `GST/${fy}/${n(await next('gst'))}`, nextNg: `NG/${fy}/${n(await next('ng'))}` };
+    },
+
+    /**
+     * "Start from": the next number of the shop's own series in this financial year. Only forward: never at or below a
+     * number already used (cancelled bills included), checked inside the one statement that sets it, so a bill saved
+     * at the same moment can never get the same number. The page asks first, naming the numbers that are skipped.
+     */
+    async setBillNumberStart(user, body) {
+      const shop = await shops.findById(user.shopId);
+      const letters = shop.billLetters;
+      if (!letters) throw badRequest('Save the letters for bill numbers first.', { fields: { billNext: 'Save the letters first.' } });
+      if (body.letters !== undefined && String(body.letters).toUpperCase() !== letters) throw conflict('changed', 'The letters were changed a moment ago. Look again.');
+      const next = Number(String(body.next ?? '').trim());
+      if (!Number.isInteger(next) || next < 1 || next > 99999) throw badRequest('Type the next bill number, from 1 to 99999.', { fields: { billNext: 'From 1 to 99999.' } });
+      const fy = financialYear(dayOf(clock.now()));
+      const { db, audit: shopAudit } = await shopRepos(user.shopId);
+      const series = `S:${letters}`;
+      const now = clock.now();
+      const res = await db.batch([
+        ['SELECT last FROM invoice_counters WHERE shop_id = ? AND book = ? AND fy = ?', user.shopId, series, fy],
+        [`INSERT INTO invoice_counters (shop_id, book, fy, last) VALUES (?, ?, ?, ?)
+          ON CONFLICT (shop_id, book, fy) DO UPDATE SET last = excluded.last WHERE invoice_counters.last <= excluded.last`, user.shopId, series, fy, next - 1],
+        ['SELECT last FROM invoice_counters WHERE shop_id = ? AND book = ? AND fy = ?', user.shopId, series, fy],
+      ]);
+      const before = Number(res[0].rows[0]?.last ?? 0);
+      const after = Number(res[2].rows[0]?.last ?? 0);
+      const n = (x) => `${letters}/${fy}/${String(x).padStart(4, '0')}`;
+      if (after !== next - 1) {
+        throw conflict('number_used', `${n(after)} is already used, so the next bill can't be ${n(next)}. Pick ${after + 1} or more.`, { fields: { billNext: `Pick ${after + 1} or more.` }, nextCount: after + 1 });
+      }
+      if (next - 1 !== before) {
+        await shopAudit.add({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'bill_number_start', target: n(next), detail: { from: n(before + 1) }, now });
+      }
+      return { letters, next: n(next), nextCount: next, fy };
+    },
+
     async updateOwnShop(user, body) {
       const shop = await shops.findById(user.shopId);
       const patch = cleanShopFields(body, OWNER_FIELDS);

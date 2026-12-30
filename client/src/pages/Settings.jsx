@@ -68,7 +68,8 @@ function ShopDetails({ ctx, conflict, onConflict }) {
     e.preventDefault(); setOk('');
     f.submit(async (v) => {
       const { address, city, phone, email, bankName, bankAccount, bankIfsc, bankBranch, terms, declaration, jurisdiction, nonGstMode } = v;
-      await put('/shop', { version: s.version, address, city, phone, email, bankName, bankAccount, bankIfsc, bankBranch, terms, declaration, jurisdiction, nonGstMode });
+      const billLetters = String(v.billLetters || '').trim().toUpperCase();
+      await put('/shop', { version: s.version, address, city, phone, email, bankName, bankAccount, bankIfsc, bankBranch, terms, declaration, jurisdiction, nonGstMode, ...(billLetters !== (s.billLetters || '') ? { billLetters } : {}) });
       setOk('Saved. New bills will show these details.'); ctx.reloadMe();
     });
   };
@@ -88,6 +89,7 @@ function ShopDetails({ ctx, conflict, onConflict }) {
         <Field label="IFSC" id="s-ifsc" error={f.errors.bankIfsc} hint={HINTS.ifsc}><input id="s-ifsc" autoCapitalize="characters" spellCheck={false} maxLength={14} value={f.values.bankIfsc} onChange={(e) => f.set('bankIfsc')(e.target.value.toUpperCase())} onBlur={f.blur('bankIfsc')} /></Field>
         <Field label="Branch" id="s-br" error={f.errors.bankBranch}><input id="s-br" value={f.values.bankBranch} onChange={f.set('bankBranch')} /></Field>
       </div>
+      <BillLetters value={f.values.billLetters || ''} onChange={f.set('billLetters')} saved={s.billLetters || ''} error={f.errors.billLetters} />
       <Field label="Terms printed on bills" id="s-terms" error={f.errors.terms}><textarea id="s-terms" rows={2} value={f.values.terms} onChange={f.set('terms')} /></Field>
       <Field label="Declaration" id="s-decl" error={f.errors.declaration}><textarea id="s-decl" rows={2} value={f.values.declaration} onChange={f.set('declaration')} /></Field>
       {s.gstin ? (
@@ -177,5 +179,52 @@ function Activity() {
       {data && !entries.length && <p className="muted">Nothing yet.</p>}
       {next && <button type="button" className="btn" onClick={() => setWant((w) => w + 50)}>Show older activity</button>}
     </section>
+  );
+}
+
+/** The shop's own letters in bill numbers, with the next number as it will be. */
+function BillLetters({ value, onChange, saved, error }) {
+  const v = String(value).trim().toUpperCase();
+  const preview = useLoad(async () => get(`/shop/next-bill-number?letters=${encodeURIComponent(v)}`).catch((e) => ({ error: e.message })), [v]);
+  const p = preview.data;
+  return (
+    <Field label="Letters in bill numbers (optional)" id="s-letters" error={error || p?.error}
+      hint={p && !p.error ? (p.letters
+        ? `The next bill will be ${p.next}, then the next one after it, for every bill, with or without GST. Saved bills keep their numbers.`
+        : `Empty: bills are numbered ${p.next} (customers with GSTIN) and ${p.nextNg} (without), as now.`) : 'Like AVS, for bill numbers such as AVS/26-27/0001.'}>
+      <input id="s-letters" maxLength={4} autoCapitalize="characters" spellCheck={false} value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} placeholder="AVS" />
+      {saved && v !== saved && <div className="small">Bills made so far keep their numbers. Going back to {saved} later carries on that count.</div>}
+      {saved && v === saved && p && !p.error && <StartFrom letters={saved} preview={p} reload={preview.reload} />}
+    </Field>
+  );
+}
+
+/** "Start from": the next number of the shop's own series this year. Only forward; asked first when numbers are skipped. */
+function StartFrom({ letters, preview, reload }) {
+  const confirm = useConfirm();
+  const [next, setNext] = useState('');
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState('');
+  const n = (x) => `${letters}/${preview.fy}/${String(x).padStart(4, '0')}`;
+  const set = async () => {
+    setErr(''); setOk('');
+    const want = Number(next.trim());
+    if (!Number.isInteger(want) || want < 1 || want > 99999) { setErr('Type the next bill number, from 1 to 99999.'); return; }
+    if (want < preview.nextCount) { setErr(`${n(preview.nextCount - 1)} is already used. Pick ${preview.nextCount} or more.`); return; }
+    if (want > preview.nextCount) {
+      const skipped = want - preview.nextCount === 1 ? n(preview.nextCount) : `${n(preview.nextCount)} to ${n(want - 1)}`;
+      const yes = await confirm({ title: `Start from ${n(want)}?`, body: `${skipped} will not be used. Numbers only move forward, so this can't be taken back.`, confirmLabel: `Start from ${n(want)}` });
+      if (!yes) return;
+    }
+    try { const r = await put('/shop/bill-number-start', { letters, next: String(want) }); setOk(`The next bill will be ${r.next}.`); setNext(''); reload(); } catch (e) { setErr(e.message); reload(); }
+  };
+  return (
+    <div className="start-from">
+      <label htmlFor="s-next" className="small"><b>Next bill number</b> (now {n(preview.nextCount)})</label>
+      <div className="row"><input id="s-next" inputMode="numeric" value={next} onChange={(e) => setNext(e.target.value.replace(/\D/g, ''))} placeholder={String(preview.nextCount)} />
+        <button type="button" className="btn" onClick={set}>Set next number</button></div>
+      {err && <div className="field-error" role="alert">{err}</div>}
+      {ok && <div className="small" role="status">{ok}</div>}
+    </div>
   );
 }
