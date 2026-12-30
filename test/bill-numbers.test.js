@@ -154,8 +154,9 @@ test('Start from: the next number of the series moves forward only, is asked abo
       assert.equal(r.status, 409, String(bad));
       assert.equal(r.body.error.code, 'number_used');
       assert.equal(r.body.error.nextCount, 4);
+      assert.match(r.body.error.message, /only move forward, and the next bill is already AVS\/26-27\/0004/);
     }
-    for (const bad of [0, -1, 'x', 100000, '1.5']) assert.equal((await set(bad)).status, 400, String(bad));
+    for (const bad of [0, -1, 'x', 10000, 100000, '1.5']) assert.equal((await set(bad)).status, 400, String(bad));
     assert.equal((await set(4)).status, 200, 'the normal next one is fine');
     assert.equal((await set(10)).status, 200);
     assert.equal(num(await ng(owner, ctx)), 'AVS/26-27/0010');
@@ -190,5 +191,36 @@ test('screens: Start from asks first, naming the numbers skipped', async () => {
     await page.answer('Start from AVS/26-27/0002');
     await page.waitText('The next bill will be AVS/26-27/0002.');
     assert.equal(num(await ng(ctx.owner, ctx)), 'AVS/26-27/0002');
+  } finally { page?.close(); await ctx.srv.close(); }
+});
+
+test('screens: New bill shows the shop\'s own letters in the Bill number box; Settings says why GST/… skips numbers', async () => {
+  const { openPage } = await import('./ui-harness.js');
+  const { NEW_PW } = await import('./helpers.js');
+  const ctx = await shop();
+  let page;
+  try {
+    page = await openPage(ctx.srv.base);
+    await page.waitText('Sign in'); await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW); await page.click('Sign in'); await page.waitText('Today');
+    await page.go('#new?book=ng');
+    await page.waitFor(() => page.value('Bill number'), 'the box');
+    assert.match(page.value('Bill number'), /^(GST|NG)\/…$/, 'no letters: as before');
+    await letters(ctx.owner, 'AVS');
+    page.close();
+    page = await openPage(ctx.srv.base);
+    await page.waitText('Sign in'); await page.fill('Username', 'owner1'); await page.fill('Password', NEW_PW); await page.click('Sign in'); await page.waitText('Today');
+    await page.go('#new?book=ng');
+    await page.waitFor(() => page.value('Bill number') === 'AVS/…', 'AVS/… in the box');
+    await page.go('#settings');
+    await page.waitText('Next bill number');
+    await page.fill('Next bill number (now AVS/26-27/0001)', '5');
+    await page.click('Set next number');
+    await page.answer('Start from AVS/26-27/0005');
+    await page.waitText('The next bill will be AVS/26-27/0005.');
+    await page.fill('Next bill number (now AVS/26-27/0005)', '3');
+    await page.click('Set next number');
+    await page.waitText('Bill numbers only move forward, and the next bill is already AVS/26-27/0005. Pick 5 or more.');
+    await page.fill('Letters in bill numbers (optional)', '');
+    await page.waitText('which also moved on while AVS was used');
   } finally { page?.close(); await ctx.srv.close(); }
 });
