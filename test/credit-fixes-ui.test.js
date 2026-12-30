@@ -113,3 +113,34 @@ test('fix 10: clearing the list of bills without a payment asks first; Back leav
     assert.equal((await ctx.owner.get('/api/credit/not-recorded')).body.notRecorded.length, 2, 'the list stands');
   } finally { page?.close(); await ctx.srv.close(); }
 });
+
+test('the two missing screens: To pay, Add a bill (no stock); Add an old balance for a supplier with no bill yet', async () => {
+  const ctx = await shop();
+  let page;
+  try {
+    page = await openPage(ctx.srv.base);
+    await signIn(page);
+    await page.go('#credit?side=out');
+    await page.waitText('Add an old balance');
+    await page.click('Add an old balance');
+    await page.fill('Supplier', 'Sample Mills Ltd.');
+    await page.fill('What you owed them (₹)', '12000');
+    await page.fill('Day', '2026-12-01');
+    await page.click('Save old balance');
+    await page.waitText('Still owed');
+    await page.waitText('₹12,000.00');
+    await page.go('#credit?side=out');
+    await page.click('Add a bill');
+    await page.fill('Supplier', 'Sample Mills Ltd.');
+    await page.fill('Bill number (optional)', 'TR-9');
+    await page.fill('Bill date', '2026-12-20');
+    await page.fill('Total with GST (₹)', '800');
+    await page.click('Some on credit');
+    await page.fill('Paid now (₹)', '0');
+    await page.click('Save bill');
+    await page.waitText('₹12,800.00');
+    const out = (await ctx.owner.get('/api/credit?side=out')).body;
+    assert.equal(out.totals.owedPaise, 1280000);
+    assert.equal((await ctx.owner.get('/api/stock/receipts')).body?.receipts?.length ?? 0, 0, 'no stock added');
+  } finally { page?.close(); await ctx.srv.close(); }
+});
