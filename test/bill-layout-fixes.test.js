@@ -251,3 +251,92 @@ test('point 12: a colour whose name starts with a number reads "2 x 12 Inch"', (
   const [l] = billLines({ taxMode: 'intra', items: [item({ design: '12 Inch', qtyMilli: 2000 }), item({ design: 'Red', qtyMilli: 1000 })] });
   assert.deepEqual(l.subs, ['2 x 12 Inch', '1 Red']);
 });
+
+test('second check A: a number that belongs to one customer never stays for another; every way the customer can change', async () => {
+  const { srv, owner } = await shop();
+  let page;
+  try {
+    for (const name of ['Anil Traders', 'Bina Stores']) await addCustomer(owner, { book: 'ng', name, gstin: '' });
+    const v = await addCustomer(owner, { book: 'ng', name: 'Verma Stores', gstin: '' });
+    await owner.patch(`/api/customers/${v.id}`, { ...v, phone: '98765 33333' });
+    page = await openPage(srv.base);
+    await signIn(page);
+    const pick = async (name) => {
+      const search = await page.waitFor(() => page.doc.getElementById('cust'), 'the customer search');
+      Object.getOwnPropertyDescriptor(page.w.HTMLInputElement.prototype, 'value').set.call(search, name.split(' ')[0]); search.dispatchEvent(new page.w.Event('input', { bubbles: true }));
+      const b = await page.waitFor(() => [...page.doc.querySelectorAll('.pick-list button')].find((x) => x.textContent.startsWith(name)), name);
+      b.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true })); await page.sleep(60);
+    };
+    const change = async () => { await page.click('Change'); await page.sleep(40); };
+    const kept = () => JSON.parse([...Array(page.w.sessionStorage.length).keys()].map((n) => page.w.sessionStorage.key(n)).filter((x) => x.startsWith('new-bill-')).map((x) => page.w.sessionStorage.getItem(x))[0] || 'null');
+    const numbers = () => [page.value('Mobile number (optional)'), kept()?.wa?.phone ?? ''];
+    const fresh = async () => { await page.go('#bills'); await page.sleep(40); page.w.sessionStorage.clear(); await page.go('#new?book=ng'); await page.waitText('Customer (optional)'); };
+
+    // 1. Anil, a number typed for him, then Bina: cleared, WhatsApp too.
+    await fresh(); await pick('Anil Traders'); await page.fill('Mobile number (optional)', '91234 56789'); await page.sleep(40);
+    assert.deepEqual(numbers(), ['91234 56789', '91234 56789']);
+    await change(); assert.deepEqual(numbers(), ['', ''], 'taken off: cleared');
+    await pick('Bina Stores'); assert.deepEqual(numbers(), ['', ''], 'another customer: still empty');
+    // 2. Anil with a number, then a typed name instead.
+    await fresh(); await pick('Anil Traders'); await page.fill('Mobile number (optional)', '91234 56789');
+    await change(); await page.fill('Buyer name', 'Walk-in buyer'); assert.deepEqual(numbers(), ['', '']);
+    // 3. Typed before any customer, then Bina (no number): it stays, WhatsApp too.
+    await fresh(); await page.fill('Mobile number (optional)', '91234 56789'); await page.sleep(40);
+    await pick('Bina Stores'); assert.deepEqual(numbers(), ['91234 56789', '91234 56789'], 'typed first: stays');
+    // ...and then Anil instead: it was Bina's now, so it goes.
+    await change(); await pick('Anil Traders'); assert.deepEqual(numbers(), ['', '']);
+    // 4. Anil with a number, then a new customer added without one.
+    await fresh(); await pick('Anil Traders'); await page.fill('Mobile number (optional)', '91234 56789');
+    await change(); await page.click('Add new customer'); await page.fill('Name', 'Chetan Kumar'); await page.click('Save customer');
+    await page.waitFor(() => page.text().includes('Chetan Kumar') && !page.doc.querySelector('.quick'), 'the new customer picked');
+    assert.deepEqual(numbers(), ['', '']);
+    // 5. A customer with a saved number, then Bina: Verma's number goes.
+    await fresh(); await pick('Verma Stores'); assert.equal(numbers()[0], '98765 33333');
+    await change(); await pick('Bina Stores'); assert.deepEqual(numbers(), ['', '']);
+    // 6. Another book takes the customer off, and the number with it.
+    await fresh(); await pick('Anil Traders'); await page.fill('Mobile number (optional)', '91234 56789');
+    [...page.doc.querySelectorAll('.segmented button')].find((b) => b.textContent === 'Customer with GSTIN').dispatchEvent(new page.w.MouseEvent('click', { bubbles: true })); await page.sleep(60);
+    assert.equal(page.doc.querySelector('.segmented [aria-pressed="true"]').textContent, 'Customer with GSTIN');
+    assert.deepEqual(numbers(), ['', '']);
+    // 7. A kept bill for Anil with his typed number, opened again, then Bina: cleared.
+    const me = (await owner.get('/api/me')).body;
+    const anil = (await owner.get('/api/customers?book=ng&q=Anil')).body.customers[0];
+    await page.go('#bills'); await page.sleep(40);
+    page.w.sessionStorage.clear();
+    page.w.sessionStorage.setItem(`new-bill-${me.shop.id || me.shop.code}-${me.user.id}`, JSON.stringify({ book: 'ng', customer: anil, buyerName: 'Cash customer', buyerPhone: '91234 56789', buyerPhoneTyped: true, placeOfSupply: '23', meta: {}, note: '',
+      wa: { send: false, phone: '91234 56789' }, lines: [{ key: 'a1', productId: '', designId: '', qty: '1', rate: '', typedRate: false, discountPct: '', unitIds: [] }], clientKey: key(), sent: null, startedBy: me.user.id }));
+    await page.go('#new');
+    await page.waitText('This is the bill you started earlier on this device.');
+    assert.deepEqual(numbers(), ['91234 56789', '91234 56789'], 'opened as it was kept');
+    await change(); await pick('Bina Stores');
+    assert.deepEqual(numbers(), ['', '']);
+    // Saved now, Bina's bill carries no number.
+    await page.select('Line 1 product', 'Gift Hamper'); await page.fill('Line 1 Red quantity', '1');
+    await page.click('Save bill'); await page.waitText('saved');
+    const id = page.w.location.hash.split('/')[1].split('?')[0];
+    const inv = (await owner.get(`/api/invoices/${id}`)).body;
+    assert.equal(inv.buyer.name, 'Bina Stores');
+    assert.equal(inv.buyer.phone, '');
+  } finally { page?.close(); await srv.close(); }
+});
+
+test('second check C: a serial already on the bill, typed on another line, says where it is and changes nothing', async () => {
+  const { srv, owner, mill } = await shop();
+  let page;
+  try {
+    const u = (await owner.get(`/api/products/${mill.id}/units`)).body.units;
+    page = await openPage(srv.base);
+    await signIn(page);
+    await page.go('#new?book=ng');
+    await page.select('Line 1 product', 'Flour Mill Deluxe');
+    await page.check(u[0].serial);
+    await page.click('Add product line');
+    await page.select('Line 2 product', 'Gift Hamper');
+    await page.fill('Line 2 Red quantity', '1');
+    await pickSerial(page, 'Line 2 product', u[0].serial);
+    await page.waitText(`${u[0].serial} is already on line 1.`);
+    assert.equal(box(page, 'Line 2 product').value, 'Gift Hamper', 'line 2 keeps its product');
+    assert.equal(box(page, 'Line 2 Red quantity').value, '1');
+    assert.equal(ticked(page, 0), 1);
+  } finally { page?.close(); await srv.close(); }
+});

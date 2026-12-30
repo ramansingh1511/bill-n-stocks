@@ -152,11 +152,17 @@ export default function NewBill({ ctx }) {
   useEffect(() => { if (!firstDraw.current) setCustomer(null); }, [book]);
   useEffect(() => { if (!firstDraw.current) setPlaceOfSupply(customer?.stateCode || shop.stateCode); }, [customer, shop.stateCode]);
   // The WhatsApp number is the customer's: another customer (or none) never keeps the one before's number.
-  // A customer with a number brings it; a customer without one leaves a number typed by hand, and clears one that came
-  // from the customer before.
+  // A customer with a number brings it. A number typed while no customer was on the bill stays when a customer without a
+  // number is picked or added. Once a number belongs to one customer, any change of customer (another one, a new one,
+  // taken off, a typed name, another book) clears it, and the WhatsApp number with it: it is never sent to someone else.
+  const prevCustomer = useRef(draft?.customer || null);
   useEffect(() => {
     if (firstDraw.current) return;
-    const keep = !customer?.phone && phoneTyped ? buyerPhone : '';
+    const prev = prevCustomer.current;
+    prevCustomer.current = customer;
+    if ((prev?.id ?? null) === (customer?.id ?? null)) return;
+    const keep = !prev && customer && !customer.phone && phoneTyped ? buyerPhone : '';
+    if (!keep) setPhoneTyped(false);
     setWa({ send: tickFor(customer), phone: customer?.phone || keep });
     setBuyerPhone(customer?.phone || keep);
     if (customer?.phone) setPhoneTyped(false);
@@ -276,6 +282,12 @@ export default function NewBill({ ctx }) {
    * there and line i stays free. False when there is no such line (or the piece is already on one).
    */
   const pieceElsewhere = (i, productId, serial) => {
+    // The piece is already on a line: say so and change nothing (it is billed once).
+    const on = lines.findIndex((l, k) => k !== i && l.unitIds.includes(serial.unitId));
+    if (on >= 0) {
+      setLines((ls) => ls.map((l, k) => (k === i ? { ...l, typed: null, joined: `${serial.serial} is already on line ${on + 1}.` } : l)));
+      return true;
+    }
     const discounted = (l) => Boolean(flags.line_discounts && parseDiscount(l.discountPct));
     const j = lines.findIndex((l, k) => k !== i && l.productId === productId && !isTyped(l) && !discounted(l));
     if (j < 0) return false;
@@ -497,7 +509,7 @@ export default function NewBill({ ctx }) {
         return;
       }
       if (p && goneQty(lines[n], p)) {
-        setError({ message: `Line ${n + 1}: a colour of ${p.name} with a quantity typed is no longer offered (it was switched off). Check the quantities on this line.` });
+        setError({ message: `Line ${n + 1}: a colour of ${p.name} with a quantity typed is no longer offered (it was switched off). Remove this line and pick ${p.name} again.` });
         window.document.querySelector(`[aria-label^="Line ${n + 1} "]`)?.focus();
         return;
       }
