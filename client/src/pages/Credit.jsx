@@ -1,0 +1,109 @@
+// Credit (CREDIT.md section 8): To receive (customers and dealers) and To pay (suppliers). The shop's own record: never
+// on a bill. The list is read on opening, on coming back to the tab and after a save; it is not polled.
+import { useEffect, useState } from 'react';
+import { get, post } from '../api.js';
+import { ErrorBox, Segmented, money, plural, todayIso, useLoad } from '../ui.jsx';
+
+export const dayText = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '');
+export const daysAgo = (iso) => {
+  if (!iso) return '';
+  const n = Math.round((Date.parse(`${todayIso()}T00:00:00Z`) - Date.parse(`${iso}T00:00:00Z`)) / 864e5);
+  return n <= 0 ? 'today' : n === 1 ? '1 day ago' : `${n} days ago`;
+};
+
+export default function Credit({ ctx, side: startSide }) {
+  const { me, isOwner } = ctx;
+  const mayOut = isOwner || me.flags?.staff_see_costs;
+  const mayIn = isOwner || me.credit?.staff;
+  const [side, setSide] = useState(startSide === 'out' && mayOut ? 'out' : mayIn ? 'in' : 'out');
+  const [q, setQ] = useState('');
+  const [show, setShow] = useState('open');
+  const list = useLoad(() => get(`/credit?side=${side}&show=${show}&q=${encodeURIComponent(q.trim())}`), [side, show, q]);
+  useEffect(() => { // read again on coming back to the tab
+    const onVis = () => { if (document.visibilityState === 'visible') list.reload(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [list.reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!mayIn && !mayOut) return <div className="page"><h1>Credit</h1><p>Only the shop owner can see credit in this shop.</p></div>;
+  const d = list.data;
+  const accounts = d?.accounts || [];
+  const owing = accounts.filter((a) => a.owedPaise > 0);
+  const extra = accounts.filter((a) => a.extraPaise > 0);
+  const settled = accounts.filter((a) => !a.owedPaise && !a.extraPaise);
+  const who = side === 'in' ? 'customer' : 'supplier';
+  return (
+    <div className="page credit">
+      <div className="head">
+        <h1>Credit</h1>
+        {mayIn && mayOut && <Segmented label="Credit side" value={side} onChange={(v) => { setSide(v); setQ(''); setShow('open'); }} options={[['in', 'To receive'], ['out', 'To pay']]} />}
+      </div>
+      <ErrorBox error={list.error} />
+      {list.error && <button type="button" className="btn" onClick={list.reload}>Try again</button>}
+      {d && (
+        <div className="card credit-total">
+          <div className="muted">{side === 'in' ? 'Customers owe you' : 'You owe suppliers'}</div>
+          <div className="big-figure">{money(d.totals.owedPaise)}</div>
+          <div className="muted">{d.totals.accounts ? `${plural(owing.length, who)}, oldest first` : side === 'in' ? 'Nobody owes you anything.' : 'You owe no supplier anything.'}</div>
+        </div>
+      )}
+      {d && side === 'in' && isOwner && d.totals.notRecorded > 0 && (
+        <div className="notice warn">{plural(d.totals.notRecorded, 'bill has', 'bills have')} no payment recorded. <a className="btn small" href="#credit-not-recorded">Look at them</a></div>
+      )}
+      <div className="card">
+        <input aria-label="Search by name or mobile" placeholder="Search by name or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
+        {list.loading && !d && <p className="muted">Loading…</p>}
+        {d && !owing.length && !q && <p className="muted">{side === 'in' ? 'Nobody owes you anything.' : 'You owe no supplier anything.'}</p>}
+        {owing.length > 0 && (
+          <table className="list credit-list">
+            <thead><tr><th>{side === 'in' ? 'Customer' : 'Supplier'}</th><th>Oldest unpaid</th><th>Unpaid bills</th><th className="num">Still owed</th><th /></tr></thead>
+            <tbody>{owing.map((a) => (
+              <tr key={a.id}>
+                <td data-label={side === 'in' ? 'Customer' : 'Supplier'}><b>{a.name}</b>{a.dealer && <span className="tag tag-ng"> Dealer</span>}<div className="small muted">{[a.phone, a.city].filter(Boolean).join(' · ')}</div></td>
+                <td data-label="Oldest unpaid">{dayText(a.oldestDay)}<div className="small muted">{daysAgo(a.oldestDay)}</div></td>
+                <td data-label="Unpaid bills">{a.openItems}</td>
+                <td className="num" data-label="Still owed"><b>{money(a.owedPaise)}</b></td>
+                <td className="actions-cell"><a className="btn small" href={`#credit-account/${a.id}`}>Open</a>{(side === 'in' || isOwner) && <a className="btn small" href={`#credit-account/${a.id}?pay=1`}>Add payment</a>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+      {extra.length > 0 && (
+        <div className="card">
+          <h2>{side === 'in' ? 'To give back' : 'Paid in advance'}</h2>
+          {extra.map((a) => <div key={a.id} className="row-line"><a href={`#credit-account/${a.id}`}><b>{a.name}</b></a> <span className="small muted">{a.phone}</span><span className="num"><b>{money(a.extraPaise)}</b></span></div>)}
+          <p className="small muted">{side === 'in' ? 'They paid more than they owed. Their next bill uses it.' : 'You paid them more than you owed. Their next bill uses it.'}</p>
+        </div>
+      )}
+      {q && settled.length > 0 && (
+        <div className="card"><h2>Settled</h2>{settled.map((a) => <div key={a.id} className="row-line"><a href={`#credit-account/${a.id}`}>{a.name}</a> <span className="small muted">{a.phone}</span></div>)}</div>
+      )}
+      {!q && (show === 'open'
+        ? <button type="button" className="link-btn" onClick={() => setShow('settled')}>Show settled</button>
+        : <><div className="card"><h2>Settled</h2>{accounts.length ? accounts.map((a) => <div key={a.id} className="row-line"><a href={`#credit-account/${a.id}`}>{a.name}</a> <span className="small muted">{a.phone}</span></div>) : <p className="muted">Nobody yet.</p>}</div>
+          <button type="button" className="link-btn" onClick={() => setShow('open')}>Back to who owes</button></>)}
+    </div>
+  );
+}
+
+/** The owner's list of bills saved since credit was switched on whose money isn't recorded. */
+export function NotRecorded({ ctx }) {
+  const [after, setAfter] = useState('');
+  const [rows, setRows] = useState([]);
+  const page = useLoad(async () => { const r = await get(`/credit/not-recorded${after ? `?after=${encodeURIComponent(after)}` : ''}`); setRows((x) => (after ? [...x, ...r.notRecorded] : r.notRecorded)); return r; }, [after]);
+  const [err, setErr] = useState(null);
+  if (!ctx.isOwner) return <div className="page"><h1>Payment not recorded</h1><p>Only the shop owner can see this.</p></div>;
+  return (
+    <div className="page">
+      <h1>Payment not recorded</h1>
+      <p className="muted">Bills saved while credit was on, from an older page or kept from before, without their money. Open one and record how it was paid.</p>
+      <ErrorBox error={page.error || err} />
+      <div className="card">
+        {rows.map((b) => <div key={b.invoiceId} className="row-line"><a href={`#bill/${b.invoiceId}`}><b>{b.number}</b></a> <span className="muted">{dayText(b.day)}</span><span className="num">{money(b.totalPaise)}</span></div>)}
+        {page.data && !rows.length && <p className="muted">Every bill has its payment recorded.</p>}
+        {page.data?.next && <button type="button" className="btn" onClick={() => setAfter(page.data.next)}>Show more</button>}
+      </div>
+      {rows.length > 0 && <button type="button" className="link-btn" onClick={async () => { try { await post('/credit/not-recorded/start-again'); setAfter(''); setRows([]); page.reload(); } catch (e) { setErr(e); } }}>Start this list again from today</button>}
+    </div>
+  );
+}
