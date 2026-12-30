@@ -25,15 +25,20 @@ export function invoicesRepo(db) {
      * Statements that number and save a bill. The number comes from the shop's counter for that book and financial
      * year, raised in the same batch, so numbers are consecutive and never repeat, whichever device saves first.
      */
-    saveStatements({ inv, items, shopId, prefix, now }) {
+    saveStatements({ inv, items, shopId, prefix, letters = '', now }) {
       const counter = 'SELECT last FROM invoice_counters WHERE shop_id = ? AND book = ? AND fy = ?';
+      // With the shop's own letters, the number comes from one series for every bill of the shop (book 'S:<letters>');
+      // seq still counts per book, for the lists and for an older version of the app.
+      const series = letters ? `S:${letters}` : inv.book;
       return [
         [`INSERT INTO invoice_counters (shop_id, book, fy, last) VALUES (?, ?, ?, 1)
           ON CONFLICT (shop_id, book, fy) DO UPDATE SET last = last + 1`, shopId, inv.book, inv.fy],
+        ...(letters ? [[`INSERT INTO invoice_counters (shop_id, book, fy, last) VALUES (?, ?, ?, 1)
+          ON CONFLICT (shop_id, book, fy) DO UPDATE SET last = last + 1`, shopId, series, inv.fy]] : []),
         [`INSERT INTO invoices (id, shop_id, book, fy, seq, number, date, kind, customer_id, seller, buyer, place_of_supply, tax_mode, taxable_paise,
             cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, total_qty_milli, meta, note, client_key, created_by, created_by_name, created_at, request_hash)
           VALUES (?, ?, ?, ?, (${counter}), ? || printf('%04d', (${counter})), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        inv.id, shopId, inv.book, inv.fy, shopId, inv.book, inv.fy, `${prefix}/${inv.fy}/`, shopId, inv.book, inv.fy, inv.date, inv.kind,
+        inv.id, shopId, inv.book, inv.fy, shopId, inv.book, inv.fy, `${letters || prefix}/${inv.fy}/`, shopId, series, inv.fy, inv.date, inv.kind,
         inv.customerRowId, JSON.stringify(inv.seller), JSON.stringify(inv.buyer), inv.placeOfSupply, inv.taxMode, inv.taxablePaise, inv.cgstPaise, inv.sgstPaise,
         inv.igstPaise, inv.roundOffPaise, inv.totalPaise, inv.totalQtyMilli, JSON.stringify(inv.meta), inv.note, inv.clientKey, inv.createdBy, inv.createdByName, now, inv.requestHash || ''],
         ...items.map((it, i) => [`INSERT INTO invoice_items (invoice_id, pos, product_id, variant_id, description, design, hsn, unit, qty_milli,
