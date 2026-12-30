@@ -230,7 +230,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         const { db } = await shopRepos(user.shopId);
         const theirs = customer ? await CR.theirMoney(db, customer.rowId, clock.now()) : {};
         return CR.readPayment(body.payment, { on: Boolean(features?.credit), mayCredit: mayOf(user, { flags, staffCredit }).in, totalPaise: sums.totalPaise,
-          hasCustomer: Boolean(customer), extraPaise: theirs.extraPaise ?? 0, keptPaise: theirs.keptPaise ?? 0, recent: theirs.recent ?? [], open: theirs.open ?? [], toPaise: parseRupees });
+          hasCustomer: Boolean(customer), extraPaise: theirs.extraPaise ?? 0, keptPaise: theirs.keptPaise ?? 0, staffPaise: theirs.staffPaise ?? 0, recent: theirs.recent ?? [], open: theirs.open ?? [], toPaise: parseRupees });
       })() : null;
       const now = clock.now();
       const date = dayOf(now);
@@ -386,7 +386,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         }
         const day = dayOf(now);
         if (answer === 'back' || answer === 'other') { CR.checkGivenBack(money, givenBack); statements.push(CR.cancelGiveBack({ shopId: user.shopId, invoiceId: inv.id, money, givenBackPaise: givenBack, now, day, other: answer === 'other', userId: user.id, userName: user.name })); }
-        if (answer === 'same') statements.push(...CR.sameMoney({ money, laterInvoiceId: sameAs, now, day, userId: user.id, userName: user.name }));
+        if (answer === 'same') statements.push(...CR.sameMoney({ invoiceId: inv.id, money, laterInvoiceId: sameAs, now, day, userId: user.id, userName: user.name }));
         statements.push(CR.cancelAnswer({ shopId: user.shopId, invoiceId: inv.id, answer }));
       }
       try {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, newClientKey, post } from '../api.js';
-import { ErrorBox, Field, OkBox, PanelHead, Segmented, money, qty, todayIso, useLoad, when } from '../ui.jsx';
+import { ErrorBox, Field, OkBox, PaidAhead, PanelHead, Segmented, money, qty, todayIso, useLoad, when } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
 import { parseQty, parseRupees } from '../../../shared/gst.js';
 import { checkPastDate } from '../../../shared/dates.js';
@@ -201,6 +201,7 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
                 <>
                   <Segmented label="Supplier bill paid" value={money_.mode} onChange={(mode) => setMoney({ ...money_, mode })} options={[['full', 'Paid in full'], ['credit', 'Some on credit']]} />
                   {money_.mode === 'credit' && <Field label="Paid now (₹)" id="sup-paid" hint="Type 0 if nothing is paid."><input id="sup-paid" inputMode="decimal" value={money_.paid} onChange={(e) => setMoney({ ...money_, paid: e.target.value })} /></Field>}
+                  {money_.mode && (money_.mode === 'full' || parseRupees(money_.paid || '0') > 0) && <PaidAhead list={known.data?.ahead} />}
                   {money_.mode && <Segmented label="How paid" value={money_.how} onChange={(how) => setMoney({ ...money_, how })} options={[['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']]} />}
                   {money_.mode === 'credit' && parseRupees(money_.total) != null && parseRupees(money_.paid || '0') != null && <p className="small">Goes on credit: {money(Math.max(0, parseRupees(money_.total) - parseRupees(money_.paid || '0')))}</p>}
                 </>

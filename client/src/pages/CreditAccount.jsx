@@ -6,7 +6,7 @@ import { get, newClientKey, post } from '../api.js';
 import { useConfirm } from '../dialog.jsx';
 import { parseRupees } from '../../../shared/gst.js';
 import { BackButton, ErrorBox, Field, Segmented, money, todayIso, useLoad } from '../ui.jsx';
-import { dayText } from './Credit.jsx';
+import { CancelQuestions, dayText } from './Credit.jsx';
 
 const KIND = {
   bill: 'Bill', supplier_bill: 'Supplier bill', opening: 'Old balance', payment: 'Payment', settled: 'Settled', reduced: 'Let off',
@@ -62,7 +62,9 @@ export default function CreditAccount({ ctx, id }) {
   const save = useKeyed();
   if (acc.error) return <div className="page"><BackButton fallback="credit" /><ErrorBox error={acc.error} /><button type="button" className="btn" onClick={acc.reload}>Try again</button></div>;
   if (!acc.data) return <div className="page"><p className="muted">Loading…</p></div>;
-  const { account: a, open, history, otherSide } = acc.data;
+  const { account: a, open, history } = acc.data;
+  const also = acc.data.also || [];
+  const otherSide = also.find((x) => x.side !== a.side) || null; // the same person on the other side: set off is offered
   const mayPay = a.side === 'in' || isOwner;
   const done = (m) => () => { setOkMsg(m); setMore(''); acc.reload(); };
   const correct = async (h) => {
@@ -85,11 +87,13 @@ export default function CreditAccount({ ctx, id }) {
           <option value="opening">Old balance</option>
           <option value="returns">{a.side === 'in' ? 'Give money back' : 'Money they gave back'}</option>
           {a.side === 'in' && <option value="let-off-bill">Let off on one bill</option>}
+          {otherSide && <option value="set-off">{a.side === 'in' ? 'Set off against what you owe them' : 'Set off against what they owe you'}</option>}
         </select>}
       </div>
       {okMsg && <div className="ok" role="status">{okMsg}</div>}
       <ErrorBox error={err} />
-      {otherSide && <p className="notice">They are also in {a.side === 'in' ? 'To pay' : 'To receive'}: {money(Math.abs(otherSide.balancePaise))}. <a href={`#credit-account/${otherSide.id}`}>Open</a></p>}
+      {acc.data.cancelled?.length > 0 && <CancelQuestions list={acc.data.cancelled} reload={acc.reload} />}
+      {also.map((x) => <p key={x.id} className="notice">{x.side === a.side ? `${x.name} may be the same person, kept as another customer` : `${x.name} is also in ${x.side === 'out' ? 'To pay' : 'To receive'}`}: {money(Math.abs(x.balancePaise))}. <a href={`#credit-account/${x.id}`}>Open</a></p>)}
       <div className="credit-grid">
         <div>
           <div className="card">
@@ -121,6 +125,7 @@ export default function CreditAccount({ ctx, id }) {
         {more === 'let-off-bill' && <PaymentForm title="Let off on one bill" path={`/credit/accounts/${a.id}/let-off`} open={open} owed={Math.max(0, a.balancePaise)} reason save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Let off saved.')} />}
         {more === 'settle' && <PaymentForm title={a.side === 'out' ? 'Goods sent back, set off' : 'Set off'} path={`/credit/accounts/${a.id}/settle`} open={open} owed={Math.max(0, a.balancePaise)} reason save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Saved.')} />}
         {more === 'opening' && <PaymentForm title="Old balance" hint="Money owed from before the app, one for each account, with its day." path={`/credit/accounts/${a.id}/opening`} open={[]} owed={0} noHow save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Old balance saved.')} />}
+        {more === 'set-off' && otherSide && <SetOffForm a={a} other={otherSide} save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Set off saved, on both accounts.')} />}
         {more === 'returns' && <PaymentForm title={a.side === 'in' ? 'Give money back' : 'Money they gave back'} path={`/credit/accounts/${a.id}/returns`} open={[]} owed={0} save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Saved.')} />}
       </div>
     </div>
@@ -156,6 +161,31 @@ function PaymentForm({ title, hint, path, open, owed, reason = false, noHow = fa
       {!noHow && <div className="field"><span className="label">How</span><Segmented label="How" value={v.how} onChange={(how) => setV({ ...v, how })} options={[['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']]} /></div>}
       <Field label={reason ? 'Reason' : 'Note (optional)'} id="pay-note"><input id="pay-note" maxLength={200} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} /></Field>
       <button type="submit" className="btn primary">Save</button>
+    </form>
+  );
+}
+
+/**
+ * One person who both buys and supplies: what they owe the shop set off against what the shop owes them, one line on
+ * each account. Up to the smaller of the two.
+ */
+function SetOffForm({ a, other, save, confirm, setErr, reload, onSaved }) {
+  const [v, setV] = useState({ amount: '', day: todayIso(), note: '' });
+  const most = Math.min(Math.max(0, a.balancePaise), Math.max(0, other.balancePaise));
+  const submit = (e) => {
+    e.preventDefault();
+    const [cust, sup] = a.side === 'in' ? [a.id, other.id] : [other.id, a.id];
+    save('/credit/set-off', { customerAccountId: cust, supplierAccountId: sup, amount: v.amount, day: v.day, note: v.note }, confirm,
+      { onSaved: () => { setV({ amount: '', day: todayIso(), note: '' }); onSaved(); }, setErr, reload });
+  };
+  return (
+    <form className="card payment-form" onSubmit={submit}>
+      <h2>Set off</h2>
+      <p className="small muted">{a.name} owes you {money(Math.max(0, a.side === 'in' ? a.balancePaise : other.balancePaise))}, and you owe them {money(Math.max(0, a.side === 'in' ? other.balancePaise : a.balancePaise))}. Both go down by the amount. Up to {money(most)}.</p>
+      <Field label="Amount (₹)" id="setoff-amount"><input id="setoff-amount" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} /></Field>
+      <Field label="Day" id="setoff-day"><input id="setoff-day" type="date" max={todayIso()} value={v.day} onChange={(e) => setV({ ...v, day: e.target.value })} /></Field>
+      <Field label="Note (optional)" id="setoff-note"><input id="setoff-note" maxLength={200} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} /></Field>
+      <button type="submit" className="btn primary" disabled={!most}>Set off</button>
     </form>
   );
 }

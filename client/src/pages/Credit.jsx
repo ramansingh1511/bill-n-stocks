@@ -2,6 +2,8 @@
 // on a bill. The list is read on opening, on coming back to the tab and after a save; it is not polled.
 import { useEffect, useState } from 'react';
 import { get, post } from '../api.js';
+import { useConfirm } from '../dialog.jsx';
+import { useKeyed } from './CreditAccount.jsx';
 import { ErrorBox, Segmented, money, plural, todayIso, useLoad } from '../ui.jsx';
 
 export const dayText = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '');
@@ -49,6 +51,7 @@ export default function Credit({ ctx, side: startSide }) {
       {d && side === 'in' && isOwner && d.totals.notRecorded > 0 && (
         <div className="notice warn">{plural(d.totals.notRecorded, 'bill has', 'bills have')} no payment recorded. <a className="btn small" href="#credit-not-recorded">Look at them</a></div>
       )}
+      {d && side === 'in' && <CancelQuestions list={d.cancelled} reload={list.reload} />}
       <div className="card">
         <input aria-label="Search by name or mobile" placeholder="Search by name or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
         {list.loading && !d && <p className="muted">Loading…</p>}
@@ -104,6 +107,50 @@ export function NotRecorded({ ctx }) {
         {page.data?.next && <button type="button" className="btn" onClick={() => setAfter(page.data.next)}>Show more</button>}
       </div>
       {rows.length > 0 && <button type="button" className="link-btn" onClick={async () => { try { await post('/credit/not-recorded/start-again'); setAfter(''); setRows([]); page.reload(); } catch (e) { setErr(e); } }}>Start this list again from today</button>}
+    </div>
+  );
+}
+
+/**
+ * Bills cancelled where nobody was asked about their money (an older page, or "Ask the owner later"): the owner, or
+ * whoever may cancel bills, answers here. "₹3,000 was paid on NG/26-27/0031, cancelled. Given back, or still with you?"
+ */
+export function CancelQuestions({ list, reload }) {
+  const confirm = useConfirm();
+  const save = useKeyed();
+  const [err, setErr] = useState(null);
+  const [ok, setOk] = useState('');
+  const [typing, setTyping] = useState(null); // { invoiceId, answer, amount }
+  if (!list?.length) return ok ? <div className="ok" role="status">{ok}</div> : null;
+  const send = async (c, answer, amount) => {
+    const words = answer === 'keep' ? `${money(c.paidPaise)} stays with you as ${c.name}'s money. Their next bill can use it.`
+      : answer === 'back' ? `₹${amount} was given back to ${c.name}.` : `₹${amount} of it paid another customer's bill. Record that bill's money there.`;
+    if (!await confirm({ title: `${c.number}: save this answer?`, body: words, confirmLabel: 'Save answer' })) return;
+    await save(`/invoices/${c.invoiceId}/cancel-answer`, { answer, ...(amount ? { amount, how: 'cash' } : {}) }, confirm,
+      { onSaved: () => { setOk(`Saved for ${c.number}.`); setTyping(null); reload(); }, setErr, reload });
+  };
+  return (
+    <div className="card cancel-questions">
+      <h2>Cancelled bills: was the money given back?</h2>
+      <ErrorBox error={err} />{ok && <div className="ok" role="status">{ok}</div>}
+      {list.map((c) => (
+        <div key={c.invoiceId} className="cancel-question">
+          <p>{money(c.paidPaise)} was paid on <a href={`#bill/${c.invoiceId}`}><b>{c.number}</b></a>{c.name ? `, ${c.name}` : ''}, cancelled {dayText(c.day)}. Nobody was asked whether it was given back.</p>
+          {typing?.invoiceId === c.invoiceId ? (
+            <div className="row">
+              <input aria-label={typing.answer === 'back' ? 'Given back (₹)' : 'Paid another customer\'s bill (₹)'} inputMode="decimal" value={typing.amount} onChange={(e) => setTyping({ ...typing, amount: e.target.value })} />
+              <button type="button" className="btn primary small" onClick={() => send(c, typing.answer, typing.amount.trim())}>Save</button>
+              <button type="button" className="link-btn" onClick={() => setTyping(null)}>Back</button>
+            </div>
+          ) : (
+            <div className="actions">
+              <button type="button" className="btn small" onClick={() => send(c, 'keep')}>Still with us</button>
+              <button type="button" className="btn small" onClick={() => setTyping({ invoiceId: c.invoiceId, answer: 'back', amount: String(c.paidPaise / 100) })}>Given back…</button>
+              <button type="button" className="btn small" onClick={() => setTyping({ invoiceId: c.invoiceId, answer: 'other', amount: String(c.paidPaise / 100) })}>Paid another customer's bill…</button>
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

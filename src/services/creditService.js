@@ -113,12 +113,14 @@ export function createCreditService({ shopRepos, cache, clock }) {
       const c = await r.customers.get(user.shopId, String(customerId));
       if (!c) throw notFound('That customer does not exist.');
       const a = await r.db.get('SELECT id, balance_paise FROM accounts WHERE customer_id = ?', c.rowId);
-      if (!a || !r.may.in) return { owedPaise: null, extraPaise: null, recent: [] };
+      if (!a || !r.may.in) return { owedPaise: null, extraPaise: null, recent: [], ahead: [] };
       const all = await CR.entriesOf(r.db, Number(a.id));
       const since = clock.now() - 3 * 864e5;
       const recent = liveOf(all).filter((e) => e.kind === 'payment' && !e.withBill && e.at > since).map((e) => ({ day: e.day, amountPaise: -e.amountPaise, by: e.userName }));
+      // Money that came in today without a bill named: a line beside Paid now, so the same cash isn't typed again.
+      const ahead = CR.paidAhead(all, 0).filter((x) => x.day === dayOf(clock.now()));
       const s = settle(all);
-      return { owedPaise: s.owedPaise, extraPaise: s.extraPaise, recent };
+      return { owedPaise: s.owedPaise, extraPaise: s.extraPaise, recent, ahead };
     },
 
     // ---- one account ----------------------------------------------------------------------------------------------
@@ -237,6 +239,7 @@ export function createCreditService({ shopRepos, cache, clock }) {
       if (known && known.totalPaise == null && known.paidPaise && r.may.out) out.paidPaise = known.paidPaise;
       // The same number known in another financial year: "Is this the bill of 28 March?"
       const other = supplier && billNo ? await CR.otherYear(r.db, { shopId: user.shopId, nameKey, billNo, fy }) : null;
+      if (supplier && r.may.out) out.ahead = await CR.supplierPaidAhead(r.db, { shopId: user.shopId, nameKey, now: clock.now() });
       if (other) out.otherYear = { billNo: other.billNo, day: other.day, ...(r.may.out && other.totalPaise != null ? { totalPaise: other.totalPaise } : {}) };
       return out;
     },

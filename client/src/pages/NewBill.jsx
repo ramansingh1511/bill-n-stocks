@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, newClientKey, post } from '../api.js';
 import { go, hashQuery } from '../App.jsx';
-import { ErrorBox, Field, Segmented, money, qty, selectOnTap, todayIso, useLoad } from '../ui.jsx';
+import { ErrorBox, Field, PaidAhead, Segmented, money, qty, selectOnTap, todayIso, useLoad } from '../ui.jsx';
 import { checkPastDate } from '../../../shared/dates.js';
 import { clearLeaveGuard, useConfirm, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES, computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, printedRates, splitIncluded, taxModeFor, withGst } from '../../../shared/gst.js';
@@ -1093,6 +1093,7 @@ function PaymentCard({ customer, pay, setPay, total, creditOn, error, disabled }
               <input id="pay-now" inputMode="decimal" value={pay.paid} onChange={(e) => set({ paid: e.target.value })} />
             </Field>
           )}
+          {pay.mode && (pay.mode === 'full' || paid > 0) && <PaidAhead list={info.data?.ahead} />}
           {pay.mode && (pay.mode === 'full' || paid > 0) && howBox}
           {pay.mode === 'credit' && onCredit != null && onCredit >= 0 && <div className="on-credit"><span>Goes on credit</span><b>{money(onCredit)}</b></div>}
         </>

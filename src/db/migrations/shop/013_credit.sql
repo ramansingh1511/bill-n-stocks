@@ -98,7 +98,7 @@ CREATE TABLE account_entries (
   with_bill INTEGER NOT NULL DEFAULT 0,      -- 1: the money typed together with the bill
   for_opening INTEGER NOT NULL DEFAULT 0,    -- 1: for the account's old balance (it has at most one)
   undo_of INTEGER REFERENCES account_entries(id),
-  pair TEXT NOT NULL DEFAULT '',             -- the two lines of one set off, on a customer's and a supplier's account
+  pair TEXT NOT NULL DEFAULT '',             -- a set off: its two lines, one on each account. 'The same money' at a cancel: the cancelled bill
   how TEXT NOT NULL DEFAULT '',              -- cash, upi, bank
   note TEXT NOT NULL DEFAULT '',
   user_id INTEGER,
