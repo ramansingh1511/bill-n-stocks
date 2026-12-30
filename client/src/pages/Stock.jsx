@@ -96,6 +96,8 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
   const noMoney = { total: '', mode: '', paid: '', how: 'bank' };
   const [money_, setMoney] = useState(noMoney);
   const answers = useRef({});
+  // An answer belongs to the exact figures it was given for: change any of them and it is forgotten (agency fix 2).
+  useEffect(() => { answers.current = {}; }, [head.supplier, head.billNo, head.billDate, money_.total, money_.mode, money_.paid]);
   const confirm = useConfirm();
   const known = useLoad(async () => (credit && head.supplier.trim() ? post('/credit/supplier-bills/check', { supplier: head.supplier, billNo: head.billNo, billDate: head.billDate || undefined }) : null), [credit, head.supplier, head.billNo, head.billDate]);
   // Warehouses: where the goods come into, starting on the usual one. Shown from the second warehouse on.
@@ -113,7 +115,8 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   useLeaveGuard(lines.some((l) => l.qty || l.serials) || Boolean(head.supplier || head.billNo), 'The stock you typed is not saved yet.');
   const up = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  async function save() {
+  async function save(over = null) {
+    const mm = over || money_; // "It's the money already with them" sends Some on credit, paid 0, at once
     setErr(null); setOk(null); setAsk(null);
     // Every line that has anything in it must be complete, so no stock is left out without a word.
     const problems = [];
@@ -135,9 +138,9 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
     if (running.current) return; // a second press before the page redraws
     running.current = true; setBusy(true);
     try {
-      const typedTotal = credit && money_.total.trim() && !known.data?.known;
-      if (typedTotal && !money_.mode) { setErr({ message: 'Is the supplier\'s bill paid in full, or is some on credit?' }); return; }
-      const moneyBody = typedTotal ? { money: { total: money_.total.trim(), mode: money_.mode, paid: money_.mode === 'full' ? '' : money_.paid, how: money_.how, ...answers.current } } : {};
+      const typedTotal = credit && mm.total.trim() && !known.data?.known;
+      if (typedTotal && !mm.mode) { setErr({ message: 'Is the supplier\'s bill paid in full, or is some on credit?' }); return; }
+      const moneyBody = typedTotal ? { money: { total: mm.total.trim(), mode: mm.mode, paid: mm.mode === 'full' ? '' : mm.paid, how: mm.how, ...answers.current } } : {};
       const saved = await post('/stock/receipts', { requestKey: requestKey.current, seen: seen.current, ...(places && into ? { placeId: into } : {}), ...head, billDate: head.billDate || undefined, ...moneyBody, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
         ? { designId: l.designId, cost: l.cost, serials: l.serials.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean) }
         : { designId: l.designId, qty: l.qty, cost: l.cost })) });
@@ -157,11 +160,25 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
       if (e.code === 'repeat_changed') requestKey.current = newClientKey();
       // Credit's questions about the supplier bill's money: each asked once, for the figure it was asked about.
       const x = e.extra || {};
+      if (e.code === 'has_extra') { // three ways out: new money, the money already with them, or back
+        const a = await confirm({ title: 'Money already with this supplier', body: `${money(x.extraPaise || 0)} of yours is already with this supplier. Is this payment new money, or the money already with them?`,
+          confirmLabel: 'It\'s new money', also: { label: 'It\'s the money already with them', value: 'theirs' }, cancelLabel: 'Back' });
+        running.current = false; setBusy(false);
+        if (a === true) { answers.current = { ...answers.current, newMoney: true }; save(over); return; }
+        if (a === 'theirs') { const m2 = { ...mm, mode: 'credit', paid: '0' }; setMoney(m2); answers.current = {}; save(m2); return; }
+        return;
+      }
+      if (e.code === 'already_paid' && x.paidPaise == null) { // staff who can't see costs: no figure to answer for
+        const a = await confirm({ title: 'A payment is already recorded', body: 'A payment is already recorded for this bill. Ask the owner to add the total. The stock can be saved now without it.', confirmLabel: 'Save the stock without the total', cancelLabel: 'Back' });
+        running.current = false; setBusy(false);
+        if (a) { setMoney(noMoney); save(noMoney); }
+        return;
+      }
       const q = { has_extra: ['Money already with this supplier', `${money(x.extraPaise || 0)} of yours is already with this supplier. Is this payment new money?`, 'Yes, new money', { newMoney: true }],
         has_opening: ['The old balance', 'The old balance of this supplier is dated on or after this bill. If the bill is already in it, don\'t add it again. Add it anyway?', 'Add it', { okOpening: true }],
         looks_repeated: ['The same bill again?', `A bill of the same amount from this supplier is already here${x.billNo ? `: ${x.billNo}` : ''}${x.day ? `, ${x.day}` : ''}. Is this another bill?`, 'Yes, another bill', { okRepeat: true }],
         already_paid: ['Money already recorded for this bill', `${money(x.paidPaise || 0)} is already recorded as paid for this bill. Type only what was paid besides. Go on?`, 'Go on', { seenPaid: x.paidPaise }] }[e.code];
-      if (q && await confirm({ title: q[0], body: q[1], confirmLabel: q[2] })) { answers.current = { ...answers.current, ...q[3] }; running.current = false; setBusy(false); save(); return; }
+      if (q && await confirm({ title: q[0], body: q[1], confirmLabel: q[2] })) { answers.current = { ...answers.current, ...q[3] }; running.current = false; setBusy(false); save(over); return; }
       if (e.code === 'bill_total_known') { known.reload(); setMoney(noMoney); }
       if (e.code === 'duplicate_bill') setAsk(e.extra.receipts || []); else setErr(e);
     } finally { running.current = false; setBusy(false); }
@@ -249,7 +266,7 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
       })}
       <div className="actions">
         <button type="button" className="btn" onClick={() => setLines([...lines, { productId: '', designId: '', qty: '', cost: '', serials: '' }])}>Another product</button>
-        <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save stock'}</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={() => save()}>{busy ? 'Saving…' : 'Save stock'}</button>
       </div>
       <p className="hint">Sales and cancelled bills change stock by themselves. Every change is kept in the product's history.</p>
     </div>

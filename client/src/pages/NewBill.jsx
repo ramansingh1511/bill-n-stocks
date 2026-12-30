@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, newClientKey, post } from '../api.js';
 import { go, hashQuery } from '../App.jsx';
+import { CancelQuestions } from './Credit.jsx';
 import { ErrorBox, Field, PaidAhead, Segmented, money, qty, selectOnTap, todayIso, useLoad } from '../ui.jsx';
 import { checkPastDate } from '../../../shared/dates.js';
 import { clearLeaveGuard, useConfirm, useLeaveGuard } from '../dialog.jsx';
@@ -635,7 +636,7 @@ export default function NewBill({ ctx }) {
         <div className="ok warn-box" role="alert">{savedBefore.message}
           <div className="actions">
             <a className="btn primary" href={`#bill/${savedBefore.id}`} onClick={() => { try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ } finished.current = true; clearLeaveGuard(); }}>Open bill {savedBefore.number}</a>
-            <button type="button" className="btn" onClick={() => { clientKey.current = newClientKey(); sent.current = null; legacy.current = false; setWaiting(false); setSavedBefore(null); keepNow(); }}>Make a new bill with this</button>
+            <button type="button" className="btn" onClick={() => { clientKey.current = newClientKey(); sent.current = null; legacy.current = false; setWaiting(false); setSavedBefore(null); setPay((p) => ({ ...p, newMoney: false, cancelLater: false })); keepNow(); }}>Make a new bill with this</button>
           </div>
         </div>
       )}
@@ -717,7 +718,7 @@ export default function NewBill({ ctx }) {
       {(creditOn || pay.mode) && <PaymentCard customer={customer} pay={pay} setPay={setPay} total={preview.sums.totalPaise} creditOn={creditOn} error={error} disabled={waiting} />}
       <div className="row">
         <div className="card grow1"><fieldset disabled={waiting} className="plain">
-          <BillDetails meta={meta} setMeta={setMeta} />
+          <BillDetails meta={meta} setMeta={setMeta} creditOn={creditOn} />
           {!waConnected && wa.send && (
             <p className="bad small" role="status">WhatsApp was disconnected for this shop, so this bill will be saved but not sent on WhatsApp. The bill page will say so.</p>
           )}
@@ -1065,7 +1066,14 @@ function PaymentCard({ customer, pay, setPay, total, creditOn, error, disabled }
   const info = useLoad(async () => (customer && creditOn ? get(`/credit/customer/${customer.id}`) : null), [customer?.id, creditOn]);
   const paid = parseRupees(String(pay.paid ?? '').trim());
   const onCredit = pay.mode === 'credit' && paid != null ? total - paid : null;
-  const set = (patch) => setPay({ ...pay, newMoney: false, cancelLater: false, ...patch });
+  const set = (patch) => setPay({ ...pay, newMoney: false, cancelLater: false, dropped: false, ...patch });
+  // An answer belongs to the figure it was given for: a new total forgets "new money" and "ask the owner later" (agency fix 4).
+  const answeredFor = useRef(total);
+  useEffect(() => {
+    if (answeredFor.current === total) return;
+    answeredFor.current = total;
+    if (pay.newMoney || pay.cancelLater) setPay({ ...pay, newMoney: false, cancelLater: false });
+  }, [total]); // eslint-disable-line react-hooks/exhaustive-deps
   const ask = error && ['has_extra', 'cancel_unanswered', 'credit_off'].includes(error.code) ? error : null;
   const howBox = (
     <div className="field"><span className="small"><b>How</b></span>
@@ -1108,7 +1116,8 @@ function PaymentCard({ customer, pay, setPay, total, creditOn, error, disabled }
       )}
       {ask?.code === 'cancel_unanswered' && (
         <div className="notice warn" role="alert">
-          <p>{(ask.extra?.bills || []).map((b) => `${money(b.paidPaise)} was paid on ${b.number}, cancelled.`).join(' ')} Was it given back, or is it still with you? The owner can answer on the Credit page.</p>
+          <CancelQuestions list={(ask.extra?.bills || []).map((b) => ({ ...b, name: customer?.name || '' }))} reload={() => {}} />
+          <p className="small">Answered here: press Save bill again. Or leave it for the owner, who can answer on the Credit page.</p>
           <button type="button" className="btn small" onClick={() => setPay({ ...pay, cancelLater: true })}>Ask the owner later</button>
           {pay.cancelLater && <p className="small">Press Save bill again.</p>}
         </div>

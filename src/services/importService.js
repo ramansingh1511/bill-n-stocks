@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { FIELDS, IMPORT_LIMITS, NEAR, UNITS, alike, amountOk, billKey, checkRows, keyOf, nameKey, rateOf, unitOf } from '../../shared/importCsv.js';
 import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
 import { deliveryCredit, stockHashBody } from './creditService.js';
-import { isTotalClash } from '../repositories/credit.js';
+import { isSinceClash, isTotalClash } from '../repositories/credit.js';
 import * as W from '../repositories/places.js';
 
 // Stock from a file (plan step 2). The browser reads the file; the owner checks and settles every row on the check
@@ -348,6 +348,8 @@ export function createImportService({ shopRepos, cache, clock, limiter, log = co
       } catch (e) {
         const msg = String(e?.message);
         if (requestKeys.isClash(e)) return this.saveOnce(user, body);
+        // Another device added a line to this supplier's account a moment ago (agency fix 6): read and ask again.
+        if (isSinceClash(e)) throw conflict('account_changed', 'This supplier\'s account changed a moment ago on another device. Nothing was saved. Save again.');
         if (isTotalClash(e)) throw conflict('bill_total_known', 'This bill\'s total was recorded a moment ago on another device. Nothing was saved. Look again.');
         // Another device saved the same rows or bill a moment ago: read the repeats again and ask with the new one listed.
         if (/UNIQUE/i.test(msg) && /stock_receipts/i.test(msg)) {

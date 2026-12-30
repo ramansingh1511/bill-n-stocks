@@ -33,14 +33,14 @@ const SHORT = { vehicleNo: 'Vehicle', dispatchedThrough: 'Transporter', destinat
   buyerOrderNo: 'Order', buyerOrderDate: 'Order date', paymentTerms: 'Payment', termsOfDelivery: 'Delivery', deliveryNote: 'Delivery note',
   deliveryNoteDate: 'Delivery note date', referenceNo: 'Reference', otherReferences: 'Other ref.', irn: 'IRN' };
 
-export default function BillDetails({ meta, setMeta }) {
+export default function BillDetails({ meta, setMeta, creditOn = false }) {
   const [open, setOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreFilled = MORE.some(([k]) => meta[k]);
   const filled = ALL.filter(([k]) => meta[k]);
   const summary = filled.map(([k]) => `${SHORT[k]}: ${meta[k]}`).join(' · ');
   const input = ([k, label, hint, type]) => (
-    <Field key={k} label={label} id={`m-${k}`} hint={hint || undefined}>
+    <Field key={k} label={label} id={`m-${k}`} hint={(k === 'paymentTerms' && creditOn ? 'Prints on the bill. Credit is kept in Payment below and never prints.' : hint) || undefined}>
       <input id={`m-${k}`} type={type || 'text'} maxLength={100} max={type === 'date' ? todayIso() : undefined} value={meta[k] || ''} onChange={(e) => setMeta((m) => ({ ...m, [k]: e.target.value }))} />
     </Field>
   );

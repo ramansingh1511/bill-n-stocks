@@ -7,7 +7,7 @@ import { bodyHash, isRequestKey } from '../repositories/requestKeys.js';
 import { billKey as billKeyOf, keyOf } from '../../shared/importCsv.js';
 import * as W from '../repositories/places.js';
 import { deliveryCredit, stockHashBody } from './creditService.js';
-import { isTotalClash } from '../repositories/credit.js';
+import { isSinceClash, isTotalClash } from '../repositories/credit.js';
 import { AppError } from '../lib/errors.js';
 
 const UNITS = ['No.', 'Pcs', 'Set', 'Box', 'Kg', 'g', 'Metre', 'Litre', 'Pair', 'Roll', 'Bag', 'Dozen'];
@@ -330,6 +330,8 @@ export function createCatalogService({ shopRepos, clock, cache }) {
       } catch (e) {
         if (requestKeys.isClash(e)) return withInto((await firstAnswer(requestKeys, user, body, 'stock_receipt')) || result);
         // Another device recorded this bill's total a moment ago: checked before any other UNIQUE message.
+        // Another device added a line to this supplier's account a moment ago (agency fix 6): read and ask again.
+        if (isSinceClash(e)) throw conflict('account_changed', 'This supplier\'s account changed a moment ago on another device. Nothing was saved. Save again.');
         if (isTotalClash(e)) throw conflict('bill_total_known', 'This bill\'s total was recorded a moment ago on another device. Nothing was saved. Look again.');
         // Two parts of one bill saved at the same moment: the part numbers clashed, so this one takes the next number.
         if (/UNIQUE/.test(e.message) && /stock_receipts/.test(e.message) && !again) return this.addStockOnce(user, body, true);

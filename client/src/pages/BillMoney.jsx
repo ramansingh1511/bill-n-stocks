@@ -21,7 +21,7 @@ export default function BillMoney({ ctx, inv, m, reload }) {
     <section className="card bill-money no-print">
       <ErrorBox error={err} />
       {ok && <div className="ok" role="status">{ok}</div>}
-      {m.state === 'account' && !m.cancelled && <p>{m.owedPaise > 0 ? <><b>{money(m.owedPaise)} still owed</b> · {money(m.paidPaise)} paid{m.letOffPaise ? ` · ${money(m.letOffPaise)} let off` : ''}.</> : <>Paid in full: {money(m.paidPaise)}{m.letOffPaise ? `, ${money(m.letOffPaise)} let off` : ''}.</>}
+      {m.state === 'account' && !m.cancelled && typeof m.owedPaise === 'number' && <p>{m.owedPaise > 0 ? <><b>{money(m.owedPaise)} still owed</b> · {money(m.paidPaise)} paid{m.letOffPaise ? ` · ${money(m.letOffPaise)} let off` : ''}.</> : <>Paid in full: {money(m.paidPaise)}{m.letOffPaise ? `, ${money(m.letOffPaise)} let off` : ''}.</>}
         {m.accountId && <> <a className="btn small" href={`#credit-account/${m.accountId}?pay=1`}>Add payment</a></>}</p>}
       {m.state === 'account' && m.cancelled && <p>Cancelled. {m.givenBackPaise ? `${money(m.givenBackPaise)} given back.` : m.paidPaise ? `${money(m.paidPaise)} was paid on it.` : ''}</p>}
       {m.state === 'counter' && <p>Paid in full at the counter.{ctx.isOwner && !m.cancelled && !onCredit && <> <button type="button" className="btn small" onClick={() => setOnCredit(true)}>This was on credit</button></>}</p>}
