@@ -75,7 +75,7 @@ const showMeta = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? printDate(v) : v |
 
       <table className="bill-lines">
         <thead><tr><th>Sl</th><th>Description of Goods</th><th>HSN/SAC</th><th className="num">Quantity</th>{two
-          ? <><th className="num">Rate<br />(Incl. GST)</th><th className="num">Rate<br />(Excl. GST)</th></> : <th className="num">Rate</th>}<th>per</th><th className="num">Disc. %</th><th className="num">Amount</th></tr></thead>
+          ? <><th className="num">Rate<br />(Incl. GST)</th><th className="num">Rate</th></> : <th className="num">Rate</th>}<th>per</th><th className="num">Disc. %</th><th className="num">Amount</th></tr></thead>
         <tbody>
           {lines && lines.map((l) => (
             <tr key={l.pos}>

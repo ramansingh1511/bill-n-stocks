@@ -100,7 +100,7 @@ export function renderBillPdf(inv, { compress = true } = {}) {
 
   // The lines.
   const cols = lines && taxed
-    ? [['#', 16, 'left'], ['Item', 0, 'left'], ['HSN', 44, 'left'], ['Qty', 54, 'right'], ['Rate incl. GST', 64, 'right'], ['Rate excl. GST', 64, 'right'], ['Taxable', 64, 'right'], ['GST', 28, 'right'], ['Amount', 70, 'right']]
+    ? [['#', 16, 'left'], ['Item', 0, 'left'], ['HSN', 44, 'left'], ['Qty', 54, 'right'], ['Rate incl. GST', 64, 'right'], ['Rate', 64, 'right'], ['Taxable', 64, 'right'], ['GST', 28, 'right'], ['Amount', 70, 'right']]
     : taxed ? [['#', 18, 'left'], ['Item', 0, 'left'], ['HSN', 44, 'left'], ['Qty', 46, 'right'], ['Rate', 62, 'right'], ['Taxable', 66, 'right'], ['GST', 34, 'right'], ['Amount', 70, 'right']]
     : [['#', 18, 'left'], ['Item', 0, 'left'], ['HSN', 50, 'left'], ['Qty', 52, 'right'], ['Rate', 70, 'right'], ['Amount', 80, 'right']];
   const fixed = cols.reduce((a, c) => a + c[1], 0);

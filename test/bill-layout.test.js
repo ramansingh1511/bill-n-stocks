@@ -49,7 +49,7 @@ test('two colours of one model are one printed line, with each piece and colour 
     const t = await pdfTexts(inv);
     assert.equal(t.filter((x) => x === 'Flour Mill Deluxe').length, 1);
     assert.ok(t.includes(`${blue.serial} Blue Star`) && t.includes(`${rose.serial} Rose Red`));
-    assert.ok(t.includes('Rate incl. GST') && t.includes('Rate excl. GST') && t.includes('14,500.00') && t.includes('12,288.14'));
+    assert.ok(t.includes('Rate incl. GST') && t.includes('Rate') && !t.includes('Rate excl. GST') && t.includes('14,500.00') && t.includes('12,288.14'));
     // Cancelling puts each piece back.
     assert.equal((await owner.post(`/api/invoices/${inv.id}/cancel`, { reason: 'Test' })).status, 200);
     assert.equal((await units(owner, mill.id)).length, u.length);

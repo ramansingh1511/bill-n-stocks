@@ -51,7 +51,7 @@ test('New bill: pieces of two colours on one line, both rates, the mobile number
     const rows = [...page.doc.querySelectorAll('.bill-lines tbody tr')];
     assert.match(rows[0].textContent, new RegExp(`Flour Mill Deluxe${blue.serial} Blue Star${rose.serial} Rose Red`));
     const heads = [...page.doc.querySelectorAll('.bill-lines thead th')].map((th) => th.textContent);
-    assert.deepEqual(heads, ['Sl', 'Description of Goods', 'HSN/SAC', 'Quantity', 'Rate(Incl. GST)', 'Rate(Excl. GST)', 'per', 'Disc. %', 'Amount']);
+    assert.deepEqual(heads, ['Sl', 'Description of Goods', 'HSN/SAC', 'Quantity', 'Rate(Incl. GST)', 'Rate', 'per', 'Disc. %', 'Amount']);
     assert.ok(page.doc.querySelector('.bill .party:nth-of-type(1)') || true);
     assert.ok(page.text().includes('Phone: 91234 56789'));
     assert.ok(!page.text().includes('Phone: 98765 00000'), 'this bill\'s number, not the saved one');
