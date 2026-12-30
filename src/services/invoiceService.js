@@ -230,7 +230,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         const { db } = await shopRepos(user.shopId);
         const theirs = customer ? await CR.theirMoney(db, customer.rowId, clock.now()) : {};
         return CR.readPayment(body.payment, { on: Boolean(features?.credit), mayCredit: mayOf(user, { flags, staffCredit }).in, totalPaise: sums.totalPaise,
-          hasCustomer: Boolean(customer), extraPaise: theirs.extraPaise ?? 0, keptPaise: theirs.keptPaise ?? 0, toPaise: parseRupees });
+          hasCustomer: Boolean(customer), extraPaise: theirs.extraPaise ?? 0, keptPaise: theirs.keptPaise ?? 0, recent: theirs.recent ?? [], open: theirs.open ?? [], toPaise: parseRupees });
       })() : null;
       const now = clock.now();
       const date = dayOf(now);
@@ -343,9 +343,14 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
     /** Cancels a bill: it keeps its number, and its stock and pieces go back, all in one batch. */
     async cancel(user, id, body) {
       const { flags } = await cache.get(user.shopId);
+      // Credit's answer about money paid on the bill, from a page that asked (an older page sends none: it stays open).
       const givenBack = body.givenBack === undefined || body.givenBack === null ? null : body.givenBack;
       const sameAs = body.sameAs === undefined || body.sameAs === null || body.sameAs === '' ? null : String(body.sameAs);
       if (givenBack !== null && (!Number.isSafeInteger(givenBack) || givenBack < 0)) throw badRequest('Type the money given back, from 0.', { fields: { givenBack: 'Check the amount.' } });
+      const answer = body.answer === undefined || body.answer === null ? (givenBack ? 'back' : sameAs ? 'same' : null) : String(body.answer);
+      if (answer !== null && !['keep', 'back', 'other', 'same', 'none'].includes(answer)) throw badRequest('Say what happened to the money paid on this bill.');
+      if ((answer === 'back' || answer === 'other') && !givenBack) throw badRequest('Type the money given back.', { fields: { givenBack: 'Type the amount.' } });
+      if (answer === 'same' && !sameAs) throw badRequest('Pick the bill with the same money.');
       if (user.role !== 'owner' && !flags.staff_can_cancel) throw forbidden('Only the shop owner can cancel bills.');
       const reason = cleanText(body.reason ?? '', { max: 200 });
       if (reason === null) throw badRequest('Keep the reason to 200 letters or fewer.', { fields: { reason: 'Keep it to 200 letters or fewer.' } });
@@ -371,12 +376,18 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       // (givenBack, paise), or found to be the same cash as on a later bill (sameAs). Done whenever it is sent and the
       // bill has an account, also if credit was switched off while the box was open. At the end of the same batch.
       let money = null;
-      if ((givenBack || sameAs) && (await (await shopRepos(user.shopId)).db.get("SELECT 1 FROM bill_money WHERE invoice_id = ? AND state = 'account'", inv.id))) {
+      if (answer && (await (await shopRepos(user.shopId)).db.get("SELECT 1 FROM bill_money WHERE invoice_id = ? AND state = 'account'", inv.id))) {
         const { db } = await shopRepos(user.shopId);
         money = await CR.cancelMoney(db, { shopId: user.shopId, invoiceId: inv.id });
+        // The figure the box showed, when it sent one: changed meanwhile (a payment corrected on another device), asked again.
+        const seen = body.seenPaid;
+        if ((seen !== undefined && seen !== null && seen !== (money?.paidPaise ?? 0)) || (answer === 'none' && money?.paidPaise > 0)) {
+          throw conflict('give_back_changed', 'What was paid on this bill changed a moment ago. Look at the figure again.', { paidPaise: money?.paidPaise ?? 0 });
+        }
         const day = dayOf(now);
-        if (givenBack) { CR.checkGivenBack(money, givenBack); statements.push(CR.cancelGiveBack({ shopId: user.shopId, invoiceId: inv.id, money, givenBackPaise: givenBack, now, day, userId: user.id, userName: user.name })); }
-        else statements.push(...CR.sameMoney({ money, laterInvoiceId: sameAs, now, day, userId: user.id, userName: user.name }));
+        if (answer === 'back' || answer === 'other') { CR.checkGivenBack(money, givenBack); statements.push(CR.cancelGiveBack({ shopId: user.shopId, invoiceId: inv.id, money, givenBackPaise: givenBack, now, day, other: answer === 'other', userId: user.id, userName: user.name })); }
+        if (answer === 'same') statements.push(...CR.sameMoney({ money, laterInvoiceId: sameAs, now, day, userId: user.id, userName: user.name }));
+        statements.push(CR.cancelAnswer({ shopId: user.shopId, invoiceId: inv.id, answer }));
       }
       try {
         await invoices.run(statements);

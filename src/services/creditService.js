@@ -89,7 +89,9 @@ export function createCreditService({ shopRepos, cache, clock }) {
       const search = typeof q.q === 'string' ? q.q.trim().slice(0, 60) : '';
       const [totals, list] = await Promise.all([CR.totals(r.db, { shopId: user.shopId, side }), CR.list(r.db, { shopId: user.shopId, side, show, q: search })]);
       const notRecorded = r.may.owner ? (await CR.notRecorded(r.db, { shopId: user.shopId, limit: 1000 })).length : 0;
-      return { side, show, totals: { ...totals, notRecorded }, accounts: list };
+      // Cancelled bills with money nobody was asked about: "₹3,000 was paid on NG-31, cancelled. Given back, or still with you?"
+      const cancelled = side === 'in' && (r.may.owner || r.may.cancel) ? await openCancelsOut(r.db, user.shopId) : [];
+      return { side, show, totals: { ...totals, notRecorded }, accounts: list, cancelled };
     },
     async notRecorded(user, q) {
       const r = await open(user, 'owner');
@@ -144,17 +146,15 @@ export function createCreditService({ shopRepos, cache, clock }) {
       }
       const before = q.before ? history.findIndex((h) => h.id === String(q.before)) + 1 : 0;
       const page = history.slice(before, before + 50);
-      // The same name on the other side: "They are also in To pay: ₹4,000". Never set off by the app.
-      const other = a.side === 'in'
-        ? await r.db.get("SELECT a.public_id, a.balance_paise FROM accounts a JOIN suppliers s ON s.id = a.supplier_id WHERE s.shop_id = ? AND s.name_key = ?", user.shopId, keyOf(a.name))
-        : await r.db.get("SELECT a.public_id, a.balance_paise FROM accounts a JOIN customers c ON c.id = a.customer_id WHERE c.shop_id = ? AND c.name_key = ? LIMIT 1", user.shopId, String(a.name).toLowerCase());
-      const otherOk = other && (a.side === 'in' ? r.may.out : r.may.in);
+      // Other accounts that may be the same person, by name or mobile: "They are also in To pay: ₹4,000". Only pointed to.
+      const also = (await CR.alsoOn(r.db, { shopId: user.shopId, accountRowId: Number(a.id), keyOf })).filter((x) => r.may[x.side]);
+      const cancelled = a.side === 'in' ? await openCancelsOut(r.db, user.shopId, Number(a.id)) : [];
       return {
         account: { id: a.public_id, side: a.side, name: a.name, phone: a.phone, city: a.city, customerId: a.customer_id, book: a.book,
           balancePaise: Number(a.balance_paise), owedPaise: s.owedPaise, extraPaise: s.extraPaise },
         open: items.filter((x) => x.owedPaise > 0), items,
         history: page, next: before + 50 < history.length ? page[page.length - 1]?.id : null,
-        otherSide: otherOk ? { id: other.public_id, balancePaise: Number(other.balance_paise) } : null,
+        also, cancelled,
       };
     },
 
@@ -187,6 +187,21 @@ export function createCreditService({ shopRepos, cache, clock }) {
       return CR.correct(r.db, o);
     },
 
+    /** A customer who also supplies: one amount off both accounts, in one write, up to the smaller balance. */
+    async setOff(user, body) {
+      const r = await open(user, 'owner');
+      const o = stepOpts(user, body, 'set-off', { customerAccountId: String(body.customerAccountId || ''), supplierAccountId: String(body.supplierAccountId || '') });
+      return CR.setOff(r.db, { ...o, amountPaise: toPaiseOr400(body.amount), note: noteOf(body.note), also: act(r, user, 'credit_settled', '') });
+    },
+    /** The late answer about a cancelled bill nobody was asked about. The owner, and anyone who may cancel bills. */
+    async answerCancel(user, invoiceId, body) {
+      const r = await open(user);
+      if (!r.may.cancel) throw forbidden('Only the shop owner can answer this.');
+      const o = stepOpts(user, body, `bill ${invoiceId} cancel answer`, { invoiceId: String(invoiceId) });
+      const amountPaise = ['back', 'other'].includes(body.answer) ? toPaiseOr400(body.amount) : undefined;
+      return CR.answerCancel(r.db, { ...o, answer: String(body.answer || ''), amountPaise, how: body.how ?? 'cash', sameAs: body.sameAs ? String(body.sameAs) : undefined, also: act(r, user, 'money_returned', '') });
+    },
+
     // ---- a supplier's bill without new stock, and the check while adding stock --------------------------------------
     async addSupplierBill(user, body) {
       const r = await open(user, 'owner');
@@ -206,6 +221,9 @@ export function createCreditService({ shopRepos, cache, clock }) {
       const out = { known: Boolean(known && known.totalPaise != null), near };
       if (known && known.totalPaise != null && r.may.out) Object.assign(out, { totalPaise: known.totalPaise, paidPaise: known.paidPaise, owedPaise: Math.max(0, known.totalPaise - known.paidPaise) });
       if (known && known.totalPaise == null && known.paidPaise && r.may.out) out.paidPaise = known.paidPaise;
+      // The same number known in another financial year: "Is this the bill of 28 March?"
+      const other = supplier && billNo ? await CR.otherYear(r.db, { shopId: user.shopId, nameKey, billNo, fy }) : null;
+      if (other) out.otherYear = { billNo: other.billNo, day: other.day, ...(r.may.out && other.totalPaise != null ? { totalPaise: other.totalPaise } : {}) };
       return out;
     },
 
@@ -235,6 +253,9 @@ export function createCreditService({ shopRepos, cache, clock }) {
         }
       } else if (inv.state === 'counter') {
         out.paidPaise = out.totalPaise;
+      } else if (r.may.in && !out.cancelled) {
+        // Not recorded: it may be inside an old balance. "If this bill is in the old balance, correct that too."
+        out.inOpening = await CR.inOpening(r.db, { shopId: user.shopId, invoiceId: inv.id });
       }
       return out;
     },
@@ -309,7 +330,7 @@ export function createCreditService({ shopRepos, cache, clock }) {
       const now = clock.now(); const day = dayOf(now);
       const fy = financialYear(m.billDate || day);
       const known = await CR.knownBill(tx, { shopId: user.shopId, nameKey: m.nameKey, billNo: m.billNo, fy });
-      const state = m.nameKey ? await CR.supplierState(tx, { shopId: user.shopId, nameKey: m.nameKey, billNo: m.billNo, totalPaise: m.totalPaise, now, knownRowId: known?.rowId ?? null }) : { theirsPaise: 0, openingDay: null, sameAt: null };
+      const state = m.nameKey ? await CR.supplierState(tx, { shopId: user.shopId, nameKey: m.nameKey, billNo: m.billNo, billDate: m.billDate, fy, totalPaise: m.totalPaise, paidPaise: m.paidPaise, now, today: day, knownRowId: known?.rowId ?? null }) : { theirsPaise: 0, openingDay: null, same: null };
       CR.checkDelivery({ ...m, known, state, today: day, seenPaid: o.seenPaidPaise ?? 0, newMoney: o.newMoney, okOpening: o.okOpening, okRepeat: o.okRepeat, checkDay: o.checkDay });
       const result = { added: true };
       await tx.batch([...CR.delivery({ shopId: user.shopId, receipts, ...m, fy, today: day, userId: user.id, userName: user.name, now, known }),
@@ -318,6 +339,14 @@ export function createCreditService({ shopRepos, cache, clock }) {
       return result;
     });
   }
+}
+
+/** Cancelled bills with money nobody was asked about, with their account's public id and name. */
+async function openCancelsOut(db, shopId, accountRowId = null) {
+  const rows = await CR.openCancels(db, { shopId, accountRowId });
+  if (!rows.length) return [];
+  const acc = new Map((await db.all(`SELECT a.id, a.public_id, c.name FROM accounts a JOIN customers c ON c.id = a.customer_id WHERE a.id IN (${rows.map(() => '?').join(',')})`, ...rows.map((x) => x.accountRowId))).map((x) => [Number(x.id), x]));
+  return rows.map((x) => ({ invoiceId: x.invoiceId, number: x.number, day: x.day, paidPaise: x.paidPaise, accountId: acc.get(x.accountRowId)?.public_id, name: acc.get(x.accountRowId)?.name }));
 }
 
 /** How alike two supplier keys are, 0 to 1 (letter pairs in common). "Did you mean Sample Mills?" */
@@ -368,7 +397,7 @@ export async function deliveryCredit(db, { user, cache: c, body, supplier, billN
   const m = { supplier, nameKey, billNo: billNo || '', billDate: billDate || '', totalPaise, paidPaise, how: paidPaise ? (money.how ?? '') : '' };
   try {
     const known = await CR.knownBill(db, { shopId: user.shopId, nameKey, billNo, fy });
-    const state = nameKey ? await CR.supplierState(db, { shopId: user.shopId, nameKey, billNo, totalPaise, now, knownRowId: known?.rowId ?? null }) : { theirsPaise: 0, openingDay: null, sameAt: null };
+    const state = nameKey ? await CR.supplierState(db, { shopId: user.shopId, nameKey, billNo, billDate, fy, totalPaise, paidPaise, now, today, knownRowId: known?.rowId ?? null }) : { theirsPaise: 0, openingDay: null, same: null };
     CR.checkDelivery({ ...m, known, state, today, seenPaid: paise(money.seenPaid) ?? 0, newMoney: money.newMoney === true, okOpening: money.okOpening === true, okRepeat: money.okRepeat === true,
       checkDay: (d) => checkPastDate(d, today, 'date') });
     const older = await CR.unlinked(db, { shopId: user.shopId, billKey, billNo });

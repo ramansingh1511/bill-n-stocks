@@ -71,9 +71,13 @@ CREATE TABLE bill_money (
   account_id INTEGER REFERENCES accounts(id),
   how TEXT NOT NULL DEFAULT '',
   later INTEGER NOT NULL DEFAULT 0,          -- 1: recorded after the bill was saved (only these can be taken off again)
+  -- What was said about its money when it was cancelled: 'open' nobody was asked (an older page, or credit switched off),
+  -- 'keep', 'back' given back, 'other' it pays another customer's bill, 'same' the cash typed on a later bill, 'none' no money.
+  cancel_answer TEXT NOT NULL DEFAULT '' CHECK (cancel_answer IN ('', 'open', 'keep', 'back', 'other', 'same', 'none')),
   CHECK ((state = 'account') = (account_id IS NOT NULL))
 );
 CREATE INDEX bill_money_account ON bill_money (account_id);
+CREATE INDEX bill_money_open ON bill_money (shop_id, account_id) WHERE cancel_answer = 'open';
 
 -- The history. Every rupee that raises (+) or lowers (-) what is owed is one row. Rows are never changed or deleted:
 -- a mistake is put right by a second row that cancels the first one exactly.
@@ -94,6 +98,7 @@ CREATE TABLE account_entries (
   with_bill INTEGER NOT NULL DEFAULT 0,      -- 1: the money typed together with the bill
   for_opening INTEGER NOT NULL DEFAULT 0,    -- 1: for the account's old balance (it has at most one)
   undo_of INTEGER REFERENCES account_entries(id),
+  pair TEXT NOT NULL DEFAULT '',             -- the two lines of one set off, on a customer's and a supplier's account
   how TEXT NOT NULL DEFAULT '',              -- cash, upi, bank
   note TEXT NOT NULL DEFAULT '',
   user_id INTEGER,
@@ -106,6 +111,7 @@ CREATE INDEX account_entries_account ON account_entries (account_id, id);
 CREATE INDEX account_entries_invoice ON account_entries (invoice_id) WHERE invoice_id IS NOT NULL;
 CREATE UNIQUE INDEX account_entries_bill_once ON account_entries (invoice_id, kind, part) WHERE kind IN ('bill', 'bill_cancelled');
 CREATE UNIQUE INDEX account_entries_supplier_bill_once ON account_entries (supplier_bill_id, part) WHERE kind = 'supplier_bill';
+CREATE INDEX account_entries_pair ON account_entries (pair) WHERE pair <> '';
 CREATE UNIQUE INDEX account_entries_undo_once ON account_entries (undo_of) WHERE undo_of IS NOT NULL;
 
 -- The balance is the sum of the history, kept by the database itself in the same write.
@@ -164,6 +170,7 @@ BEGIN
     'undo', -e.amount_paise, e.invoice_id, e.part, e.id, NEW.cancelled_by
   FROM account_entries e
   WHERE e.invoice_id = NEW.id AND e.kind = 'reduced' AND NOT EXISTS (SELECT 1 FROM account_entries u WHERE u.undo_of = e.id);
+  UPDATE bill_money SET cancel_answer = 'open' WHERE invoice_id = NEW.id AND state = 'account'; -- the cancel's own batch then writes the answer
 END;
 
 -- One row per shop, made when credit is first switched on: bills saved since then should have their money recorded.

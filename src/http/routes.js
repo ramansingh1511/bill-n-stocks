@@ -118,6 +118,8 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
     r.post(`/credit/accounts/:id/${kind}`, shop, wrap(async (req, res) => { const out = await credit.onAccount(req.user, req.params.id, kind, jsonBody(req)); res.status(out.replayed ? 200 : 201).json(out); }));
   }
   r.post('/credit/entries/:id/correct', shop, wrap(async (req, res) => res.json(await credit.correct(req.user, req.params.id, jsonBody(req)))));
+  r.post('/credit/set-off', shop, wrap(async (req, res) => { const out = await credit.setOff(req.user, jsonBody(req)); res.status(out.replayed ? 200 : 201).json(out); }));
+  r.post('/invoices/:id/cancel-answer', shop, wrap(async (req, res) => res.json(await credit.answerCancel(req.user, req.params.id, jsonBody(req)))));
   r.post('/credit/supplier-bills', shop, wrap(async (req, res) => { const out = await credit.addSupplierBill(req.user, jsonBody(req)); res.status(out.replayed ? 200 : 201).json(out); }));
   r.post('/credit/supplier-bills/check', shop, wrap(async (req, res) => res.json(await credit.checkSupplierBill(req.user, jsonBody(req)))));
   r.get('/invoices/:id/money', shop, wrap(async (req, res) => res.json(await credit.billMoney(req.user, req.params.id))));

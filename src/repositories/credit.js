@@ -1,6 +1,6 @@
 // Credit (migration 011): the statements that write the credit record, and the steps that read, check and write in one
 // transaction. Money to receive from customers and dealers, money to pay to suppliers: the shop's own record, never on a
-// bill. Rules and figures: the build notes CREDIT.md (version 4), tried by the trial (test/credit-trial.test.js).
+// bill. Rules and figures: the build notes CREDIT.md (version 5), tried by the trial (test/credit-trial.test.js).
 // o.clock is the app's clock and is read INSIDE the transaction: a time taken before waiting for the lock is too old.
 import { AppError } from '../lib/errors.js';
 import { publicId } from '../lib/ids.js';
@@ -20,21 +20,25 @@ const paidOf = (paid, total) => { amountOf(paid, { zero: true }); if (paid > tot
 /**
  * New bill's `payment`: { mode: 'full' | 'credit', paid, how, newMoney }. Null: nothing sent (an older page, a bill kept from
  * before), the bill saves and its money is "not recorded". EVERY refusal is a 400: the page unlocks the bill only on a 400,
- * and a 403 or 409 would leave it locked. Only called for a bill that isn't saved yet. extraPaise, keptPaise: theirMoney,
- * read just before.
+ * and a 403 or 409 would leave it locked. Only called for a bill that isn't saved yet. extraPaise, keptPaise, recent, open:
+ * theirMoney, read just before.
  */
-export function readPayment(p, { on, mayCredit, totalPaise, hasCustomer, extraPaise = 0, keptPaise = 0, toPaise }) {
+export function readPayment(p, { on, mayCredit, totalPaise, hasCustomer, extraPaise = 0, keptPaise = 0, recent = [], open = [], toPaise }) {
   if (p === undefined || p === null) return null;
   if (typeof p !== 'object' || !['full', 'credit'].includes(p.mode) || !HOW.includes(p.how ?? '')) no(400, 'payment', 'Pick Paid in full or Some on credit.');
   // Money typed now while money of theirs is already here (a sale cancelled and billed again): the same cash would count twice.
-  const askTheirs = (paid) => { const theirs = Math.max(extraPaise, keptPaise); if (paid > 0 && theirs > 0 && p.newMoney !== true) no(400, 'has_extra', 'Money of this customer\'s is already with you. Say whether this is new money.', { extraPaise, keptPaise }); };
-  if (p.mode === 'full') { if (!on) return null; askTheirs(totalPaise); return { paidPaise: totalPaise, how: p.how ?? '' }; }
+  // Or it was typed under Add payment a moment ago: asked only when the amount is the very same.
+  const askTheirs = (paid) => { const theirs = Math.max(extraPaise, keptPaise); const justPaid = recent.includes(paid) ? paid : 0; if (paid > 0 && (theirs > 0 || justPaid) && p.newMoney !== true) no(400, 'has_extra', 'Money of this customer\'s is already with you. Say whether this is new money.', { extraPaise, keptPaise, justPaidPaise: justPaid }); };
+  // A bill of theirs was cancelled where nobody was asked about its money. "Ask the owner later" (cancelLater) lets the bill go through; the question stays on the Credit page.
+  const askCancelled = () => { if (open.length && p.cancelLater !== true) no(400, 'cancel_unanswered', 'A paid bill of this customer was cancelled. Was the money given back, or is it still with you?', { bills: open }); };
+  if (p.mode === 'full') { if (!on) return null; askCancelled(); askTheirs(totalPaise); return { paidPaise: totalPaise, how: p.how ?? '' }; }
   if (!on) no(400, 'credit_off', 'Credit is switched off for this shop, so this bill was not saved.'); // never saved as if it were paid
   const paid = String(p.paid ?? '').trim() === '' ? null : toPaise(p.paid);
   if (paid === null) no(400, 'payment', 'Type how much is paid now. Type 0 if nothing is paid.');
   if (paid > totalPaise) no(400, 'paid_too_much', 'That is more than this bill. Type what is paid for this bill; add the rest with Add payment on the customer.');
   if (paid < totalPaise && !hasCustomer) no(400, 'credit_needs_customer', 'Credit needs a saved customer. Pick or add the customer.');
-  if (totalPaise - paid > Math.max(extraPaise, keptPaise) && !mayCredit) no(400, 'credit_owner_only', 'Only the shop owner can give credit in this shop.');
+  askCancelled(); const credit = totalPaise - paid;
+  if (credit > Math.max(extraPaise, keptPaise, recent.includes(credit) ? credit : 0) && !mayCredit) no(400, 'credit_owner_only', 'Only the shop owner can give credit in this shop.');
   askTheirs(paid);
   return { paidPaise: paid, how: paid ? p.how ?? '' : '' };
 }
@@ -52,12 +56,12 @@ export const supplierAccount = ({ shopId, name, nameKey, now }) => [
   [`INSERT INTO suppliers (public_id, shop_id, name, name_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, publicId(), shopId, name, nameKey, now, now],
   [`INSERT INTO accounts (public_id, shop_id, side, supplier_id, created_at) SELECT ?, ?, 'out', id, ? FROM suppliers WHERE shop_id = ? AND name_key = ? ON CONFLICT DO NOTHING`, publicId(), shopId, now, shopId, nameKey]];
 
-/** One line of history. account and supplierBill: a row id, or [sql, ...args]. */
-export function entry({ shopId, account, now, day, kind, amountPaise, invoiceId = null, supplierBill = null, forOpening = false, part = 1, withBill = false, undoOf = null, how = '', note = '', userId, userName = '' }) {
-  const sel = (x) => (Array.isArray(x) ? x : ['?', x]); const [aSql, ...aArgs] = sel(account); const [bSql, ...bArgs] = sel(supplierBill);
-  return [`INSERT INTO account_entries (public_id, shop_id, account_id, at, day, kind, amount_paise, invoice_id, supplier_bill_id, for_opening, part, with_bill, undo_of, how, note, user_id, user_name)
-    VALUES (?, ?, ${aSql}, ?, ?, ?, ?, ?, ${bSql}, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  publicId(), shopId, ...aArgs, now, day, kind, amountPaise, invoiceId, ...bArgs, forOpening ? 1 : 0, part, withBill ? 1 : 0, undoOf, how, note, userId, userName];
+/** One line of history. account, supplierBill and amountPaise: a value, or [sql, ...args]. */
+export function entry({ shopId, account, now, day, kind, amountPaise, invoiceId = null, supplierBill = null, forOpening = false, part = 1, withBill = false, undoOf = null, pair = '', how = '', note = '', userId, userName = '' }) {
+  const sel = (x) => (Array.isArray(x) ? x : ['?', x]); const [aSql, ...aArgs] = sel(account); const [bSql, ...bArgs] = sel(supplierBill); const [mSql, ...mArgs] = sel(amountPaise);
+  return [`INSERT INTO account_entries (public_id, shop_id, account_id, at, day, kind, amount_paise, invoice_id, supplier_bill_id, for_opening, part, with_bill, undo_of, pair, how, note, user_id, user_name)
+    VALUES (?, ?, ${aSql}, ?, ?, ?, ${mSql}, ?, ${bSql}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  publicId(), shopId, ...aArgs, now, day, kind, ...mArgs, invoiceId, ...bArgs, forOpening ? 1 : 0, part, withBill ? 1 : 0, undoOf, pair, how, note, userId, userName];
 }
 
 /** Added to the END of the bill's own batch. customerRowId null: a typed name, which is always paid in full. */
@@ -74,27 +78,38 @@ export function sale({ shopId, invoiceId, customerRowId, totalPaise, paidPaise, 
  * What the Cancel box needs, and the cancel itself reads again just before its batch: null (no account), or what is paid on
  * this bill, from any payment, and what they owe on other bills. For a cancelled bill: what was given back at the cancel or later for it.
  */
+/** An old bill whose money isn't recorded may be inside an old balance: the Cancel box says "If this bill is in the old balance, correct that too." Null, or { day, owedPaise }. */
+export async function inOpening(db, { shopId, invoiceId }) {
+  const a = await db.get('SELECT a.id, i.date FROM invoices i JOIN accounts a ON a.customer_id = i.customer_id LEFT JOIN bill_money m ON m.invoice_id = i.id WHERE i.id = ? AND i.shop_id = ? AND m.invoice_id IS NULL', invoiceId, shopId); if (!a) return null;
+  const op = settle(await entriesOf(db, Number(a.id))).items.find((x) => x.kind === 'opening' && x.day >= a.date); return op ? { day: op.day, owedPaise: op.owedPaise } : null;
+}
+/** Bills made after this one with money typed on them: the right bill may have been made first, with the same cash. */
+const laterPaid = (all, invoiceId) => { const live = liveOf(all); const b = all.filter((x) => x.kind === 'bill' && x.invoiceId === invoiceId).pop(); return live.filter((x) => x.kind === 'payment' && x.withBill && x.id > b.id && x.invoiceId && x.invoiceId !== invoiceId && live.some((y) => y.kind === 'bill' && y.invoiceId === x.invoiceId)); };
 export async function cancelMoney(db, { shopId, invoiceId }) {
   const m = await db.get("SELECT account_id FROM bill_money WHERE invoice_id = ? AND shop_id = ? AND state = 'account'", invoiceId, shopId); if (!m) return null;
   const all = await entriesOf(db, Number(m.account_id)); const s = settle(all); const it = s.items.find((x) => x.kind === 'bill' && x.ref === `i${invoiceId}`); const mine = liveOf(all).filter((x) => x.invoiceId === invoiceId);
   return { accountRowId: Number(m.account_id), paidPaise: it?.paidPaise ?? 0, owedElsewherePaise: s.owedPaise - (it?.owedPaise ?? 0), givenBackPaise: mine.filter((x) => x.kind === 'returned').reduce((n, x) => n + x.amountPaise, 0),
     last: all[all.length - 1]?.id ?? 0, lines: 1 + mine.filter((x) => x.kind === 'reduced').length,
-    // Bills made after this one with money typed on them: the right bill may have been made first, with the same cash.
-    later: it ? liveOf(all).filter((x) => x.kind === 'payment' && x.withBill && x.id > it.id && x.invoiceId && x.invoiceId !== invoiceId && s.items.some((y) => y.ref === refOf(x))) : [] };
+    later: it ? laterPaid(all, invoiceId) : [] };
 }
 /** givenBack: paise, the cash the person said they handed back. It may be all that was paid on this bill even when they owe on others: those dues then stay. */
 export function checkGivenBack(money, givenBackPaise) {
   amountOf(givenBackPaise); const max = money?.paidPaise ?? 0;
   if (givenBackPaise > max) no(409, 'give_back_changed', 'That is more than was paid on this bill.', { paidPaise: max });
 }
+/** The last statement of every cancel by a page that asked: 'keep', 'back', 'other', 'same', or 'none' when nothing was paid. Without it the bill stays 'open' and is asked about later. */
+export const cancelAnswer = ({ shopId, invoiceId, answer }) => ['UPDATE bill_money SET cancel_answer = ? WHERE invoice_id = ? AND shop_id = ?', answer, invoiceId, shopId];
+const OTHER = 'It pays another customer\'s bill';
+const unchanged = '(SELECT COUNT(*) FROM account_entries WHERE account_id = ? AND id > ?) = ?'; // only the cancel's own lines were added since cancelMoney read the account
 /**
- * Added to the END of a cancel's batch when cash was given back. If the account changed after cancelMoney read it, the amount
+ * Added to the END of a cancel's batch when cash was given back. other: no cash moved, it pays another customer's bill (a
+ * bill made on the wrong customer, or moved to the list with GSTIN): the same line, with that as its note. If the account changed after cancelMoney read it, the amount
  * becomes 0, the database refuses it (entry_amount) and the whole cancel is refused: answer 409 give_back_changed.
  */
-export const cancelGiveBack = ({ shopId, invoiceId, money, givenBackPaise, now, day, how = 'cash', userId, userName }) => [
+export const cancelGiveBack = ({ shopId, invoiceId, money, givenBackPaise, now, day, how = 'cash', other = false, userId, userName }) => [
   `INSERT INTO account_entries (public_id, shop_id, account_id, at, day, kind, amount_paise, invoice_id, how, note, user_id, user_name)
-    VALUES (?, ?, ?, ?, ?, 'returned', CASE WHEN (SELECT COUNT(*) FROM account_entries WHERE account_id = ? AND id > ?) = ? THEN ? ELSE 0 END, ?, ?, 'Bill cancelled', ?, ?)`,
-  publicId(), shopId, money.accountRowId, now, day, money.accountRowId, money.last, money.lines, givenBackPaise, invoiceId, how, userId, userName];
+    VALUES (?, ?, ?, ?, ?, 'returned', CASE WHEN ${unchanged} THEN ? ELSE 0 END, ?, ?, ?, ?, ?)`,
+  publicId(), shopId, money.accountRowId, now, day, money.accountRowId, money.last, money.lines, givenBackPaise, invoiceId, other ? '' : how, other ? OTHER : 'Bill cancelled', userId, userName];
 /**
  * The other answer at a cancel: the cash of this bill is the cash typed on a later one (one of money.later). That line is
  * taken off there, and what was typed above this bill's money is put back. This bill's money then pays it by itself.
@@ -102,7 +117,7 @@ export const cancelGiveBack = ({ shopId, invoiceId, money, givenBackPaise, now, 
 export function sameMoney({ money, laterInvoiceId, now, day, userId, userName }) {
   const e = money.later.find((x) => x.invoiceId === laterInvoiceId); if (!e) no(409, 'give_back_changed', 'That bill has changed. Look again.', { paidPaise: money.paidPaise });
   const rest = -e.amountPaise - money.paidPaise; const p = { shopId: e.shopId, now, userId, userName, reason: SAME };
-  return [undoLine(e, p), ...(rest > 0 ? [entry({ shopId: e.shopId, account: e.accountId, now, day, kind: 'payment', amountPaise: -rest, invoiceId: e.invoiceId, withBill: true, how: e.how, note: SAME, userId, userName })] : [])];
+  return [undoLine(e, p, [`CASE WHEN ${unchanged} THEN ? ELSE 0 END`, money.accountRowId, money.last, money.lines, -e.amountPaise]), ...(rest > 0 ? [entry({ shopId: e.shopId, account: e.accountId, now, day, kind: 'payment', amountPaise: -rest, invoiceId: e.invoiceId, withBill: true, how: e.how, note: SAME, userId, userName })] : [])];
 }
 export const isGiveBackClash = (e) => /entry_amount|undo_mismatch|account_entries\.undo_of/.test(String(e?.message));
 
@@ -123,14 +138,25 @@ export async function unlinked(db, { shopId, billKey, billNo }) {
   if (!billKey) return [];
   return (await db.all('SELECT public_id, bill_no FROM stock_receipts WHERE shop_id = ? AND bill_key = ? AND supplier_bill_id IS NULL', shopId, billKey)).filter((r) => billNoKey(r.bill_no) === billNoKey(billNo)).map((r) => r.public_id);
 }
+/** For supplier-bills/check: the same number, known in another financial year (a bill of 28 March typed with an April date). Null, or { billNo, day, totalPaise }. */
+export async function otherYear(db, { shopId, nameKey, billNo, fy }) {
+  const noKey = billNoKey(billNo); if (!nameKey || !noKey) return null;
+  const r = await db.get(`SELECT b.bill_no, b.bill_date, (SELECT e.amount_paise FROM account_entries e WHERE e.supplier_bill_id = b.id AND e.kind = 'supplier_bill' AND ${LIVE}) AS total FROM supplier_bills b WHERE b.account_id = ${bySupplier} AND b.bill_no_key = ? AND b.fy <> ? ORDER BY b.bill_date DESC LIMIT 1`, shopId, nameKey, noKey, fy);
+  return r ? { billNo: r.bill_no, day: r.bill_date, totalPaise: r.total == null ? null : Number(r.total) } : null;
+}
 /** The rest a supplier bill's money is checked against, read with knownBill: money paid in advance, the old balance's day, and the same total typed a moment ago without a number. */
-export async function supplierState(db, { shopId, nameKey, billNo, totalPaise, now, knownRowId = null }) {
-  const a = await db.get(`SELECT id FROM accounts WHERE id = ${bySupplier}`, shopId, nameKey); if (!a) return { theirsPaise: 0, openingDay: null, sameAt: null };
-  const all = await entriesOf(db, Number(a.id)); const live = liveOf(all); const same = billNoKey(billNo) ? null : live.filter((x) => x.kind === 'supplier_bill' && x.amountPaise === totalPaise && x.at > now - REPEAT_MS).pop();
+export async function supplierState(db, { shopId, nameKey, billNo, billDate, fy, totalPaise, paidPaise = 0, now, today, knownRowId = null }) {
+  const a = await db.get(`SELECT id FROM accounts WHERE id = ${bySupplier}`, shopId, nameKey); if (!a) return { theirsPaise: 0, openingDay: null, same: null };
+  const all = await entriesOf(db, Number(a.id)); const live = liveOf(all); const noKey = billNoKey(billNo); const day = billDate || today;
+  // The same bill typed another way: the same total, and the same date, or the same number in another financial year, or (no number) a moment ago.
+  const known = new Map((await db.all('SELECT id, bill_no, bill_no_key, fy, bill_date FROM supplier_bills WHERE account_id = ?', a.id)).map((r) => [Number(r.id), r]));
+  const same = live.filter((x) => x.kind === 'supplier_bill' && x.amountPaise === totalPaise && x.supplierBillId !== knownRowId).filter((x) => { const b = known.get(x.supplierBillId); return b.bill_date === day || (noKey && b.bill_no_key === noKey && b.fy !== fy) || (!noKey && x.at > now - REPEAT_MS); }).pop();
+  // Paid under Add payment since their last bill, and the very same amount is typed as paid now: maybe the money for this bill.
+  const lastBill = live.filter((x) => x.kind === 'supplier_bill').pop()?.id ?? 0; const since = general(all).filter((x) => x.id > lastBill).map((x) => -x.amountPaise); const justPaid = matches(since, paidPaise);
   // Money paid for a bill whose total was taken off in the last 7 days (a wrong number): it went to their other bills.
   const off = new Set(all.filter((x) => x.kind === 'undo' && x.at > now - 7 * 864e5 && all.find((y) => y.id === x.undoOf).kind === 'supplier_bill').map((x) => x.supplierBillId)); for (const x of live) if (x.kind === 'supplier_bill') off.delete(x.supplierBillId); off.delete(knownRowId);
   const loose = live.filter((x) => ['payment', 'settled'].includes(x.kind) && off.has(x.supplierBillId)).reduce((n, x) => n - x.amountPaise, 0);
-  return { theirsPaise: Math.max(loose, besides(all, settle(all).extraPaise, `s${knownRowId}`)), openingDay: live.find((x) => x.kind === 'opening')?.day ?? null, sameAt: same?.at ?? null };
+  return { theirsPaise: Math.max(loose, justPaid, besides(all, settle(all).extraPaise, `s${knownRowId}`)), openingDay: live.find((x) => x.kind === 'opening')?.day ?? null, same: same ? { at: same.at, billNo: known.get(same.supplierBillId).bill_no, day: known.get(same.supplierBillId).bill_date } : null };
 }
 /** The checks for a supplier bill's money, before anything is saved. seenPaid (paise): the money already on this bill that the person was shown. today: when no bill date is typed. */
 export function checkDelivery({ supplier, nameKey, billNo, billDate, totalPaise, paidPaise, how, known, state, today, seenPaid = 0, newMoney, okOpening, okRepeat, checkDay }) {
@@ -142,7 +168,7 @@ export function checkDelivery({ supplier, nameKey, billNo, billDate, totalPaise,
   if (known && known.paidPaise !== seenPaid) no(409, 'already_paid', 'Some money is already recorded for this bill. Type only what was paid besides.', { paidPaise: known.paidPaise });
   if (paidPaise > 0 && state.theirsPaise > 0 && newMoney !== true) no(409, 'has_extra', 'This supplier already has money of yours. Say whether this is new money.', { extraPaise: state.theirsPaise });
   if (state.openingDay && state.openingDay >= (billDate || today) && !okOpening) no(409, 'has_opening', 'The old balance of this supplier is dated on or after this bill. If the bill is already in it, don\'t add it again.');
-  if (state.sameAt && !okRepeat) no(409, 'looks_repeated', 'A bill of the same amount was added for this supplier a moment ago. Add it again?', { at: state.sameAt });
+  if (state.same && !okRepeat) no(409, 'looks_repeated', 'A bill of the same amount from this supplier is already here. Is it the same bill?', state.same);
 }
 /** Added to the END of the delivery's own batch, only when a total was typed (or alone, for "Add a bill"). receipts: this delivery and the unlinked ones. */
 export function delivery({ shopId, receipts = [], supplier, nameKey, billNo = '', billDate, fy, totalPaise, paidPaise, how, today, userId, userName, now, known = null }) {
@@ -162,32 +188,51 @@ export const isTotalClash = (e) => /supplier_bill_known/.test(String(e?.message)
 
 // ---- reads -----------------------------------------------------------------------------------------------------
 const toEntry = (r) => ({ id: Number(r.id), shopId: Number(r.shop_id), publicId: r.public_id, accountId: Number(r.account_id), at: Number(r.at), day: r.day, kind: r.kind, amountPaise: Number(r.amount_paise), invoiceId: r.invoice_id, supplierBillId: r.supplier_bill_id == null ? null : Number(r.supplier_bill_id),
-  forOpening: Number(r.for_opening) === 1, part: Number(r.part), withBill: Number(r.with_bill) === 1, undoOf: r.undo_of == null ? null : Number(r.undo_of), how: r.how, note: r.note, userId: r.user_id, userName: r.user_name });
+  forOpening: Number(r.for_opening) === 1, part: Number(r.part), withBill: Number(r.with_bill) === 1, undoOf: r.undo_of == null ? null : Number(r.undo_of), pair: r.pair, how: r.how, note: r.note, userId: r.user_id, userName: r.user_name });
 export const entriesOf = async (db, accountRowId) => (await db.all('SELECT * FROM account_entries WHERE account_id = ? ORDER BY id', accountRowId)).map(toEntry);
 const accountOf = async (db, shopId, pid) => { const a = await db.get('SELECT * FROM accounts WHERE public_id = ? AND shop_id = ?', String(pid), shopId); if (!a) no(404, 'not_found', 'That account does not exist.'); return { rowId: Number(a.id), side: a.side, balancePaise: Number(a.balance_paise) }; };
 /** What was paid or settled, minus what was given back: no more than this can ever be given back. */
 export const cashIn = (all) => Math.max(0, liveOf(all).reduce((n, x) => n + (['payment', 'settled', 'returned'].includes(x.kind) ? -x.amountPaise : 0), 0));
+/** Payments that name no bill and weren't typed together with one: they went to the oldest dues, whatever they were really for. */
+const general = (all, kinds = ['payment']) => liveOf(all).filter((x) => kinds.includes(x.kind) && !refOf(x));
+/** The amount, if it is one of these or all of them together. */
+const matches = (amounts, paid) => (paid > 0 && (amounts.includes(paid) || amounts.reduce((n, x) => n + x, 0) === paid) ? paid : 0);
+/** What was paid on a bill just before it was cancelled, by any payment, without what was undone since (but with the let-offs the cancel itself took back). */
+function paidAtCancel(all, c) {
+  const undone = new Set(all.filter((x) => x.undoOf != null && !(x.invoiceId === c.invoiceId && x.at === c.at)).map((x) => x.undoOf));
+  return settle(all.filter((x) => x.id < c.id && x.kind !== 'undo' && !undone.has(x.id))).items.find((x) => x.ref === `i${c.invoiceId}`)?.paidPaise ?? 0;
+}
+/** Taken out again since an entry: given back, or found to be the cash of another bill (sameMoney). */
+const goneSince = (all, id) => liveOf(all).filter((x) => x.kind === 'returned' && x.id > id).reduce((n, x) => n + x.amountPaise, 0) + all.filter((x) => x.id > id && x.note === SAME).reduce((n, x) => n + x.amountPaise, 0);
 /**
  * Money of a customer's that a new bill could count twice. extraPaise: with the shop now. keptPaise: what was paid (by any
- * payment) on bills cancelled in the last 7 days and neither given back since nor moved to another bill by the cancel,
- * even where it has gone to their other bills. The next bill dated on or after the cancel ends the question.
+ * payment) on bills cancelled in the last 7 days and neither given back since nor moved to another bill, even where it has
+ * gone to their other bills. The next bill dated on or after the cancel ends the question. recent: amounts typed under Add
+ * payment in the last 24 hours, since their last bill.
  */
 export function theirMoneyOf(all, now) {
   let keptPaise = 0; let invoiceId = null; let first = null;
   for (const c of all.filter((x) => x.kind === 'bill_cancelled' && x.at > now - 7 * 864e5 && !all.some((y) => y.kind === 'bill' && y.id > x.id && y.day >= x.day))) {
-    // The account just before that cancel, without what was undone since (but with the let-offs the cancel itself took back).
-    const undone = new Set(all.filter((x) => x.undoOf != null && !(x.invoiceId === c.invoiceId && x.at === c.at)).map((x) => x.undoOf));
-    const paid = settle(all.filter((x) => x.id < c.id && x.kind !== 'undo' && !undone.has(x.id))).items.find((x) => x.ref === `i${c.invoiceId}`)?.paidPaise ?? 0;
-    const next = all.find((x) => x.kind === 'bill_cancelled' && x.id > c.id)?.id ?? Infinity;
-    const moved = all.filter((x) => x.id > c.id && x.id < next && x.note === SAME).reduce((n, x) => n + x.amountPaise, 0); // sameMoney of that cancel
-    if (paid - moved > 0) { keptPaise += paid - moved; invoiceId = c.invoiceId; first ??= c.id; }
+    const paid = paidAtCancel(all, c); if (paid > 0) { keptPaise += paid; invoiceId = c.invoiceId; first ??= c.id; }
   }
-  if (first) keptPaise = Math.max(0, Math.min(keptPaise - liveOf(all).filter((x) => x.kind === 'returned' && x.id > first).reduce((n, x) => n + x.amountPaise, 0), cashIn(all)));
-  return { extraPaise: settle(all).extraPaise, keptPaise, invoiceId };
+  if (first) keptPaise = Math.max(0, Math.min(keptPaise - goneSince(all, first), cashIn(all)));
+  const lastBill = liveOf(all).filter((x) => x.kind === 'bill').pop()?.id ?? 0; const amounts = general(all).filter((x) => x.id > lastBill && x.at > now - 864e5).map((x) => -x.amountPaise);
+  return { extraPaise: settle(all).extraPaise, keptPaise, invoiceId, recent: amounts.length > 1 ? [...amounts, amounts.reduce((n, x) => n + x, 0)] : amounts };
+}
+/** Cancelled bills with money nobody was asked about (cancel_answer 'open'), for one account or the whole shop: [{ invoiceId, number, day, accountRowId, paidPaise }]. Few by nature. */
+export async function openCancels(db, { shopId, accountRowId = null }) {
+  const rows = await db.all(`SELECT m.invoice_id, m.account_id, i.number, i.date FROM bill_money m JOIN invoices i ON i.id = m.invoice_id WHERE m.cancel_answer = 'open' AND m.shop_id = ?${accountRowId ? ' AND m.account_id = ?' : ''}`, shopId, ...(accountRowId ? [accountRowId] : []));
+  const out = [];
+  for (const id of new Set(rows.map((r) => Number(r.account_id)))) {
+    const all = await entriesOf(db, id); const cs = all.filter((x) => x.kind === 'bill_cancelled' && rows.some((r) => r.invoice_id === x.invoiceId)); if (!cs.length) continue;
+    let gone = goneSince(all, cs[0].id); let left = cashIn(all); // what went out since is taken from the oldest first
+    for (const c of cs) { const paid = paidAtCancel(all, c); const g = Math.min(gone, paid); gone -= g; const open = Math.min(paid - g, left); left -= open; const r = rows.find((y) => y.invoice_id === c.invoiceId); if (open > 0) out.push({ invoiceId: c.invoiceId, number: r.number, day: r.date, accountRowId: id, paidPaise: open }); }
+  }
+  return out;
 }
 /** Of the money left over, what may be from elsewhere than from payments already meant for this bill. */
 const besides = (all, extraPaise, ref) => Math.min(extraPaise, liveOf(all).filter((x) => ['payment', 'settled'].includes(x.kind) && refOf(x) !== ref).reduce((n, x) => n - x.amountPaise, 0));
-export const theirMoney = async (db, customerRowId, now) => { const a = await db.get('SELECT id FROM accounts WHERE customer_id = ?', customerRowId); return a ? theirMoneyOf(await entriesOf(db, Number(a.id)), now) : { extraPaise: 0, keptPaise: 0, invoiceId: null }; };
+export const theirMoney = async (db, customerRowId, now) => { const a = await db.get('SELECT id, shop_id FROM accounts WHERE customer_id = ?', customerRowId); return a ? { ...theirMoneyOf(await entriesOf(db, Number(a.id)), now), open: await openCancels(db, { shopId: Number(a.shop_id), accountRowId: Number(a.id) }) } : { extraPaise: 0, keptPaise: 0, invoiceId: null, recent: [], open: [] }; };
 
 /** The list. show: 'open' (balance not 0) or 'settled'. A search looks in both. Never polled. */
 export async function list(db, { shopId, side, show = 'open', q = '', limit = 200 }) {
@@ -250,17 +295,24 @@ export const giveBack = (db, o) => step(db, o, 'credit_return', async (tx, p) =>
   checkBack(p, p.amountPaise, cashIn(all), Math.max(0, -a.balancePaise)); await askRepeat(tx, p, a.rowId, 'returned');
   return { statements: [entry({ ...base(p, a), kind: 'returned', amountPaise: p.amountPaise })], result: { balancePaise: a.balancePaise + p.amountPaise } };
 });
-/** Settled without cash: goods sent back to a supplier, or set off against the other account. Worth money, so for a supplier it may go beyond what is owed (asked). */
+/** Settled without cash: goods sent back to a supplier. Worth money, so for a supplier it may go beyond what is owed (asked). */
 export const settleOther = (db, o) => step(db, o, 'credit_settled', async (tx, p) => {
   amountOf(p.amountPaise); dayIn(p, p.day); reasonOf(p.note); const a = await accountOf(tx, p.shopId, p.accountId); const over = p.amountPaise - Math.max(0, a.balancePaise);
   if (a.side === 'in' && over > 0) no(409, 'too_much', 'That is more than is owed.', { owedPaise: Math.max(0, a.balancePaise) }); const pin = await pinned(tx, a, p.itemId); await askRepeat(tx, p, a.rowId, 'settled'); askExtra(p, over);
   return { statements: [entry({ ...base(p, a), how: '', kind: 'settled', amountPaise: -p.amountPaise, ...pin })], result: { balancePaise: a.balancePaise - p.amountPaise } };
 });
+/** A customer who also supplies: one amount off both accounts, in one write, never more than the smaller balance. */
+export const setOff = (db, o) => step(db, o, 'credit_set_off', async (tx, p) => {
+  amountOf(p.amountPaise); dayIn(p, p.day); const c = await accountOf(tx, p.shopId, p.customerAccountId); const s = await accountOf(tx, p.shopId, p.supplierAccountId); if (c.side !== 'in' || s.side !== 'out') no(404, 'not_found', 'That account does not exist.');
+  const max = Math.max(0, Math.min(c.balancePaise, s.balancePaise)); if (p.amountPaise > max) no(409, 'too_much', 'That is more than the smaller of the two amounts.', { owedPaise: max }); await askRepeat(tx, p, c.rowId, 'settled');
+  const pair = publicId(); const line = (a) => entry({ ...base({ ...p, how: '', note: p.note || 'Set off' }, a), kind: 'settled', amountPaise: -p.amountPaise, pair });
+  return { statements: [line(c), line(s)], result: { customerBalancePaise: c.balancePaise - p.amountPaise, supplierBalancePaise: s.balancePaise - p.amountPaise } };
+});
 /** Let off: never more than is owed, and always on the bills themselves, oldest first (one line for each), so that it lapses with them. */
 export const letOff = (db, o) => step(db, o, 'credit_let_off', async (tx, p) => {
   amountOf(p.amountPaise); dayIn(p, p.day); reasonOf(p.note); const a = await accountOf(tx, p.shopId, p.accountId);
   const s = settle(await entriesOf(tx, a.rowId)); const items = s.items.filter((x) => x.ref && x.owedPaise > 0 && (!p.itemId || x.id === p.itemId)); const can = items.reduce((n, x) => n + x.owedPaise, 0);
-  if (p.amountPaise > can) no(409, 'too_much', 'That is more than is owed.', { owedPaise: can }); await askRepeat(tx, p, a.rowId, 'reduced');
+  if (p.amountPaise > can) no(409, 'too_much', s.items.some((x) => !x.ref && x.owedPaise > 0) ? 'That is more than is owed on bills. Money given back that is owed again can\'t be let off: correct that line.' : 'That is more than is owed.', { owedPaise: can }); await askRepeat(tx, p, a.rowId, 'reduced');
   let left = p.amountPaise; const st = [];
   for (const it of items) { const take = Math.min(left, it.owedPaise); if (take) st.push(entry({ ...base(p, a), how: '', kind: 'reduced', amountPaise: -take, ...pinOf(it) })); left -= take; }
   return { statements: st, result: { balancePaise: a.balancePaise - p.amountPaise } };
@@ -273,11 +325,11 @@ function askBills(p, items, day) {
 export const addOpening = (db, o) => step(db, o, 'credit_opening', async (tx, p) => {
   amountOf(p.amountPaise); dayIn(p, p.day); const a = await accountOf(tx, p.shopId, p.accountId); const all = await entriesOf(tx, a.rowId); const { items, extraPaise } = settle(all);
   if (items.some((x) => x.kind === 'opening')) no(409, 'has_opening', 'An old balance is already on this account. Correct that one instead.'); askBills(p, items, p.day);
-  const already = Math.max(moneyFor(all, 'o'), extraPaise); if (already !== (p.seenPaidPaise ?? 0)) no(409, 'already_paid', 'Money that is already recorded will pay part of this. Type the old balance as it was before that money.', { paidPaise: already });
+  const already = Math.max(moneyFor(all, 'o') + general(all, ['payment', 'settled']).reduce((n, x) => n - x.amountPaise, 0), extraPaise); if (already !== (p.seenPaidPaise ?? 0)) no(409, 'already_paid', 'Money that is already recorded will pay part of this. Type the old balance as it was before that money.', { paidPaise: already });
   return { statements: [entry({ ...base(p, a), how: '', kind: 'opening', amountPaise: p.amountPaise })], result: { balancePaise: a.balancePaise + p.amountPaise } };
 });
 
-const undoLine = (e, p) => entry({ shopId: p.shopId, account: e.accountId, now: p.now, day: e.day, kind: 'undo', amountPaise: -e.amountPaise, invoiceId: e.invoiceId, supplierBill: e.supplierBillId, forOpening: e.forOpening, part: e.part, withBill: e.withBill, undoOf: e.id, note: p.reason || '', userId: p.userId, userName: p.userName });
+const undoLine = (e, p, amount = -e.amountPaise) => entry({ shopId: p.shopId, account: e.accountId, now: p.now, day: e.day, kind: 'undo', amountPaise: amount, invoiceId: e.invoiceId, supplierBill: e.supplierBillId, forOpening: e.forOpening, part: e.part, withBill: e.withBill, undoOf: e.id, note: p.reason || '', userId: p.userId, userName: p.userName });
 /** Taking a bill's amount or an old balance off also takes off the money typed together with it and what was let off on it. Money added for it later: asked (o.moneyToo, true or false). */
 const takeOff = (all, e, p) => { const ref = refOf(e); const mine = liveOf(all).filter((x) => refOf(x) === ref && ['payment', 'settled'].includes(x.kind) && !(x.kind === 'payment' && x.withBill)); const later = mine.reduce((n, x) => n - x.amountPaise, 0);
   if (later && typeof p.moneyToo !== 'boolean') no(409, 'later_money', 'Money was added for this later. Take it off too, or leave it on this account?', { paidPaise: later });
@@ -288,6 +340,10 @@ export const correct = (db, o) => step(db, o, 'credit_correct', async (tx, p) =>
   const r = await tx.get('SELECT * FROM account_entries WHERE public_id = ? AND shop_id = ?', String(p.entryId), p.shopId); if (!r) no(404, 'not_found', 'That entry does not exist.');
   const e = toEntry(r); if (!['payment', 'settled', 'reduced', 'returned', 'opening', 'supplier_bill'].includes(e.kind)) no(400, 'not_correctable', 'A bill is put right by cancelling it.');
   const all = await entriesOf(tx, e.accountId); if (all.some((x) => x.undoOf === e.id)) no(409, 'changed', 'Someone else corrected this a moment ago.'); reasonOf(p.reason);
+  if (e.pair) { // both lines of a set off go together
+    if (p.with) no(400, 'set_off_pair', 'Take this set off away and make it again.');
+    const two = (await tx.all('SELECT * FROM account_entries WHERE pair = ? AND shop_id = ?', e.pair, p.shopId)).map(toEntry); return { statements: two.map((x) => undoLine(x, p)), result: { corrected: true } };
+  }
   const w = p.with || null; const day = (e.kind !== 'supplier_bill' && w?.day) || e.day; /* a supplier bill keeps its date */ let sum = all.reduce((n, x) => n + x.amountPaise, 0); let st;
   if (!w) st = ['opening', 'supplier_bill'].includes(e.kind) ? takeOff(all, e, p) : [undoLine(e, p)];
   else {
@@ -308,7 +364,7 @@ export const correct = (db, o) => step(db, o, 'credit_correct', async (tx, p) =>
 });
 /** The owner records an old bill's money ("not recorded"), or that a bill paid at the counter was really on credit. customerId: only for a bill with a typed name. */
 export const recordBill = (db, o) => step(db, o, 'credit_record_bill', async (tx, p) => {
-  const inv = await tx.get('SELECT i.id, i.status, i.total_paise, i.date, i.customer_id, m.state FROM invoices i LEFT JOIN bill_money m ON m.invoice_id = i.id WHERE i.id = ? AND i.shop_id = ?', String(p.invoiceId), p.shopId);
+  const inv = await tx.get('SELECT i.id, i.status, i.total_paise, i.date, i.created_at, i.customer_id, m.state FROM invoices i LEFT JOIN bill_money m ON m.invoice_id = i.id WHERE i.id = ? AND i.shop_id = ?', String(p.invoiceId), p.shopId);
   if (!inv) no(404, 'not_found', 'That bill does not exist.'); if (inv.status !== 'saved') no(409, 'cancelled', 'This bill is cancelled.'); if (inv.state === 'account') no(409, 'changed', 'This bill\'s money is already recorded.');
   const total = Number(inv.total_paise); paidOf(p.paidPaise, total); howOf(p.how); if (p.paidDay) dayIn(p, p.paidDay);
   let customerRowId = inv.customer_id == null ? null : Number(inv.customer_id);
@@ -319,7 +375,8 @@ export const recordBill = (db, o) => step(db, o, 'credit_record_bill', async (tx
   const already = moneyFor(all, `i${inv.id}`); // money added for this bill before it was taken off the account
   if (already !== (p.seenPaidPaise ?? 0)) no(409, 'already_paid', 'Some money is already recorded for this bill. Type only what was paid besides.', { paidPaise: already });
   if (p.paidPaise + already > total) askExtra(p, p.paidPaise + already - total);
-  const mine = theirMoneyOf(all, p.now); const theirs = Math.max(besides(all, mine.extraPaise, `i${inv.id}`), mine.keptPaise);
+  // Also what came in under Add payment since the bill was made: that was the only place to type it, and it went to older dues.
+  const since = general(all).filter((x) => x.at >= Number(inv.created_at)).reduce((n, x) => n - x.amountPaise, 0); const mine = theirMoneyOf(all, p.now); const theirs = Math.max(besides(all, mine.extraPaise, `i${inv.id}`), mine.keptPaise, since);
   if (p.paidPaise > 0 && theirs > 0 && p.newMoney !== true) no(409, 'has_extra', 'Money of this customer\'s is already with you. Say whether this was other money.', { extraPaise: theirs });
   const op = settle(all).items.find((x) => x.kind === 'opening' && x.day >= inv.date); if (op && !p.okOpening) no(409, 'has_opening', 'This customer has an old balance entered on or after this bill\'s day. If this bill is already in it, don\'t add it again.', { owedPaise: op.owedPaise });
   const part = 1 + Number((await tx.get(`SELECT COALESCE(MAX(part), 0) AS n FROM account_entries WHERE invoice_id = ? AND kind = 'bill'`, inv.id)).n);
@@ -332,3 +389,23 @@ export const unrecordBill = (db, o) => step(db, o, 'credit_unrecord_bill', async
   const all = await entriesOf(tx, Number(m.account_id)); const e = liveOf(all).find((x) => x.kind === 'bill' && x.invoiceId === m.invoice_id);
   return { statements: [...takeOff(all, e, p), ['DELETE FROM bill_money WHERE invoice_id = ?', m.invoice_id]], result: { takenOff: true } };
 });
+
+/** The late answer about a cancelled bill nobody was asked about: 'keep'; 'back' or 'other' with amountPaise; 'same' with sameAs (a later bill). The owner, and anyone who may cancel bills. */
+export const answerCancel = (db, o) => step(db, o, 'credit_cancel_answer', async (tx, p) => {
+  const m = await tx.get('SELECT m.account_id, m.cancel_answer FROM bill_money m WHERE m.invoice_id = ? AND m.shop_id = ?', String(p.invoiceId), p.shopId); if (!m) no(404, 'not_found', 'That bill does not exist.');
+  if (m.cancel_answer !== 'open') no(409, 'changed', 'Someone answered this a moment ago.'); if (!['keep', 'back', 'other', 'same'].includes(p.answer)) no(400, 'answer', 'Pick an answer.');
+  const accountRowId = Number(m.account_id); const all = await entriesOf(tx, accountRowId); const paidPaise = (await openCancels(tx, { shopId: p.shopId, accountRowId })).find((x) => x.invoiceId === p.invoiceId)?.paidPaise ?? 0;
+  const money = { accountRowId, paidPaise, last: all[all.length - 1].id, lines: 0, later: laterPaid(all, p.invoiceId) }; const st = { shopId: p.shopId, invoiceId: p.invoiceId, money, now: p.now, day: p.day, userId: p.userId, userName: p.userName }; let statements = [];
+  if (p.answer === 'back' || p.answer === 'other') { dayIn(p, p.day); checkGivenBack(money, p.amountPaise); statements = [cancelGiveBack({ ...st, givenBackPaise: p.amountPaise, how: howOf(p.how) || 'cash', other: p.answer === 'other' })]; }
+  if (p.answer === 'same') statements = sameMoney({ ...st, laterInvoiceId: p.sameAs });
+  return { statements: [...statements, cancelAnswer({ ...st, answer: p.answer })], result: { answered: p.answer } };
+});
+/** "Also in ...": other accounts of the shop that may be the same person, by name or mobile. Only pointed to, never joined. keyOf: the app's own. Read when one account is opened. */
+export async function alsoOn(db, { shopId, accountRowId, keyOf }) {
+  const tel = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+  const rows = await db.all(`SELECT a.id, a.public_id, a.side, a.balance_paise, COALESCE(c.name, s.name) AS name, COALESCE(c.phone, s.phone) AS phone, c.book FROM accounts a
+    LEFT JOIN customers c ON c.id = a.customer_id LEFT JOIN suppliers s ON s.id = a.supplier_id WHERE a.shop_id = ?`, shopId);
+  const me = rows.find((r) => Number(r.id) === accountRowId); if (!me) return [];
+  return rows.filter((r) => r !== me && (keyOf(r.name) === keyOf(me.name) || (tel(me.phone) && tel(r.phone) === tel(me.phone))))
+    .map((r) => ({ id: r.public_id, side: r.side, book: r.book, name: r.name, balancePaise: Number(r.balance_paise) }));
+}
