@@ -16,7 +16,7 @@ const HOW = { cash: 'cash', upi: 'UPI', bank: 'bank' };
 const CORRECTABLE = ['payment', 'settled', 'reduced', 'returned', 'opening', 'supplier_bill'];
 
 /** Asks the questions the server answers with, once each, for the figure it asked about. Returns the body to send again, or null. */
-async function answer(e, body, confirm) {
+export async function answer(e, body, confirm) {
   const x = e.extra || {};
   const ask = (title, b, label) => confirm({ title, body: b, confirmLabel: label });
   if (e.code === 'more_than_owed' && await ask('More than is owed', `${money(x.extraPaise)} more than is owed. Keep it for the next bill?`, 'Keep it')) return { ...body, okExtra: x.extraPaise };
@@ -33,7 +33,7 @@ async function answer(e, body, confirm) {
 }
 
 /** A save with its own key, kept until it is answered as saved. */
-function useKeyed() {
+export function useKeyed() {
   const key = useRef(newClientKey());
   const busy = useRef(false);
   return async (path, body, confirm, { onSaved, setErr, reload }) => {

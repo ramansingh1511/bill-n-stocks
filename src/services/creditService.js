@@ -107,6 +107,20 @@ export function createCreditService({ shopRepos, cache, clock }) {
       return { ok: true };
     },
 
+    /** For New bill's Payment card: what the picked customer owes, their money with the shop, and payments of the last 3 days. */
+    async forCustomer(user, customerId) {
+      const r = await open(user);
+      const c = await r.customers.get(user.shopId, String(customerId));
+      if (!c) throw notFound('That customer does not exist.');
+      const a = await r.db.get('SELECT id, balance_paise FROM accounts WHERE customer_id = ?', c.rowId);
+      if (!a || !r.may.in) return { owedPaise: null, extraPaise: null, recent: [] };
+      const all = await CR.entriesOf(r.db, Number(a.id));
+      const since = clock.now() - 3 * 864e5;
+      const recent = liveOf(all).filter((e) => e.kind === 'payment' && !e.withBill && e.at > since).map((e) => ({ day: e.day, amountPaise: -e.amountPaise, by: e.userName }));
+      const s = settle(all);
+      return { owedPaise: s.owedPaise, extraPaise: s.extraPaise, recent };
+    },
+
     // ---- one account ----------------------------------------------------------------------------------------------
     async openAccount(user, body) {
       const r = await open(user, 'owner');
@@ -275,10 +289,10 @@ export function createCreditService({ shopRepos, cache, clock }) {
     // ---- dealers --------------------------------------------------------------------------------------------------
     async dealers(user) {
       const r = await open(user, 'in');
-      const rows = await r.db.all(`SELECT c.public_id, c.name, c.city, c.gstin, c.phone, c.book, a.balance_paise,
+      const rows = await r.db.all(`SELECT c.public_id, c.name, c.city, c.gstin, c.phone, c.book, c.state_code, c.address, a.balance_paise,
           (SELECT MAX(i.date) FROM invoices i WHERE i.customer_id = c.id AND i.status = 'saved') AS last
         FROM dealers d JOIN customers c ON c.id = d.customer_id LEFT JOIN accounts a ON a.customer_id = c.id WHERE d.shop_id = ? ORDER BY c.name_key, c.id`, user.shopId);
-      return { dealers: rows.map((x) => ({ customerId: x.public_id, name: x.name, city: x.city, gstin: x.gstin, phone: x.phone, book: x.book, owedPaise: Math.max(0, Number(x.balance_paise || 0)), lastSupply: x.last || null })) };
+      return { dealers: rows.map((x) => ({ customerId: x.public_id, name: x.name, city: x.city, gstin: x.gstin, phone: x.phone, book: x.book, stateCode: x.state_code, address: x.address, owedPaise: Math.max(0, Number(x.balance_paise || 0)), lastSupply: x.last || null })) };
     },
     async setDealer(user, customerId, on) {
       const r = await open(user, 'in');

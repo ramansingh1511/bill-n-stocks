@@ -94,9 +94,11 @@ export default function NewBill({ ctx }) {
   });
   const [book, setBook] = useState(draft?.book || (!canGst || (hashQuery().get('book') === 'ng' && canNg) ? 'ng' : 'gst'));
   const products = useLoad(() => get('/products'), [], { pollMs: 20000 });
-  const [customer, setCustomer] = useState(draft?.customer || null);
+  // Dealers' New supply: the dealer comes with the address, unless a bill kept on this device opens first.
+  const [dealerWaits] = useState(() => { try { const d = hashQuery().get('dealer') ? JSON.parse(window.sessionStorage.getItem('new-bill-dealer') || 'null') : null; window.sessionStorage.removeItem('new-bill-dealer'); return d; } catch { return null; } });
+  const [customer, setCustomer] = useState(draft?.customer || (dealerWaits && !draft ? dealerWaits : null));
   const [buyerName, setBuyerName] = useState(draft?.buyerName ?? 'Cash customer');
-  const [placeOfSupply, setPlaceOfSupply] = useState(draft?.placeOfSupply || shop.stateCode);
+  const [placeOfSupply, setPlaceOfSupply] = useState(draft?.placeOfSupply || (!draft && dealerWaits?.stateCode) || shop.stateCode);
   const [lines, setLines] = useState(() => (draft ? draft.lines.map((l) => ({ ...emptyLine(), ...l, typed: null,
     // A line kept before typed prices were told apart had its price filled in and always sent: it counts as typed.
     typedRate: l.typedRate ?? (typeof l.rate === 'string' && l.rate !== '') })) : [emptyLine()]));
@@ -142,7 +144,12 @@ export default function NewBill({ ctx }) {
   // own record. Never on the bill. It starts on the usual warehouse on every new bill; it is not remembered from the last.
   const [billPlace, setBillPlace] = useState(draft?.placeId || '');
   // The customer's number, printed on the bill: from the picked customer, changed or cleared for this bill only.
-  const [buyerPhone, setBuyerPhone] = useState(draft ? (draft.buyerPhone ?? draft.customer?.phone ?? '') : '');
+  const [buyerPhone, setBuyerPhone] = useState(draft ? (draft.buyerPhone ?? draft.customer?.phone ?? '') : (dealerWaits?.phone || ''));
+  // Credit: how this bill is paid (never printed). Nothing picked to start with, so credit is never forgotten. Kept with
+  // the half-made bill and sent with it even when credit was switched off meanwhile, so that the server can refuse it.
+  const noChoice = { mode: '', paid: '', how: 'cash', newMoney: false, cancelLater: false };
+  const [pay, setPay] = useState(draft?.pay || noChoice);
+  const creditOn = Boolean(ctx.me.credit);
   // Typed by hand (not taken from a customer): kept when a customer with no number is picked.
   const [phoneTyped, setPhoneTyped] = useState(Boolean(draft?.buyerPhoneTyped));
   const [placeNote, setPlaceNote] = useState('');
@@ -155,7 +162,7 @@ export default function NewBill({ ctx }) {
   // A customer with a number brings it. A number typed while no customer was on the bill stays when a customer without a
   // number is picked or added. Once a number belongs to one customer, any change of customer (another one, a new one,
   // taken off, a typed name, another book) clears it, and the WhatsApp number with it: it is never sent to someone else.
-  const prevCustomer = useRef(draft?.customer || null);
+  const prevCustomer = useRef(draft ? draft.customer || null : dealerWaits || null);
   useEffect(() => {
     if (firstDraw.current) return;
     const prev = prevCustomer.current;
@@ -163,6 +170,7 @@ export default function NewBill({ ctx }) {
     if ((prev?.id ?? null) === (customer?.id ?? null)) return;
     const keep = !prev && customer && !customer.phone && phoneTyped ? buyerPhone : '';
     if (!keep) setPhoneTyped(false);
+    setPay(noChoice); // another customer clears the choice, as it clears the WhatsApp number
     setWa({ send: tickFor(customer), phone: customer?.phone || keep });
     setBuyerPhone(customer?.phone || keep);
     if (customer?.phone) setPhoneTyped(false);
@@ -237,11 +245,11 @@ export default function NewBill({ ctx }) {
   useEffect(() => { // keep the bill on this device until it is saved
     if (finished.current) return;
     try {
-      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
+      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, pay, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
       else window.sessionStorage.removeItem(draftKey(ctx.me));
     } catch { /* a full or blocked storage: the bill only isn't kept */ }
-  }, [started, book, customer, buyerName, buyerPhone, phoneTyped, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode, billPlace]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [started, book, customer, buyerName, buyerPhone, phoneTyped, pay, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode, billPlace]); // eslint-disable-line react-hooks/exhaustive-deps
   const confirm = useConfirm();
   // "Start a new bill" clears everything on this bill: it asks first when there is something to lose.
   const startAgain = async () => {
@@ -267,7 +275,7 @@ export default function NewBill({ ctx }) {
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
     setFpRow(fpOn); setPriceMode('final'); setModeNote('');
     setWa({ send: false, phone: '' });
-    setBillPlace(''); setPlaceNote(''); setBuyerPhone(''); setPhoneTyped(false);
+    setBillPlace(''); setPlaceNote(''); setBuyerPhone(''); setPhoneTyped(false); setPay(noChoice);
   };
 
   // "Total is now …" is about one tap: anything else that changes the bill takes it away (F2).
@@ -360,7 +368,7 @@ export default function NewBill({ ctx }) {
   /** Keeps the bill on this device now, not at the next redraw: before a Save goes, and when its answer comes. */
   const keepNow = () => {
     try {
-      window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
+      window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, pay, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
     } catch { /* storage blocked */ }
   };
@@ -456,6 +464,13 @@ export default function NewBill({ ctx }) {
     } finally { if (running.current === key) { running.current = false; setBusy(false); } }
   }
 
+  /** The payment as the server takes it, or null (credit off and nothing kept, or "Save without recording the payment"). */
+  function paymentBody() {
+    if (pay.dropped) return null;
+    if (!customer && (creditOn || pay.mode)) return { mode: 'full', how: pay.how || 'cash', ...(pay.newMoney ? { newMoney: true } : {}) };
+    if (!pay.mode) return null;
+    return { mode: pay.mode, how: pay.how || 'cash', ...(pay.mode === 'credit' ? { paid: pay.paid } : {}), ...(pay.newMoney ? { newMoney: true } : {}), ...(pay.cancelLater ? { cancelLater: true } : {}) };
+  }
   async function save() {
     // This bill was found saved and is opening: a press in the moment before the page changes sends nothing.
     if (finished.current) return;
@@ -541,6 +556,18 @@ export default function NewBill({ ctx }) {
       const why = checkPastDate(meta[k], todayIso(), label);
       if (why) { setError({ message: `${why} It is under Transport and order details.` }); return; }
     }
+    // Credit: a saved customer needs Paid in full or Some on credit picked; a typed name is paid in full by itself.
+    const payment = paymentBody();
+    if (creditOn && customer && !pay.mode && !pay.dropped) {
+      setError({ message: 'Is this bill paid in full, or is some on credit?', fields: { payment: 'Pick one.' } });
+      window.document.querySelector('[aria-label="Payment"] button')?.focus();
+      return;
+    }
+    if (payment && payment.mode === 'credit' && String(payment.paid).trim() === '') {
+      setError({ message: 'Type how much is paid now. Type 0 if nothing is paid.', fields: { payment: 'Type the amount paid now.' } });
+      window.document.getElementById('pay-now')?.focus();
+      return;
+    }
     const sendWa = wa.send; // ticked, also when WhatsApp stopped or was disconnected meanwhile: the server keeps why it didn't go
     if (sendWa) {
       const n = whatsappNumber(wa.phone);
@@ -566,6 +593,8 @@ export default function NewBill({ ctx }) {
       }).flat(),
       // The customer's number on this bill ('' for none). It prints on the bill; the saved customer never changes.
       buyerPhone: buyerPhone.trim(),
+      // How it is paid: the shop's own record, never printed. Not sent: "not recorded".
+      ...(payment ? { payment } : {}),
       // Warehouses: for the owner's own record only. The server never puts it on the bill or refuses a bill for it.
       ...(whOn && fromId ? { placeId: fromId } : {}),
     };
@@ -617,6 +646,7 @@ export default function NewBill({ ctx }) {
         <div className="ok" role="status">This is the bill you started earlier on this device. It is not saved yet.
           {' '}<button type="button" className="link-btn" onClick={startAgain}>Start a new bill</button></div>
       )}
+      {dealerWaits && draft && <p className="notice warn">Finish the bill you started first. Then press New supply for {dealerWaits.name} again.</p>}
       <ErrorBox error={error} />
       <fieldset disabled={waiting} className="plain bill-form">
       <div className="card grid3">
@@ -684,6 +714,7 @@ export default function NewBill({ ctx }) {
       </section>
 
       </fieldset>
+      {(creditOn || pay.mode) && <PaymentCard customer={customer} pay={pay} setPay={setPay} total={preview.sums.totalPaise} creditOn={creditOn} error={error} disabled={waiting} />}
       <div className="row">
         <div className="card grow1"><fieldset disabled={waiting} className="plain">
           <BillDetails meta={meta} setMeta={setMeta} />
@@ -1025,3 +1056,70 @@ function RoomLine({ i, label = '', design, asked, wh, placeId, setPlace }) {
     </div>
   );
 }
+
+/**
+ * Credit's Payment card (CREDIT.md section 8): Paid in full or Some on credit, what is paid now and how. Not printed on
+ * the bill. The server's questions come back as the bill's error, and are answered here before Save is pressed again.
+ */
+function PaymentCard({ customer, pay, setPay, total, creditOn, error, disabled }) {
+  const info = useLoad(async () => (customer && creditOn ? get(`/credit/customer/${customer.id}`) : null), [customer?.id, creditOn]);
+  const paid = parseRupees(String(pay.paid ?? '').trim());
+  const onCredit = pay.mode === 'credit' && paid != null ? total - paid : null;
+  const set = (patch) => setPay({ ...pay, newMoney: false, cancelLater: false, ...patch });
+  const ask = error && ['has_extra', 'cancel_unanswered', 'credit_off'].includes(error.code) ? error : null;
+  const howBox = (
+    <div className="field"><span className="small"><b>How</b></span>
+      <Segmented label="How paid" value={pay.how || 'cash'} onChange={(how) => setPay({ ...pay, how })} options={[['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']]} /></div>
+  );
+  return (
+    <section className="card payment-card no-print"><fieldset disabled={disabled} className="plain">
+      <h2>Payment</h2>
+      {!creditOn && pay.mode && <p className="bad small">Credit was switched off for this shop. This bill was kept as {pay.mode === 'full' ? 'Paid in full' : `Some on credit, ${money(parseRupees(pay.paid || '0') || 0)} paid now`}.</p>}
+      {!customer ? (
+        <>
+          <p className="small">Paid in full. Credit needs a saved customer: pick or add the customer.</p>
+          {howBox}
+        </>
+      ) : (
+        <>
+          {info.data?.owedPaise > 0 && <p className="small">{customer.name} already owes <b>{money(info.data.owedPaise)}</b>.</p>}
+          {info.data?.extraPaise > 0 && <p className="small">{money(info.data.extraPaise)} of theirs is with you.</p>}
+          {info.data?.recent?.length > 0 && <p className="small muted">Paid lately under Add payment: {info.data.recent.map((r) => `${money(r.amountPaise)} on ${r.day.slice(8)}/${r.day.slice(5, 7)}${r.by ? ` (${r.by})` : ''}`).join(', ')}.</p>}
+          <div aria-label="Payment" role="group" className={error?.fields?.payment && !pay.mode ? 'invalid' : ''}>
+            <Segmented label="Payment choice" value={pay.mode} onChange={(mode) => set({ mode, paid: mode === 'credit' ? pay.paid : '' })} options={[['full', 'Paid in full'], ['credit', 'Some on credit']]} />
+          </div>
+          {pay.mode === 'credit' && (
+            <Field label="Paid now (₹)" id="pay-now" hint="Type 0 if nothing is paid." error={paid != null && paid > total ? 'That is more than this bill. Add the rest with Add payment on the customer.' : undefined}>
+              <input id="pay-now" inputMode="decimal" value={pay.paid} onChange={(e) => set({ paid: e.target.value })} />
+            </Field>
+          )}
+          {pay.mode && (pay.mode === 'full' || paid > 0) && howBox}
+          {pay.mode === 'credit' && onCredit != null && onCredit >= 0 && <div className="on-credit"><span>Goes on credit</span><b>{money(onCredit)}</b></div>}
+        </>
+      )}
+      {ask?.code === 'has_extra' && (
+        <div className="notice warn" role="alert">
+          <p>{ask.extra?.justPaidPaise ? `${money(ask.extra.justPaidPaise)} was added under Add payment a moment ago. Is this the same money, or new money?` : `${money(Math.max(ask.extra?.extraPaise || 0, ask.extra?.keptPaise || 0))} of theirs is already with you. Is this new money, or the money that is already here?`}</p>
+          <button type="button" className="btn small" onClick={() => setPay({ ...pay, newMoney: true })}>It's new money</button>{' '}
+          <button type="button" className="btn small" onClick={() => setPay({ ...pay, mode: 'credit', paid: '0', newMoney: false })}>It's their money already here</button>
+          {pay.newMoney && <p className="small">Press Save bill again.</p>}
+        </div>
+      )}
+      {ask?.code === 'cancel_unanswered' && (
+        <div className="notice warn" role="alert">
+          <p>{(ask.extra?.bills || []).map((b) => `${money(b.paidPaise)} was paid on ${b.number}, cancelled.`).join(' ')} Was it given back, or is it still with you? The owner can answer on the Credit page.</p>
+          <button type="button" className="btn small" onClick={() => setPay({ ...pay, cancelLater: true })}>Ask the owner later</button>
+          {pay.cancelLater && <p className="small">Press Save bill again.</p>}
+        </div>
+      )}
+      {ask?.code === 'credit_off' && (
+        <div className="notice warn" role="alert">
+          <button type="button" className="btn small" onClick={() => setPay({ ...noPayment, dropped: true })}>Save without recording the payment</button>
+          {pay.dropped && <p className="small">Press Save bill again. The bill's payment shows as not recorded.</p>}
+        </div>
+      )}
+      <p className="small good"><b>Not printed on the bill. Only your shop sees this.</b></p>
+    </fieldset></section>
+  );
+}
+const noPayment = { mode: '', paid: '', how: 'cash', newMoney: false, cancelLater: false };

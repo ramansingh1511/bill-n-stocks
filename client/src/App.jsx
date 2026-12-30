@@ -15,6 +15,9 @@ import Products from './pages/Products.jsx';
 import Settings from './pages/Settings.jsx';
 import AdminShops from './pages/AdminShops.jsx';
 import Warehouses from './pages/Warehouses.jsx';
+import Credit, { NotRecorded } from './pages/Credit.jsx';
+import CreditAccount from './pages/CreditAccount.jsx';
+import Dealers from './pages/Dealers.jsx';
 
 /** The current page from the address after #, like #bill/abc123. */
 function useRoute() {
@@ -176,6 +179,10 @@ function Shell() {
   else if (page === 'stock-file') body = <StockFile ctx={ctx} />;
   else if (page === 'product' && arg) body = <ProductHistory ctx={ctx} id={arg} />;
   else if (page === 'warehouses' && me.warehouses) body = isOwner ? <Warehouses ctx={ctx} /> : <div className="page"><h1>Warehouses</h1><p>Only the shop owner can see warehouses.</p></div>;
+  else if (page === 'credit' && me.credit) body = <Credit ctx={ctx} side={hashQuery().get('side')} />;
+  else if (page === 'credit-account' && arg && me.credit) body = <CreditAccount ctx={ctx} id={arg} />;
+  else if (page === 'credit-not-recorded' && me.credit) body = <NotRecorded ctx={ctx} />;
+  else if (page === 'dealers' && me.credit) body = <Dealers ctx={ctx} />;
   else if (page === 'products' && isOwner) body = <Products ctx={ctx} />;
   else if (page === 'settings' && isOwner) body = <Settings ctx={ctx} />;
   else body = <Dashboard ctx={ctx} />;
@@ -183,7 +190,10 @@ function Shell() {
 
   // Warehouses: the owner's own record, in the menu after Stock while the administrator has it switched on.
   const shopNav = isOwner && me.warehouses ? SHOP_NAV.flatMap((x) => (x[0] === 'stock' ? [x, ['warehouses', 'Warehouses']] : [x])) : SHOP_NAV;
-  const nav = isAdmin ? [['shops', 'Shops']] : [...shopNav, ...(isOwner ? OWNER_NAV : [])];
+  // Credit: Dealers and Credit after Customers, while the administrator has it switched on and this person may see it.
+  const seesCredit = me.credit && (isOwner || me.credit.staff || me.flags?.staff_see_costs);
+  const creditNav = seesCredit ? shopNav.flatMap((x) => (x[0] === 'customers' ? [x, ...(isOwner || me.credit.staff ? [['dealers', 'Dealers']] : []), ['credit', 'Credit']] : [x])) : shopNav;
+  const nav = isAdmin ? [['shops', 'Shops']] : [...creditNav, ...(isOwner ? OWNER_NAV : [])];
   const current = page || (isAdmin ? 'shops' : 'dashboard');
   return (
     <div className="shell">
@@ -195,7 +205,7 @@ function Shell() {
         <div className="brand-side">{me.shop?.name || 'Shop Billing'}</div>
         {me.shop && <div className="shop-code">Shop ID {me.shop.code}</div>}
         {nav.map(([k, label]) => (
-          <a key={k} href={`#${k}`} className={current === k || (k === 'bills' && current === 'bill') || (k === 'stock' && current === 'product') ? 'active' : ''}>{label}</a>
+          <a key={k} href={`#${k}`} className={current === k || (k === 'bills' && current === 'bill') || (k === 'stock' && current === 'product') || (k === 'credit' && current.startsWith('credit')) ? 'active' : ''}>{label}</a>
         ))}
         <div className="grow" />
         <div className="who">{me.user.name} · {me.user.role === 'platform_admin' ? 'Admin' : me.user.role === 'owner' ? 'Owner' : 'Staff'}</div>

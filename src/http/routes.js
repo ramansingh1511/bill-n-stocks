@@ -112,6 +112,7 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   r.get('/credit', shop, wrap(async (req, res) => res.json(await credit.list(req.user, req.query))));
   r.get('/credit/not-recorded', shop, wrap(async (req, res) => res.json(await credit.notRecorded(req.user, req.query))));
   r.post('/credit/not-recorded/start-again', shop, wrap(async (req, res) => res.json(await credit.startAgain(req.user))));
+  r.get('/credit/customer/:id', shop, wrap(async (req, res) => res.json(await credit.forCustomer(req.user, req.params.id))));
   r.post('/credit/accounts', shop, wrap(async (req, res) => res.json(await credit.openAccount(req.user, jsonBody(req)))));
   r.get('/credit/accounts/:id', shop, wrap(async (req, res) => res.json(await credit.account(req.user, req.params.id, req.query))));
   for (const kind of ['payments', 'let-off', 'settle', 'returns', 'opening']) {
