@@ -300,7 +300,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
       if (!letters) throw badRequest('Save the letters for bill numbers first.', { fields: { billNext: 'Save the letters first.' } });
       if (body.letters !== undefined && String(body.letters).toUpperCase() !== letters) throw conflict('changed', 'The letters were changed a moment ago. Look again.');
       const next = Number(String(body.next ?? '').trim());
-      if (!Number.isInteger(next) || next < 1 || next > 99999) throw badRequest('Type the next bill number, from 1 to 99999.', { fields: { billNext: 'From 1 to 99999.' } });
+      if (!Number.isInteger(next) || next < 1 || next > 9999) throw badRequest('Type the next bill number, from 1 to 9999.', { fields: { billNext: 'From 1 to 9999.' } });
       const fy = financialYear(dayOf(clock.now()));
       const { db, audit: shopAudit } = await shopRepos(user.shopId);
       const series = `S:${letters}`;
@@ -315,7 +315,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
       const after = Number(res[2].rows[0]?.last ?? 0);
       const n = (x) => `${letters}/${fy}/${String(x).padStart(4, '0')}`;
       if (after !== next - 1) {
-        throw conflict('number_used', `${n(after)} is already used, so the next bill can't be ${n(next)}. Pick ${after + 1} or more.`, { fields: { billNext: `Pick ${after + 1} or more.` }, nextCount: after + 1 });
+        throw conflict('number_used', `Bill numbers only move forward, and the next bill is already ${n(after + 1)}, so it can't be ${n(next)}. Pick ${after + 1} or more.`, { fields: { billNext: `Pick ${after + 1} or more.` }, nextCount: after + 1 });
       }
       if (next - 1 !== before) {
         await shopAudit.add({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'bill_number_start', target: n(next), detail: { from: n(before + 1) }, now });

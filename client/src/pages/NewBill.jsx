@@ -663,7 +663,7 @@ export default function NewBill({ ctx }) {
           </select>
         </Field>
         <Field label="Bill number" id="no" hint="Given automatically when you save, in the next free number.">
-          <input id="no" readOnly value={book === 'gst' ? 'GST/…' : 'NG/…'} />
+          <input id="no" readOnly value={shop.billLetters ? `${shop.billLetters}/…` : book === 'gst' ? 'GST/…' : 'NG/…'} />
         </Field>
       </div>
 

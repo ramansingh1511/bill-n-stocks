@@ -195,6 +195,7 @@ function BillLetters({ value, onChange, saved, error }) {
         : `Empty: bills are numbered ${p.next} (customers with GSTIN) and ${p.nextNg} (without), as now.`) : 'Like AVS, for bill numbers such as AVS/26-27/0001.'}>
       <input id="s-letters" maxLength={4} autoCapitalize="characters" spellCheck={false} value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} placeholder="AVS" />
       {saved && v !== saved && <div className="small">Bills made so far keep their numbers. Going back to {saved} later carries on that count.</div>}
+      {saved && !v && <div className="small">GST/… and NG/… carry on from their own counts, which also moved on while {saved} was used, so they will skip some numbers.</div>}
       {saved && v === saved && p && !p.error && <StartFrom letters={saved} preview={p} reload={preview.reload} />}
     </Field>
   );
@@ -210,8 +211,8 @@ function StartFrom({ letters, preview, reload }) {
   const set = async () => {
     setErr(''); setOk('');
     const want = Number(next.trim());
-    if (!Number.isInteger(want) || want < 1 || want > 99999) { setErr('Type the next bill number, from 1 to 99999.'); return; }
-    if (want < preview.nextCount) { setErr(`${n(preview.nextCount - 1)} is already used. Pick ${preview.nextCount} or more.`); return; }
+    if (!Number.isInteger(want) || want < 1 || want > 9999) { setErr('Type the next bill number, from 1 to 9999.'); return; }
+    if (want < preview.nextCount) { setErr(`Bill numbers only move forward, and the next bill is already ${n(preview.nextCount)}. Pick ${preview.nextCount} or more.`); return; }
     if (want > preview.nextCount) {
       const skipped = want - preview.nextCount === 1 ? n(preview.nextCount) : `${n(preview.nextCount)} to ${n(want - 1)}`;
       const yes = await confirm({ title: `Start from ${n(want)}?`, body: `${skipped} will not be used. Numbers only move forward, so this can't be taken back.`, confirmLabel: `Start from ${n(want)}` });
