@@ -91,9 +91,11 @@ test('screens: New bill finds a product from a few letters, with price and stock
     await page.waitFor(() => [...page.doc.querySelectorAll('[role="option"]')].some((o) => o.textContent.includes('Serial SN-Pai-0-1')), 'the piece is found');
     [...page.doc.querySelectorAll('[role="option"]')].find((o) => o.textContent.includes('Serial SN-Pai-0-1')).dispatchEvent(new page.w.MouseEvent('click', { bubbles: true }));
     await page.sleep(50);
-    assert.equal(box(page, 'Line 2 product').value, 'Pair Mill');
+    // Pair Mill is already on line 1 at its own price (30 Dec 2026): the piece is ticked there, and line 2 stays free.
+    assert.equal(box(page, 'Line 1 product').value, 'Pair Mill');
     await page.waitFor(() => [...page.doc.querySelectorAll('.serials label')].some((l) => l.textContent.includes('SN-Pai-0-1') && l.querySelector('input').checked), 'its box is ticked');
-    page.doc.querySelector('[aria-label="Remove line 1"]').click(); await page.sleep(30);
+    assert.equal(box(page, 'Line 2 product').value, '');
+    page.doc.querySelector('[aria-label="Remove line 2"]').click(); await page.sleep(30);
     await page.click('Save bill');
     await page.waitText('saved');
     assert.ok(page.text().includes('SN-Pai-0-1'));

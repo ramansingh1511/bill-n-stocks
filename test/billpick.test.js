@@ -83,14 +83,14 @@ test('lines of the same product share its stock; designs count on their own; too
     await page.fill('Line 2 quantity', '1');
     await page.click('Add product line');
     await page.select('Line 3 product', 'Colour Fan');
-    await page.select('Line 3 design', 'Red');
-    await page.fill('Line 3 quantity', '2');
+    // One line per product (30 Dec 2026): a quantity box for each design.
+    await page.fill('Line 3 Red quantity', '2');
     await page.click('Add product line');
     await page.select('Line 4 product', 'Colour Fan');
-    await page.waitFor(() => designOption(page, 'Line 4 design', 'Red'), 'designs on line 4');
-    assert.ok(designOption(page, 'Line 4 design', 'Red').disabled, 'all of Red is on line 3');
-    assert.ok(!designOption(page, 'Line 4 design', 'Green').disabled);
-    await page.select('Line 4 design', 'Green');
+    const label = (d) => page.waitFor(() => [...page.doc.querySelectorAll('.design-qty label')].find((l) => l.htmlFor.startsWith('l3-') && l.textContent.startsWith(d)), `${d} on line 4`);
+    assert.match((await label('Red')).textContent, /none left, the rest is on this bill/, 'all of Red is on line 3');
+    assert.match((await label('Green')).textContent, /2 in stock/);
+    await page.fill('Line 4 Green quantity', '1');
     await page.click('Save bill');
     await page.waitText('saved');
   } finally { page?.close(); await srv.close(); }

@@ -219,9 +219,9 @@ test('review 8 and 9: a missing design is named; staff are told who can cancel a
     await page.go('#new?book=ng');
     await page.select('Line 1 product', 'Atta Chakki');
     await page.click('Save bill');
-    await page.waitText('Line 1: pick the design of Atta Chakki.');
-    assert.equal(page.doc.querySelector('[aria-label="Line 1 design"]').getAttribute('aria-invalid'), 'true');
-    await page.select('Line 1 design', 'Amber');
+    // One line per product (30 Dec 2026): a quantity for each design, named when none is typed.
+    await page.waitText('Line 1: type how many of each design of Atta Chakki.');
+    await page.fill('Line 1 Amber quantity', '1');
     await page.click('Save bill');
     await page.waitText('saved');
     const billHash = page.w.location.hash.split('?')[0];

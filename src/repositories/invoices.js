@@ -16,6 +16,7 @@ const toItem = (r) => ({
   discountBp: Number(r.discount_bp), taxablePaise: Number(r.taxable_paise), gstRateBp: Number(r.gst_rate_bp), cgstPaise: Number(r.cgst_paise),
   sgstPaise: Number(r.sgst_paise), igstPaise: Number(r.igst_paise), amountPaise: Number(r.amount_paise), serials: JSON.parse(r.serials),
   rateBeforeTaxPaise: r.rate_before_tax_paise == null ? null : Number(r.rate_before_tax_paise),
+  billLine: r.bill_line == null ? null : Number(r.bill_line),
 });
 
 export function invoicesRepo(db) {
@@ -36,11 +37,11 @@ export function invoicesRepo(db) {
         inv.customerRowId, JSON.stringify(inv.seller), JSON.stringify(inv.buyer), inv.placeOfSupply, inv.taxMode, inv.taxablePaise, inv.cgstPaise, inv.sgstPaise,
         inv.igstPaise, inv.roundOffPaise, inv.totalPaise, inv.totalQtyMilli, JSON.stringify(inv.meta), inv.note, inv.clientKey, inv.createdBy, inv.createdByName, now, inv.requestHash || ''],
         ...items.map((it, i) => [`INSERT INTO invoice_items (invoice_id, pos, product_id, variant_id, description, design, hsn, unit, qty_milli,
-            rate_paise, rate_includes_tax, discount_bp, taxable_paise, gst_rate_bp, cgst_paise, sgst_paise, igst_paise, amount_paise, serials, rate_before_tax_paise)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            rate_paise, rate_includes_tax, discount_bp, taxable_paise, gst_rate_bp, cgst_paise, sgst_paise, igst_paise, amount_paise, serials, rate_before_tax_paise${items.some((x) => x.billLine != null) ? ', bill_line' : ''})
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${items.some((x) => x.billLine != null) ? ', ?' : ''})`,
         inv.id, i + 1, it.productRowId, it.variantRowId, it.description, it.design, it.hsn, it.unit, it.qtyMilli, it.ratePaise,
         it.rateIncludesTax ? 1 : 0, it.discountBp, it.taxablePaise, it.gstRateBp, it.cgstPaise, it.sgstPaise, it.igstPaise, it.amountPaise,
-        JSON.stringify(it.serials), it.rateBeforeTaxPaise ?? null]),
+        JSON.stringify(it.serials), it.rateBeforeTaxPaise ?? null, ...(items.some((x) => x.billLine != null) ? [it.billLine ?? null] : [])]),
         this.dailyStatement({ shopId, book: inv.book, date: inv.date, sign: 1, inv }),
       ];
     },

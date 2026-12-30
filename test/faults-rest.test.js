@@ -193,7 +193,7 @@ test('faults 16 and 19: every design has a name in Add stock; a wrong discount s
     assert.deepEqual(opts, ['Pick the design…', 'Default', 'Red']);
     await page.go('#new?book=ng');
     await page.select('Line 1 product', 'Fan');
-    await page.select('Line 1 design', 'Red'); // no stock, but the preview is what is checked
+    await page.fill('Line 1 Red quantity', '1'); // no stock, but the preview is what is checked
     await page.fill('Line 1 discount', '150');
     await page.waitText('A percent from 0 to 100, like 2.5.');
     assert.ok(!page.text().includes('−') && !page.text().includes('-59'), 'no negative total');

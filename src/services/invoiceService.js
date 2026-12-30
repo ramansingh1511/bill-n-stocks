@@ -3,7 +3,7 @@ import { publicId } from '../lib/ids.js';
 import { computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
 import { bodyHash } from '../repositories/requestKeys.js';
 import { checkDateRange, checkPastDate, dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
-import { INVOICE_META_FIELDS, cleanText } from '../../shared/validate.js';
+import { INVOICE_META_FIELDS, checkPhone, cleanText } from '../../shared/validate.js';
 import * as W from '../repositories/places.js';
 
 /**
@@ -87,7 +87,14 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const book = body.book;
       const clientKey = String(body.clientKey || '');
       if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientKey)) throw badRequest('Reload the page and try again (bill key missing).');
-      const requestHash = bodyHash(withoutPlaces(body), ['clientKey', 'whatsapp', 'startedBy', 'expectedTotalPaise']); // who started it, and the total shown, are not part of the bill
+      // The customer's number, when it is what the bill would carry anyway (the saved customer's, or none for a typed
+      // name), is left out of the fingerprint: a bill kept by an older page and sent again by this one is the same bill.
+      let hashed = withoutPlaces(body);
+      if (body && typeof body.buyerPhone === 'string') {
+        const saved = body.customerId ? ((await customers.get(user.shopId, String(body.customerId)))?.phone ?? '') : '';
+        if (body.buyerPhone.trim() === String(saved).trim()) { hashed = { ...hashed }; delete hashed.buyerPhone; }
+      }
+      const requestHash = bodyHash(hashed, ['clientKey', 'whatsapp', 'startedBy', 'expectedTotalPaise']); // who started it, and the total shown, are not part of the bill
       // The same Save sent again (a retry) gets the first bill back. If the bill was changed in between, the first
       // one stands and the change is not taken: say so, never "saved".
       const replay = async (inv) => {
@@ -122,6 +129,15 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         const stateCode = body.buyer?.stateCode || shop.stateCode;
         if (!name || !STATE_CODES[stateCode]) throw badRequest('Check the buyer name and state.');
         buyer = { name, gstin: null, stateCode, address: '', city: '', phone: '' };
+      }
+      // The customer's number on this bill: left out (an older page, a bill kept locked) keeps today's way (the saved
+      // customer's number, none for a typed name); '' means none on this bill. The saved customer never changes.
+      if (body.buyerPhone !== undefined) {
+        if (typeof body.buyerPhone !== 'string' || body.buyerPhone.length > 40) throw badRequest('Check the mobile number.', { fields: { buyerPhone: 'Check the number.' } });
+        const phone = body.buyerPhone.trim();
+        const why = checkPhone(phone);
+        if (why) throw badRequest(`Mobile number: ${why}`, { fields: { buyerPhone: why } });
+        buyer = { ...buyer, phone };
       }
       const placeOfSupply = body.placeOfSupply && STATE_CODES[body.placeOfSupply] ? body.placeOfSupply : buyer.stateCode;
       const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopHasGstin: Boolean(shop.gstin), shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
@@ -203,7 +219,15 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         igstPaise: sums.igstPaise, roundOffPaise: sums.roundOffPaise, totalPaise: sums.totalPaise, totalQtyMilli: sums.totalQtyMilli,
         meta: cleanMeta(body.meta), note, clientKey, requestHash, createdBy: user.id, createdByName: user.name,
       };
-      const items = sums.lines.map((l) => ({ ...l, serials: l.serials.map(({ id, serial, design }) => ({ id, serial, design })) }));
+      // The printed line each row belongs to: rows of one product at the same price, GST setting and discount share a
+      // line (its designs and pieces listed below the name). Numbered in order of first appearance. Rows are still
+      // worked out one by one, so the total, the tax and the HSN table never change because of it.
+      const lineOf = new Map();
+      const items = sums.lines.map((l) => {
+        const k = [l.productRowId, l.unit, l.hsn, l.gstRateBp, l.ratePaise, l.rateIncludesTax ? 1 : 0, l.discountBp].join('|');
+        if (!lineOf.has(k)) lineOf.set(k, lineOf.size + 1);
+        return { ...l, billLine: lineOf.get(k), serials: l.serials.map(({ id, serial, design }) => ({ id, serial, design })) };
+      });
       const statements = [
         ...invoices.saveStatements({ inv, items, shopId: user.shopId, prefix: PREFIX[book], now }),
       ];

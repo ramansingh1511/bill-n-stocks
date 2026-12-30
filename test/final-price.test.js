@@ -562,7 +562,8 @@ test('bills: no "₹… each, GST included" line under a product on the page or 
       await page.waitText('Kept Inside');
       const tr = [...page.doc.querySelectorAll('.bill-lines tbody tr')][0];
       assert.ok(!tr.textContent.includes('GST included'), tr.textContent);
-      assert.equal(tr.querySelectorAll('td')[6].textContent, '10', 'the discount in the Disc. % column');
+      const col = [...page.doc.querySelectorAll('.bill-lines thead th')].findIndex((th) => th.textContent === 'Disc. %');
+      assert.equal(tr.querySelectorAll('td')[col].textContent, '10', 'the discount in the Disc. % column');
     } finally { page.close(); }
   } finally { await srv.close(); }
 });

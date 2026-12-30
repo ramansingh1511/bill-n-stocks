@@ -1,4 +1,4 @@
-import { STATE_CODES, billTitle, formatPaise, formatQty, printedRate, rupeesInWords } from '../../../shared/gst.js';
+import { STATE_CODES, billLines, billTitle, formatPaise, formatQty, printedRate, rupeesInWords } from '../../../shared/gst.js';
 import { printDate } from '../../../shared/dates.js';
 import { INVOICE_META_FIELDS } from '../../../shared/validate.js';
 
@@ -25,6 +25,10 @@ const showMeta = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? printDate(v) : v |
   }
   const taxTotal = inv.cgstPaise + inv.sgstPaise + inv.igstPaise;
   const unitOf = (it) => (it.unit === 'No.' ? 'No.' : it.unit);
+  // Bills saved since 30 Dec 2026: one line per model, both rates, the customer's number. Older bills print as before.
+  const lines = billLines(inv);
+  const two = Boolean(lines) && inv.taxMode !== 'none';
+  const pad = two ? <td /> : null; // one more column on every row after the lines
   return (
     <article className="bill">
       <div className="bill-top">
@@ -55,6 +59,7 @@ const showMeta = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? printDate(v) : v |
               <small>Buyer (Bill to)</small><br />
               <b>{b.name}</b><br />
               {b.address && <><span className="pre">{b.address}</span><br /></>}{b.city && <>{b.city}<br /></>}
+              {lines && b.phone && <>Phone: {b.phone}<br /></>}
               {b.gstin && <>GSTIN/UIN : {b.gstin}<br /></>}
               State Name : {state(b.stateCode)}<br />
               Place of Supply : {STATE_CODES[inv.placeOfSupply]}
@@ -69,9 +74,22 @@ const showMeta = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? printDate(v) : v |
       </table>
 
       <table className="bill-lines">
-        <thead><tr><th>Sl</th><th>Description of Goods</th><th>HSN/SAC</th><th className="num">Quantity</th><th className="num">Rate</th><th>per</th><th className="num">Disc. %</th><th className="num">Amount</th></tr></thead>
+        <thead><tr><th>Sl</th><th>Description of Goods</th><th>HSN/SAC</th><th className="num">Quantity</th>{two
+          ? <><th className="num">Rate<br />(Incl. GST)</th><th className="num">Rate<br />(Excl. GST)</th></> : <th className="num">Rate</th>}<th>per</th><th className="num">Disc. %</th><th className="num">Amount</th></tr></thead>
         <tbody>
-          {inv.items.map((it) => (
+          {lines && lines.map((l) => (
+            <tr key={l.pos}>
+              <td>{l.pos}</td>
+              <td className="desc"><b>{l.description}</b>{l.subs.map((x, k) => <div key={k} className="sub">{x}</div>)}</td>
+              <td>{l.hsn}</td>
+              <td className="num"><b>{formatQty(l.qtyMilli)} {unitOf(l)}</b></td>
+              {two ? <><td className="num">{formatPaise(l.rateIncl)}</td><td className="num">{formatPaise(l.rateExcl)}</td></> : <td className="num">{formatPaise(l.ratePaise)}</td>}
+              <td>{unitOf(l)}</td>
+              <td className="num">{l.discountBp ? rate(l.discountBp) : ''}</td>
+              <td className="num"><b>{formatPaise(l.taxablePaise)}</b></td>
+            </tr>
+          ))}
+          {!lines && inv.items.map((it) => (
             <tr key={it.pos}>
               <td>{it.pos}</td>
               <td className="desc"><b>{it.description}</b>{it.design && !it.serials.length ? <div className="sub">{it.design}</div> : null}
@@ -84,12 +102,12 @@ const showMeta = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? printDate(v) : v |
               <td className="num"><b>{formatPaise(it.taxablePaise)}</b></td>
             </tr>
           ))}
-          <tr className="sum"><td /><td /><td /><td /><td /><td /><td /><td className="num">{formatPaise(inv.taxablePaise)}</td></tr>
-          {inv.igstPaise > 0 && <tr><td /><td className="right"><b><i>IGST Collected on Sales</i></b></td><td /><td /><td /><td /><td /><td className="num">{formatPaise(inv.igstPaise)}</td></tr>}
-          {inv.cgstPaise > 0 && <tr><td /><td className="right"><b><i>CGST</i></b></td><td /><td /><td /><td /><td /><td className="num">{formatPaise(inv.cgstPaise)}</td></tr>}
-          {inv.sgstPaise > 0 && <tr><td /><td className="right"><b><i>SGST</i></b></td><td /><td /><td /><td /><td /><td className="num">{formatPaise(inv.sgstPaise)}</td></tr>}
-          {inv.roundOffPaise !== 0 && <tr><td /><td className="right"><b><i>Round Off</i></b></td><td /><td /><td /><td /><td /><td className="num">{formatPaise(inv.roundOffPaise)}</td></tr>}
-          <tr className="total"><td /><td className="right">Total</td><td /><td className="num"><b>{formatQty(inv.totalQtyMilli)}</b></td><td /><td /><td /><td className="num"><b>₹ {formatPaise(inv.totalPaise)}</b></td></tr>
+          <tr className="sum"><td /><td /><td /><td /><td />{pad}<td /><td /><td className="num">{formatPaise(inv.taxablePaise)}</td></tr>
+          {inv.igstPaise > 0 && <tr><td /><td className="right"><b><i>IGST Collected on Sales</i></b></td><td /><td /><td />{pad}<td /><td /><td className="num">{formatPaise(inv.igstPaise)}</td></tr>}
+          {inv.cgstPaise > 0 && <tr><td /><td className="right"><b><i>CGST</i></b></td><td /><td /><td />{pad}<td /><td /><td className="num">{formatPaise(inv.cgstPaise)}</td></tr>}
+          {inv.sgstPaise > 0 && <tr><td /><td className="right"><b><i>SGST</i></b></td><td /><td /><td />{pad}<td /><td /><td className="num">{formatPaise(inv.sgstPaise)}</td></tr>}
+          {inv.roundOffPaise !== 0 && <tr><td /><td className="right"><b><i>Round Off</i></b></td><td /><td /><td />{pad}<td /><td /><td className="num">{formatPaise(inv.roundOffPaise)}</td></tr>}
+          <tr className="total"><td /><td className="right">Total</td><td /><td className="num"><b>{formatQty(inv.totalQtyMilli)}</b></td><td />{pad}<td /><td /><td className="num"><b>₹ {formatPaise(inv.totalPaise)}</b></td></tr>
         </tbody>
       </table>
       <div className="bill-words"><small>Amount Chargeable (in words)</small><div><b>{rupeesInWords(inv.totalPaise)}</b></div><small className="eoe">E. &amp; O.E</small></div>

@@ -187,3 +187,52 @@ export function priceLine(it, { discountToo = false } = {}) {
   }
   return discountToo ? less : '';
 }
+
+/**
+ * Both rates of one printed line (rows of one product at one price), before discount: with GST, and without. A price
+ * with GST inside is split row by row, never the line's whole amount again: 3 colours at ₹100 print 84.74 × 3 = 254.22.
+ */
+export function printedRates(rows, taxMode) {
+  const f = rows[0];
+  const qtyMilli = rows.reduce((t, r) => t + r.qtyMilli, 0);
+  const inside = f.rateIncludesTax && f.gstRateBp > 0;
+  const gross = (r) => Math.round(r.qtyMilli * r.ratePaise / 1000);
+  const rateExcl = inside ? (qtyMilli ? Math.round(rows.reduce((t, r) => t + splitIncluded(gross(r), r.gstRateBp, taxMode).taxable, 0) * 1000 / qtyMilli) : 0) : f.ratePaise;
+  return { rateIncl: inside ? f.ratePaise : withGst(f.ratePaise, f.gstRateBp), rateExcl };
+}
+
+/**
+ * The bill's printed lines (30 Dec 2026): rows of one product at one price share a line, with each design and piece
+ * listed below the name. null for a bill saved before this change (its rows have no billLine): it prints as before.
+ * Per line: the rows' sums, both rates before discount (with GST, and without: worked out from the rows, never by
+ * splitting the line's whole amount again) and the sub-lines.
+ */
+export function billLines(inv) {
+  const items = inv.items || [];
+  if (!items.length || items.some((it) => it.billLine == null)) return null;
+  const by = new Map();
+  for (const it of items) { if (!by.has(it.billLine)) by.set(it.billLine, []); by.get(it.billLine).push(it); }
+  return [...by].sort((a, b) => a[0] - b[0]).map(([pos, rows]) => {
+    const f = rows[0];
+    const sum = (k) => rows.reduce((t, r) => t + r[k], 0);
+    const qtyMilli = sum('qtyMilli');
+    const { rateIncl, rateExcl } = printedRates(rows, inv.taxMode);
+    const subs = [];
+    const pieces = rows.flatMap((r) => r.serials.map((x) => ({ serial: x.serial, design: x.design ?? r.design })));
+    if (pieces.length) {
+      const designs = [];
+      for (const p of pieces) if (!designs.includes(p.design)) designs.push(p.design);
+      for (const d of designs) {
+        const mine = pieces.filter((p) => p.design === d);
+        if (pieces.length > 10) subs.push(`${mine.map((p) => p.serial).join(', ')}${d ? ` ${d}` : ''}`);
+        else for (const p of mine) subs.push(`${p.serial}${d ? ` ${d}` : ''}`);
+      }
+    } else if (rows.length === 1) { if (f.design) subs.push(f.design); }
+    else for (const r of rows) subs.push(`${formatQty(r.qtyMilli)} ${r.design || 'Default'}`);
+    return {
+      pos, description: f.description, hsn: f.hsn, unit: f.unit, gstRateBp: f.gstRateBp, discountBp: f.discountBp, ratePaise: f.ratePaise, rateIncludesTax: f.rateIncludesTax,
+      qtyMilli, taxablePaise: sum('taxablePaise'), cgstPaise: sum('cgstPaise'), sgstPaise: sum('sgstPaise'), igstPaise: sum('igstPaise'), amountPaise: sum('amountPaise'),
+      rateIncl, rateExcl, subs,
+    };
+  });
+}
