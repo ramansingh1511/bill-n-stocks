@@ -56,6 +56,7 @@ export function createApp({ config, db, clock = { now: () => Date.now() }, log =
     const sdb = await pool.get(shopId);
     return {
       catalog: catalogRepo(sdb), customers: customersRepo(sdb), invoices: invoicesRepo(sdb), audit: auditRepo(sdb), imports: importsRepo(sdb), whatsapp: whatsappMessagesRepo(sdb), requestKeys: requestKeysRepo(sdb), places: placesRepo(sdb),
+      db: sdb, // the shop's database itself, for a read that no repository has
       setNegativeStock: (on) => sdb.run('UPDATE shop_settings SET allow_negative_stock = ? WHERE shop_id = ?', on ? 1 : 0, shopId),
     };
   }
