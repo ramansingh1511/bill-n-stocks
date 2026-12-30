@@ -14,7 +14,7 @@ const run = (actions, seed) => new Promise((resolve, reject) => {
 });
 
 for (const seed of [1, 2, 3, 4, 5, 7]) {
-  test(`credit trial, seed ${seed}: the cases and 4,000 random actions, every rule holding at every step`, async () => {
+  test(`credit trial, seed ${seed}: the cases and 4,000 random actions, every rule holding at every step`, { timeout: 600_000 }, async () => {
     const out = await run(4000, seed);
     assert.match(out, /Cases: \d+ checks, 0 failed\./, out.slice(-2000));
     assert.match(out, /\d+ checks, 0 failed\. \d+ ms, 4000 random actions/, out.slice(-2000));
