@@ -362,3 +362,20 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .fix-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .fix-line input[type="checkbox"] { width: auto; flex: none; }
 .fix-line input[inputmode] { width: 5em; flex: none; }
+/* One line per product (30 Dec 2026): pieces grouped by design, a quantity per design, both rates. */
+.pieces .piece-row { display: grid; grid-template-columns: minmax(90px, auto) 1fr; gap: 4px 10px; align-items: start; padding: 4px 0; border-top: 1px solid #f1f5f9; }
+.pieces .piece-row:first-of-type { border-top: 0; }
+.pieces .piece-boxes { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.pieces .piece-design { overflow-wrap: anywhere; }
+.designs-qty .design-qty { display: grid; grid-template-columns: 1fr 90px; gap: 4px 10px; align-items: center; padding: 4px 0; }
+.designs-qty .design-qty > .bad, .designs-qty .design-qty > .place-note { grid-column: 1 / -1; }
+.rate-worked { display: inline-block; padding: 10px 0; }
+@media (max-width: 860px) {
+  /* Two to a row under the product, which takes a row of its own: the two rates always share one row. */
+  table.lines td.c-product { order: 1; }
+  table.lines td.c-incl { order: 2; } table.lines td.c-excl { order: 3; }
+  table.lines td.c-rate:not(.c-incl):not(.c-excl) { order: 2; }
+  table.lines td.c-qty { order: 4; } table.lines td.c-disc { order: 5; }
+  table.lines td.c-gst { order: 6; } table.lines td.c-amt { order: 7; }
+  table.lines td.c-remove { order: 8; }
+}

@@ -5,7 +5,7 @@
 import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STATE_CODES, billTitle, formatPaise, formatQty, printedRate, rupeesInWords } from '../../shared/gst.js';
+import { STATE_CODES, billLines, billTitle, formatPaise, formatQty, printedRate, rupeesInWords } from '../../shared/gst.js';
 
 const FONTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'assets', 'fonts');
 const LATIN = { regular: path.join(FONTS, 'NotoSans-Regular.ttf'), bold: path.join(FONTS, 'NotoSans-Bold.ttf') };
@@ -68,6 +68,9 @@ export function renderBillPdf(inv, { compress = true } = {}) {
 
   const s = inv.seller || {}; const b = inv.buyer || {};
   const taxed = inv.taxMode !== 'none';
+  // Bills saved since 30 Dec 2026: one line per model with its designs and pieces below, both rates, the customer's
+  // number. Older bills print as before.
+  const lines = billLines(inv);
   const title = billTitle({ taxMode: inv.taxMode, sellerGstin: s.gstin });
   let y = M;
 
@@ -89,28 +92,54 @@ export function renderBillPdf(inv, { compress = true } = {}) {
   // The buyer.
   write('Bill to', M, y, { size: 8, bold: true }); y += 12;
   y += write(b.name || 'Cash customer', M, y, { width: 330, size: 10, bold: true });
-  for (const line of [[b.address, b.city].filter(Boolean).join(', '), b.gstin ? `GSTIN: ${b.gstin}` : '',
+  for (const line of [[b.address, b.city].filter(Boolean).join(', '), lines && b.phone ? `Phone: ${b.phone}` : '', b.gstin ? `GSTIN: ${b.gstin}` : '',
     STATE_CODES[inv.placeOfSupply] ? `Place of supply: ${STATE_CODES[inv.placeOfSupply]} (${inv.placeOfSupply})` : ''].filter(Boolean)) {
     y += write(line, M, y, { width: W - 2 * M });
   }
   y += 8;
 
   // The lines.
-  const cols = taxed
-    ? [['#', 18, 'left'], ['Item', 0, 'left'], ['HSN', 44, 'left'], ['Qty', 46, 'right'], ['Rate', 62, 'right'], ['Taxable', 66, 'right'], ['GST', 34, 'right'], ['Amount', 70, 'right']]
+  const cols = lines && taxed
+    ? [['#', 16, 'left'], ['Item', 0, 'left'], ['HSN', 44, 'left'], ['Qty', 54, 'right'], ['Rate incl. GST', 64, 'right'], ['Rate', 64, 'right'], ['Taxable', 64, 'right'], ['GST', 28, 'right'], ['Amount', 70, 'right']]
+    : taxed ? [['#', 18, 'left'], ['Item', 0, 'left'], ['HSN', 44, 'left'], ['Qty', 46, 'right'], ['Rate', 62, 'right'], ['Taxable', 66, 'right'], ['GST', 34, 'right'], ['Amount', 70, 'right']]
     : [['#', 18, 'left'], ['Item', 0, 'left'], ['HSN', 50, 'left'], ['Qty', 52, 'right'], ['Rate', 70, 'right'], ['Amount', 80, 'right']];
   const fixed = cols.reduce((a, c) => a + c[1], 0);
   cols[1][1] = W - 2 * M - fixed - 4 * (cols.length - 1);
   const xs = []; let cx = M;
   for (const c of cols) { xs.push(cx); cx += c[1] + 4; }
+  const headH = Math.max(16, ...cols.map((c) => height(c[0], c[1], { size: 8, bold: true }) + 4));
   const head = () => {
-    doc.rect(M, y - 2, W - 2 * M, 16).fill('#f1f5f9'); doc.fillColor('#0f172a');
+    doc.rect(M, y - 2, W - 2 * M, headH).fill('#f1f5f9'); doc.fillColor('#0f172a');
     cols.forEach((c, k) => write(c[0], xs[k], y + 1, { width: c[1], size: 8, bold: true, align: c[2] }));
-    y += 18;
+    y += headH + 2;
   };
   const bottom = H - M - 20;
   head();
-  for (const it of inv.items || []) {
+  for (const l of lines || []) {
+    // The name (and a discount, as the PDF has no discount column), then each design or piece on a line of its own.
+    const name = [l.description, l.discountBp ? `(less ${pct(l.discountBp)})` : ''].filter(Boolean).join(' ');
+    const cells = taxed
+      ? [String(l.pos), '', l.hsn, `${formatQty(l.qtyMilli)} ${l.unit}`, money(l.rateIncl), money(l.rateExcl), money(l.taxablePaise), pct(l.gstRateBp), money(l.amountPaise)]
+      : [String(l.pos), '', l.hsn, `${formatQty(l.qtyMilli)} ${l.unit}`, money(l.ratePaise), money(l.amountPaise)];
+    const nameH = Math.max(12, height(name, cols[1][1]));
+    const subH = l.subs.map((x) => height(x, cols[1][1] - 8, { size: 8 }));
+    // The row is as tall as its tallest cell: a long HSN or quantity never runs into the next row.
+    const cellH = Math.max(0, ...cells.map((v, k) => (k === 1 ? 0 : height(v, cols[k][1], { size: k > 1 ? 8.5 : 9 }))));
+    const total = Math.max(cellH, nameH + subH.reduce((a, b2) => a + b2, 0));
+    if (y + Math.min(total, bottom - M - 40) > bottom) { doc.addPage(); y = M; head(); }
+    const rowTop = y;
+    cells.forEach((v, k) => { if (k !== 1) write(v, xs[k], y, { width: cols[k][1], align: cols[k][2], size: k > 1 ? 8.5 : 9 }); }); // crores fit on one line
+    write(name, xs[1], y, { width: cols[1][1] });
+    y += nameH;
+    l.subs.forEach((x, k) => {
+      if (y + subH[k] > bottom) { doc.addPage(); y = M; head(); } // a very long line runs onto the next page
+      write(x, xs[1] + 8, y, { width: cols[1][1] - 8, size: 8 }); y += subH[k];
+    });
+    if (y < rowTop + cellH) y = rowTop + cellH;
+    y += 4;
+    doc.moveTo(M, y - 2).lineTo(W - M, y - 2).lineWidth(0.3).stroke('#e2e8f0');
+  }
+  for (const it of lines ? [] : inv.items || []) {
     const item = pdfItemText(it);
     const cells = taxed
       ? [String(it.pos), item, it.hsn, `${formatQty(it.qtyMilli)} ${it.unit}`, money(printedRate(it)), money(it.taxablePaise), pct(it.gstRateBp), money(it.amountPaise)]

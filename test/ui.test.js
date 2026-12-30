@@ -72,8 +72,7 @@ test('screens: the admin opens a shop; the owner signs in, adds a product with d
     await page.click('Save customer');
     await page.waitText('Change');
     await page.select('Line 1 product', 'Atta Chakki Classic 200');
-    await page.select('Line 1 design', 'Blue Star');
-    await page.fill('Line 1 quantity', '2');
+    await page.fill('Line 1 Blue Star quantity', '2');
     await page.waitText('IGST');
     await page.click('Save bill');
     await page.waitText('GST/26-27/0001');
