@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { get, post } from '../api.js';
 import { hashQuery } from '../App.jsx';
-import { formatQty } from '../../../shared/gst.js';
+import { formatQty, parseRupees } from '../../../shared/gst.js';
 import { BackButton, ErrorBox, OkBox, StatusTag, useLoad } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
 import StandardLayout from '../bill/StandardLayout.jsx';
@@ -24,14 +24,22 @@ function CancelMoney({ inv, m, onClose, onDone }) {
     if (!reason.trim()) { setErr({ message: 'Write why the bill is cancelled.' }); return; }
     if (!answer) { setErr({ message: 'Say what happens to the money paid on this bill.' }); return; }
     const sameAs = answer.startsWith('same:') ? answer.slice(5) : null;
-    const givenBack = answer === 'back' ? Math.round(Number(back) * 100) : answer === 'other' ? c.paidPaise : undefined;
+    const givenBack = answer === 'back' ? parseRupees(String(back).trim()) : answer === 'other' ? c.paidPaise : undefined;
     if (answer === 'back' && !(givenBack > 0 && givenBack <= c.paidPaise)) { setErr({ message: `Type what was given back, up to ${fmt(c.paidPaise)}.` }); return; }
     setBusy(true); setErr(null);
     try {
       await post(`/invoices/${inv.id}/cancel`, { reason: reason.trim(), answer: sameAs ? 'same' : answer, seenPaid: c.paidPaise, ...(givenBack ? { givenBack } : {}), ...(sameAs ? { sameAs } : {}) });
       onDone(`Bill ${inv.number} is cancelled. ${answer === 'back' ? `${fmt(givenBack)} given back.` : answer === 'keep' ? `${fmt(c.paidPaise)} kept for them.` : answer === 'other' ? 'Its money pays another customer\'s bill.' : 'It was the same money as the later bill.'}`);
     } catch (e) {
-      if (e.code === 'already_cancelled') { onDone(`Bill ${inv.number} is cancelled.`); return; }
+      if (e.code === 'already_cancelled') {
+        // Cancelled a moment ago, maybe by this very press with its answer lost: say what was saved, never "cancelled" alone (agency fix 7).
+        try {
+          const now = await get(`/invoices/${inv.id}/money`);
+          const back = now.givenBackPaise || 0; const kept = Math.max(0, (now.paidPaise || 0) - back);
+          onDone(`Bill ${inv.number} is already cancelled. ${back ? `${fmt(back)} was given back. ` : ''}${kept ? `${fmt(kept)} was kept for them. Don't hand money over unless you record it under Give money back.` : back ? '' : 'Nothing was paid on it.'}`);
+        } catch { onDone(`Bill ${inv.number} is already cancelled. What happened to its money could not be read: open the customer's account before handing any money over.`); }
+        return;
+      }
       if (e.code === 'give_back_changed') { setErr({ message: `What was paid on this bill changed a moment ago: it is now ${fmt(e.extra?.paidPaise || 0)}. Close this box and press Cancel bill again.` }); return; }
       setErr(e);
     } finally { setBusy(false); }
@@ -115,7 +123,7 @@ export default function BillView({ ctx, id }) {
       )}
       {ctx.isOwner && ctx.me.warehouses && <BillPlaces inv={inv} />}
       {creditOn && cancelBox && <CancelMoney inv={inv} m={cancelBox} onClose={() => setCancelBox(false)} onDone={(t) => { setCancelBox(false); setDone(t); reload(); money.reload(); }} />}
-      {creditOn && money.data && <BillMoney ctx={ctx} inv={inv} m={money.data} reload={money.reload} />}
+      {creditOn && money.data && (ctx.isOwner || ctx.me.credit?.staff) && <BillMoney ctx={ctx} inv={inv} m={money.data} reload={money.reload} />}
       <BillWhatsApp ctx={ctx} inv={inv} />
       <p className="hint only-phone no-print">The bill is A4 size. Swipe sideways inside it to see all of it, or use Print to save it as a PDF.</p>
       <div className="bill-scroll"><Layout inv={inv} /></div>

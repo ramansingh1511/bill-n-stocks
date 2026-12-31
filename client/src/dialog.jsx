@@ -1,5 +1,6 @@
 // One pop-up for every step that is hard to undo, locks someone out or throws away unsaved work.
-// `useConfirm()` gives `confirm({ title, body, confirmLabel, danger, input })`, which resolves to true or false
+// `useConfirm()` gives `confirm({ title, body, confirmLabel, cancelLabel, also, danger, input })`, which resolves to true or false
+// (with `also: { label, value }`, a third button that resolves to its value)
 // (or, with `input`, to the typed value or null). Cancel is focused first and Escape cancels, so the safe answer is
 // always the easy one. Everyday steps (saving a bill, adding a product) never use it.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -66,6 +67,7 @@ function Dialog({ ask, onAnswer }) {
         )}
         <div className="modal-actions">
           <button type="button" className="btn" ref={cancelBtn} onClick={no}>{ask.cancelLabel || 'Cancel'}</button>
+          {ask.also && <button type="button" className="btn" onClick={() => onAnswer(ask.also.value)}>{ask.also.label}</button>}
           <button type="button" className={`btn ${ask.danger ? 'danger' : 'primary'}`} onClick={yes}>{ask.confirmLabel || 'OK'}</button>
         </div>
       </div>

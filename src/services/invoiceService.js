@@ -71,6 +71,12 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
      * would let the page make a second bill.
      */
     async create(user, body) {
+      // Two devices at once on one account: read again and ask again, at most three rounds (agency fix 6). A 400, so New bill unlocks.
+      for (let round = 1; ; round += 1) {
+        try { return await this.createKeyed(user, body); } catch (e) { if (e?.code !== 'account_changed' || round >= 3) throw e; }
+      }
+    },
+    async createKeyed(user, body) {
       try {
         return await this.createOnce(user, body);
       } catch (e) {
@@ -226,8 +232,11 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       }
       // Credit: how the bill is paid, when the page says so. Never saved as paid when it isn't, and every refusal is a 400
       // (New bill unlocks a bill only on a 400). Nothing sent (an older page, a bill kept from before): "not recorded".
+      let seenLine = 0;
       const credit = features?.credit || body.payment !== undefined ? await (async () => {
         const { db } = await shopRepos(user.shopId);
+        // The account's highest line first, then the figures: a line from another device in between is caught at the save.
+        seenLine = customer ? await CR.lastEntryId(db, { customerRowId: customer.rowId }) : 0;
         const theirs = customer ? await CR.theirMoney(db, customer.rowId, clock.now()) : {};
         return CR.readPayment(body.payment, { on: Boolean(features?.credit), mayCredit: mayOf(user, { flags, staffCredit }).in, totalPaise: sums.totalPaise,
           hasCustomer: Boolean(customer), extraPaise: theirs.extraPaise ?? 0, keptPaise: theirs.keptPaise ?? 0, staffPaise: theirs.staffPaise ?? 0, recent: theirs.recent ?? [], open: theirs.open ?? [], toPaise: parseRupees });
@@ -269,6 +278,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       }
       // Its money, at the very end of the same batch: the bill and its credit are saved together or not at all.
       if (credit) {
+        if (customer) statements.unshift(CR.sinceGuard({ shopId: user.shopId, now, day: date, seen: seenLine, customerRowId: customer.rowId }));
         statements.push(...CR.sale({ shopId: user.shopId, invoiceId: inv.id, customerRowId: customer?.rowId ?? null, totalPaise: sums.totalPaise, paidPaise: credit.paidPaise,
           how: credit.how, day: date, userId: user.id, userName: user.name, now }));
       }
@@ -276,6 +286,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         await invoices.run(statements);
       } catch (e) {
         const m = String(e.message);
+        if (CR.isSinceClash(e)) throw new AppError(400, 'account_changed', 'This account changed a moment ago on another device. Save again.');
         if (/insufficient_stock/.test(m)) {
           // Find which line is short, from the stock as it is now.
           const now2 = new Map((await catalog.variantsByIds(user.shopId, [...variants.keys()])).map((v) => [v.variantRowId, v]));

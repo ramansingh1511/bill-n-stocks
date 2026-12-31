@@ -52,6 +52,26 @@ const bySupplier = '(SELECT a.id FROM accounts a JOIN suppliers s ON s.id = a.su
 const SAME = 'The same money as on the cancelled bill';
 const LIVE = 'NOT EXISTS (SELECT 1 FROM account_entries u WHERE u.undo_of = e.id)';
 
+/**
+ * Two devices at the very same moment (agency fix 6): the highest line of an account, read BEFORE the figures that its
+ * questions were worked out from. `sinceGuard` goes first in the save's batch and writes a line of 0 only if the account
+ * got a line since; the database refuses a 0 (entry_amount), so nothing of that save stays, and it is read and asked again.
+ * who: { customerRowId } or { nameKey } (a supplier). No account yet: 0.
+ */
+const whoSql = (who) => (who.customerRowId != null ? [byCustomer, who.customerRowId] : [bySupplier, who.shopId, who.nameKey]);
+export async function lastEntryId(db, who) {
+  const [sql, ...args] = whoSql(who);
+  return Number((await db.get(`SELECT COALESCE(MAX(e.id), 0) AS n FROM account_entries e WHERE e.account_id = ${sql}`, ...args))?.n ?? 0);
+}
+export function sinceGuard({ shopId, now, day, seen, ...who }) {
+  const [sql, ...args] = whoSql({ shopId, ...who });
+  return [`INSERT INTO account_entries (public_id, shop_id, account_id, at, day, kind, amount_paise)
+    SELECT 'since', ?, a.id, ?, ?, 'payment', 0 FROM accounts a
+    WHERE a.id = ${sql} AND (SELECT COALESCE(MAX(e.id), 0) FROM account_entries e WHERE e.account_id = a.id) <> ?`, shopId, now, day, ...args, seen];
+}
+/** The refusal of sinceGuard's line. */
+export const isSinceClash = (e) => /entry_amount/.test(String(e?.message ?? '')) && /CHECK/i.test(String(e?.message ?? ''));
+
 /** The customer's row id must already be known to belong to this shop. */
 export const customerAccount = ({ shopId, customerRowId, now }) => [
   `INSERT INTO accounts (public_id, shop_id, side, customer_id, created_at) SELECT ?, ?, 'in', id, ? FROM customers WHERE id = ? AND shop_id = ? ON CONFLICT DO NOTHING`, publicId(), shopId, now, customerRowId, shopId];

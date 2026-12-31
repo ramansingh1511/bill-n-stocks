@@ -14,7 +14,8 @@ import { liveOf, refOf, settle } from '../../shared/credit.js';
 const creditOff = () => conflict('credit_off', 'Credit is switched off for this shop.');
 const ANSWERS = /^(ok|seen)[A-Z]|^(newMoney|moneyToo|requestKey)$/; // answers to questions: not part of what was asked
 const toPaiseOr400 = (v, { zero = false } = {}) => {
-  if (Number.isSafeInteger(v)) return v; // already in paise (answers to questions, givenBack)
+  // Text only, as typed: a bare number would be read as paise by one address and as rupees by another (agency fix 12).
+  if (typeof v !== 'string') throw new AppError(400, 'amount', zero ? 'Enter how much is paid, from 0.' : 'Enter an amount above 0, like 5000.');
   const p = parseRupees(String(v ?? '').trim());
   if (p === null || p < (zero ? 0 : 1)) throw new AppError(400, 'amount', zero ? 'Enter how much is paid, from 0.' : 'Enter an amount above 0, like 5000.');
   return p;
@@ -180,6 +181,8 @@ export function createCreditService({ shopRepos, cache, clock }) {
       const a = await accountRow(r.db, user.shopId, id);
       const customerPay = kind === 'payments' && a.side === 'in';
       if (customerPay ? !r.may.in : !r.may.owner) throw forbidden(customerPay ? 'Only the shop owner can add payments in this shop.' : 'Only the shop owner can do this.');
+      // "Goods sent back" lowers what the shop owes a supplier; on a customer's account it would lower one side only (agency fix 11).
+      if (kind === 'settle' && a.side === 'in') throw badRequest('Set off is for a supplier who is also a customer: use Set off on their account.');
       const o = stepOpts(user, body, `account ${a.public_id} ${kind}`, { accountId: a.public_id });
       const amountPaise = toPaiseOr400(body.amount);
       if (body.itemId !== undefined && body.itemId !== null && body.itemId !== '' && !Number.isSafeInteger(body.itemId)) throw badRequest('Pick the bill again.');
@@ -413,12 +416,15 @@ export async function deliveryCredit(db, { user, cache: c, body, supplier, billN
   const paidPaise = mode === 'full' ? totalPaise : toPaiseOr400(money.paid ?? '', { zero: true });
   const m = { supplier, nameKey, billNo: billNo || '', billDate: billDate || '', totalPaise, paidPaise, how: paidPaise ? (money.how ?? '') : '' };
   try {
+    // The supplier's highest line first, then the figures (agency fix 6): another device's line in between refuses this save.
+    const seen = nameKey ? await CR.lastEntryId(db, { shopId: user.shopId, nameKey }) : 0;
     const known = await CR.knownBill(db, { shopId: user.shopId, nameKey, billNo, fy });
     const state = nameKey ? await CR.supplierState(db, { shopId: user.shopId, nameKey, billNo, billDate, fy, totalPaise, paidPaise, now, today, knownRowId: known?.rowId ?? null }) : { theirsPaise: 0, openingDay: null, same: null };
     CR.checkDelivery({ ...m, known, state, today, seenPaid: paise(money.seenPaid) ?? 0, newMoney: money.newMoney === true, okOpening: money.okOpening === true, okRepeat: money.okRepeat === true,
       checkDay: (d) => checkPastDate(d, today, 'date') });
     const older = await CR.unlinked(db, { shopId: user.shopId, billKey, billNo });
-    return CR.delivery({ ...m, shopId: user.shopId, receipts: [receiptId, ...older], fy, today, known, userId: user.id, userName: user.name, now });
+    return [...(nameKey ? [CR.sinceGuard({ shopId: user.shopId, now, day: today, seen, nameKey })] : []),
+      ...CR.delivery({ ...m, shopId: user.shopId, receipts: [receiptId, ...older], fy, today, known, userId: user.id, userName: user.name, now })];
   } catch (e) {
     if (!may.out && e instanceof AppError && e.extra) e.extra = Object.fromEntries(Object.entries(e.extra).filter(([k]) => !/Paise$/.test(k)));
     throw e;

@@ -379,3 +379,32 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
   table.lines td.c-gst { order: 6; } table.lines td.c-amt { order: 7; }
   table.lines td.c-remove { order: 8; }
 }
+
+/* ---- Credit (CREDIT.md section 8; drawings in credit-screens/) ---------------------------------------------------- */
+.page.credit, .page.credit-account { display: flex; flex-direction: column; gap: 14px; }
+.big-figure { font-size: 34px; font-weight: 700; line-height: 1.1; }
+.credit-total { gap: 4px; }
+.credit-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+.credit-grid > div { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.credit-list td b { font-weight: 650; }
+.actions-cell { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.row-line { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid #f0f2f5; }
+.row-line .num { margin-left: auto; }
+/* A corrected line: crossed out and grey, so a wrong 50,000 beside the right 5,000 never reads as money. */
+tr.undone td { color: #9aa5b1; text-decoration: line-through; }
+tr.undone td:last-child { text-decoration: none; }
+.notice { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.notice.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.cancel-question { border-top: 1px solid #f0f2f5; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.cancel-question:first-of-type { border-top: 0; padding-top: 0; }
+.paid-ahead { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; color: #92400e; }
+.paid-ahead p { margin: 0; }
+.on-credit { display: flex; justify-content: space-between; align-items: baseline; font-size: 16px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.bill-money p, .payment-card p { margin: 0; }
+.on-credit-pick { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+@media screen and (max-width: 860px) {
+  .credit-grid { grid-template-columns: minmax(0, 1fr); }
+  .credit-grid.pay-first > form { order: -1; } /* Add payment from the list: the form above the history */
+  .big-figure { font-size: 28px; }
+}
+.row-line.undone { color: #9aa5b1; text-decoration: line-through; }
