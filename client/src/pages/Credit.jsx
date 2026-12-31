@@ -61,7 +61,7 @@ export default function Credit({ ctx, side: startSide }) {
         </div>
       )}
       {isOwner && adding === 'bill' && side === 'out' && <AddBill onBack={() => setAdding('')} />}
-      {isOwner && adding === 'old' && <AddOldBalance side={side} onBack={() => setAdding('')} />}
+      {isOwner && adding === 'old' && <AddOldBalance key={side} side={side} onBack={() => setAdding('')} />}
       {d && side === 'in' && <CancelQuestions list={d.cancelled} reload={list.reload} />}
       <div className="card">
         <input aria-label="Search by name or mobile" placeholder="Search by name or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -107,9 +107,9 @@ export function NotRecorded({ ctx }) {
   const [rows, setRows] = useState([]);
   const page = useLoad(async () => { const r = await get(`/credit/not-recorded${after ? `?after=${encodeURIComponent(after)}` : ''}`); setRows((x) => (after ? [...x, ...r.notRecorded] : r.notRecorded)); return r; }, [after]);
   const [err, setErr] = useState(null);
-  if (!ctx.isOwner) return <div className="page"><h1>Payment not recorded</h1><p>Only the shop owner can see this.</p></div>;
+  if (!ctx.isOwner) return <div className="page credit"><h1>Payment not recorded</h1><p>Only the shop owner can see this.</p></div>;
   return (
-    <div className="page">
+    <div className="page credit">
       <h1>Payment not recorded</h1>
       <p className="muted">Bills saved while credit was on, from an older page or kept from before, without their money. Open one and record how it was paid.</p>
       <ErrorBox error={page.error || err} />

@@ -383,7 +383,7 @@ function askBills(p, items, day) {
 }
 export const addOpening = (db, o) => step(db, o, 'credit_opening', async (tx, p) => {
   amountOf(p.amountPaise); dayIn(p, p.day); const a = await accountOf(tx, p.shopId, p.accountId); const all = await entriesOf(tx, a.rowId); const { items, extraPaise } = settle(all);
-  if (items.some((x) => x.kind === 'opening')) no(409, 'has_opening', 'An old balance is already on this account. Correct that one instead.'); askBills(p, items, p.day);
+  { const op = items.find((x) => x.kind === 'opening'); if (op) no(409, 'has_opening', 'An old balance is already on this account. Correct that one instead.', { openingPaise: op.totalPaise, openingDay: op.day }); } askBills(p, items, p.day);
   const already = Math.max(moneyFor(all, 'o') + general(all, ['payment', 'settled']).reduce((n, x) => n - x.amountPaise, 0), extraPaise); if (already !== (p.seenPaidPaise ?? 0)) no(409, 'already_paid', 'Money that is already recorded will pay part of this. Type the old balance as it was before that money.', { paidPaise: already });
   return { statements: [entry({ ...base(p, a), how: '', kind: 'opening', amountPaise: p.amountPaise })], result: { balancePaise: a.balancePaise + p.amountPaise } };
 });
@@ -467,4 +467,19 @@ export async function alsoOn(db, { shopId, accountRowId, keyOf }) {
   const me = rows.find((r) => Number(r.id) === accountRowId); if (!me) return [];
   return rows.filter((r) => r !== me && (keyOf(r.name) === keyOf(me.name) || (tel(me.phone) && tel(r.phone) === tel(me.phone))))
     .map((r) => ({ id: r.public_id, side: r.side, book: r.book, name: r.name, balancePaise: Number(r.balance_paise) }));
+}
+
+/**
+ * What was saved when a bill was cancelled (agency's second check, point 5): the answer, and the money of each kind.
+ * keptPaise: what is still kept for them of that bill's money; backPaise: handed back for it; otherPaise: it paid
+ * another customer's bill. Null when the bill wasn't on an account.
+ */
+export async function cancelOutcome(db, { shopId, invoiceId }) {
+  const m = await db.get('SELECT account_id, cancel_answer FROM bill_money WHERE invoice_id = ? AND shop_id = ? AND state = \'account\'', String(invoiceId), shopId);
+  if (!m) return null;
+  const all = await entriesOf(db, Number(m.account_id)); const live = liveOf(all).filter((x) => x.kind === 'returned' && x.invoiceId === String(invoiceId));
+  const otherPaise = live.filter((x) => x.note === OTHER).reduce((n, x) => n + x.amountPaise, 0);
+  const backPaise = live.filter((x) => x.note !== OTHER).reduce((n, x) => n + x.amountPaise, 0);
+  const keptPaise = Math.max(0, keptBy(all).find((k) => k.invoiceId === String(invoiceId))?.paise ?? 0);
+  return { answer: m.cancel_answer || '', keptPaise, backPaise, otherPaise };
 }

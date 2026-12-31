@@ -71,6 +71,10 @@ export default function StockFile({ ctx }) {
   const [money_, setMoney] = useState(noMoney);
   const moneyAnswers = useRef({});
   useEffect(() => { moneyAnswers.current = {}; }, [w.bill?.supplier, w.bill?.billNo, w.bill?.billDate, money_.total, money_.mode, money_.paid]);
+  // Another file: its own supplier bill, so the last file's total and answers are forgotten (agency's second check, point 2).
+  const forFile = useRef(w.rowsKey);
+  useEffect(() => { if (forFile.current !== w.rowsKey) { forFile.current = w.rowsKey; setMoney(noMoney); moneyAnswers.current = {}; } }, [w.rowsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const forgetMoney = () => { setMoney(noMoney); moneyAnswers.current = {}; };
   const moneyFor = (mm) => (credit && mm.total.trim() ? { money: { total: mm.total.trim(), mode: mm.mode, paid: mm.mode === 'full' ? '' : mm.paid, how: mm.how, ...moneyAnswers.current } } : {});
   const round = useRef(0);
   const alive = useRef(true);
@@ -184,7 +188,7 @@ export default function StockFile({ ctx }) {
     if (waiting) return;
     const ok = await confirm({ title: why === 'no' ? 'Don\'t add this file?' : 'Choose another file?', body: 'Nothing of this file is saved, and what you settled on this page is cleared.', confirmLabel: why === 'no' ? 'Don\'t add it' : 'Choose another file', danger: true });
     if (!ok) return;
-    keep(me, null); setW(empty()); setCheck(null); setError(null); setFileError('');
+    keep(me, null); setW(empty()); setCheck(null); setError(null); setFileError(''); forgetMoney();
   }
 
   async function save() {
@@ -236,10 +240,11 @@ export default function StockFile({ ctx }) {
     setW((x) => { const n = x.pending?.requestKey === key ? { ...x, pending: null } : x; keep(me, n); return n; });
     setNoAnswers(0);
     // Credit's questions about the supplier bill's money: answered here, then Save stock is pressed again.
-    const e = r.body?.error || {}; const x = e.extra || {};
+    if (r.body?.error?.code === 'account_changed') moneyAnswers.current = {};
+    const e = r.body?.error || {}; const x = { ...e, ...(e.extra || {}) }; // the server puts the figures on the error itself (agency's second check, point 3)
     if (['has_extra', 'has_opening', 'looks_repeated', 'already_paid'].includes(e.code)) {
       if (e.code === 'has_extra') {
-        const a = await confirm({ title: 'Money already with this supplier', body: `${money(x.extraPaise || 0)} of yours is already with this supplier. Is this payment new money, or the money already with them?`,
+        const a = await confirm({ title: 'Money already with this supplier', body: `${x.extraPaise != null ? `${money(x.extraPaise)} of yours` : 'Money of yours'} is already with this supplier. Is this payment new money, or the money already with them?`,
           confirmLabel: 'It\'s new money', also: { label: 'It\'s the money already with them', value: 'theirs' }, cancelLabel: 'Back' });
         if (a === true) moneyAnswers.current = { ...moneyAnswers.current, newMoney: true };
         if (a === 'theirs') setMoney((m) => ({ ...m, mode: 'credit', paid: '0' }));
@@ -252,7 +257,12 @@ export default function StockFile({ ctx }) {
       }
       const q = { has_opening: ['The old balance', 'The old balance of this supplier is dated on or after this bill. If the bill is already in it, don\'t add it again. Add it anyway?', 'Add it', { okOpening: true }],
         looks_repeated: ['The same bill again?', `A bill of the same amount from this supplier is already here${x.billNo ? `: ${x.billNo}` : ''}${x.day ? `, ${x.day}` : ''}. Is this another bill?`, 'Yes, another bill', { okRepeat: true }],
-        already_paid: ['Money already recorded for this bill', `${money(x.paidPaise || 0)} is already recorded as paid for this bill. Type only what was paid besides. Go on?`, 'Go on', { seenPaid: x.paidPaise }] }[e.code];
+        already_paid: ['Money already recorded for this bill', `${money(x.paidPaise || 0)} is already recorded as paid for this bill. Type only what was paid besides it. Is "Paid now" typed that way?`, 'Yes, only what was paid besides', { seenPaid: x.paidPaise }] }[e.code];
+      if (e.code === 'already_paid') { // the owner sees the figure: only what was paid besides it
+        const yes = await confirm({ title: q[0], body: q[1], confirmLabel: q[2], cancelLabel: 'Back' });
+        if (yes) moneyAnswers.current = { ...moneyAnswers.current, ...q[3] };
+        setError({ message: yes ? 'Type in Paid now only what was paid besides, then press Save stock again.' : 'Nothing was saved.' }); return;
+      }
       const yes = await confirm({ title: q[0], body: q[1], confirmLabel: q[2], cancelLabel: 'Back' });
       if (yes) moneyAnswers.current = { ...moneyAnswers.current, ...q[3] };
       setError({ message: yes ? 'Press Save stock again.' : 'Nothing was saved.' }); return;
@@ -263,7 +273,7 @@ export default function StockFile({ ctx }) {
   async function closeWaiting() {
     const ok = await confirm({ title: 'Close this file?', body: 'It is not known whether it was saved. If it was, choosing the file again says so, and nothing is added twice.', confirmLabel: 'Close this file', danger: true });
     if (!ok) return;
-    keep(me, null); setW(empty()); setCheck(null); setError(null); setNoAnswers(0);
+    keep(me, null); setW(empty()); setCheck(null); setError(null); setNoAnswers(0); forgetMoney();
   }
 
   // ---- the page ---------------------------------------------------------------------------------------------------

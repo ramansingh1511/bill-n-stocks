@@ -158,6 +158,7 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
       setLines([firstLine()]); setHead({ supplier: '', billNo: '', billDate: '' }); onDone();
     } catch (e) {
       if (e.code === 'repeat_changed') requestKey.current = newClientKey();
+      if (e.code === 'account_changed') answers.current = {}; // read again: the answers were for the figures as they were
       // Credit's questions about the supplier bill's money: each asked once, for the figure it was asked about.
       const x = e.extra || {};
       if (e.code === 'has_extra') { // three ways out: new money, the money already with them, or back

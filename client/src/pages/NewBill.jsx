@@ -461,6 +461,7 @@ export default function NewBill({ ctx }) {
       // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
+      if (e.code === 'account_changed') setPay((p) => ({ ...p, newMoney: false, cancelLater: false })); // read again: answers were for the figures as they were
       setError(e); products.reload(); setStockRound((r) => r + 1);
     } finally { if (running.current === key) { running.current = false; setBusy(false); } }
   }
@@ -715,7 +716,7 @@ export default function NewBill({ ctx }) {
       </section>
 
       </fieldset>
-      {(creditOn || pay.mode) && <PaymentCard customer={customer} pay={pay} setPay={setPay} total={preview.sums.totalPaise} creditOn={creditOn} error={error} disabled={waiting} />}
+      {(creditOn || pay.mode) && <PaymentCard mayCancel={Boolean(ctx.isOwner || flags.staff_can_cancel)} customer={customer} pay={pay} setPay={setPay} total={preview.sums.totalPaise} creditOn={creditOn} error={error} disabled={waiting} />}
       <div className="row">
         <div className="card grow1"><fieldset disabled={waiting} className="plain">
           <BillDetails meta={meta} setMeta={setMeta} creditOn={creditOn} />
@@ -1062,7 +1063,7 @@ function RoomLine({ i, label = '', design, asked, wh, placeId, setPlace }) {
  * Credit's Payment card (CREDIT.md section 8): Paid in full or Some on credit, what is paid now and how. Not printed on
  * the bill. The server's questions come back as the bill's error, and are answered here before Save is pressed again.
  */
-function PaymentCard({ customer, pay, setPay, total, creditOn, error, disabled }) {
+function PaymentCard({ mayCancel = false, customer, pay, setPay, total, creditOn, error, disabled }) {
   const info = useLoad(async () => (customer && creditOn ? get(`/credit/customer/${customer.id}`) : null), [customer?.id, creditOn]);
   const paid = parseRupees(String(pay.paid ?? '').trim());
   const onCredit = pay.mode === 'credit' && paid != null ? total - paid : null;
@@ -1116,8 +1117,10 @@ function PaymentCard({ customer, pay, setPay, total, creditOn, error, disabled }
       )}
       {ask?.code === 'cancel_unanswered' && (
         <div className="notice warn" role="alert">
-          <CancelQuestions list={(ask.extra?.bills || []).map((b) => ({ ...b, name: customer?.name || '' }))} reload={() => {}} />
-          <p className="small">Answered here: press Save bill again. Or leave it for the owner, who can answer on the Credit page.</p>
+          {mayCancel ? <>
+            <CancelQuestions list={(ask.extra?.bills || []).map((b) => ({ ...b, name: customer?.name || '' }))} reload={() => {}} />
+            <p className="small">Answered here: press Save bill again. Or leave it for the owner, who can answer on the Credit page.</p>
+          </> : <p>{(ask.extra?.bills || []).map((b) => `${money(b.paidPaise)} was paid on ${b.number}, cancelled.`).join(' ')} The owner can say on the Credit page whether it was given back.</p>}
           <button type="button" className="btn small" onClick={() => setPay({ ...pay, cancelLater: true })}>Ask the owner later</button>
           {pay.cancelLater && <p className="small">Press Save bill again.</p>}
         </div>

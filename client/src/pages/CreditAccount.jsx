@@ -1,7 +1,7 @@
 // One credit account: still owed, the open bills, Add payment, and the history with what was owed after each line.
 // Let off, Old balance, Give back and Settle are the owner's, under More. A key is kept until a save is answered as
 // saved: after a lost answer the first amount may already be saved, and a new key would count it twice.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { get, newClientKey, post } from '../api.js';
 import { useConfirm } from '../dialog.jsx';
 import { parseRupees } from '../../../shared/gst.js';
@@ -17,20 +17,26 @@ const HOW = { cash: 'cash', upi: 'UPI', bank: 'bank' };
 const CORRECTABLE = ['payment', 'settled', 'reduced', 'returned', 'opening', 'supplier_bill'];
 
 /** Asks the questions the server answers with, once each, for the figure it asked about. Returns the body to send again, or null. */
-export async function answer(e, body, confirm) {
+export async function answer(e, body, confirm, path = '') {
   const x = e.extra || {};
-  const ask = (title, b, label) => confirm({ title, body: b, confirmLabel: label });
+  const ask = (title, b, label) => confirm({ title, body: b, confirmLabel: label, cancelLabel: 'Back' });
+  const opening = /\/opening$/.test(path); const supplierBill = /\/supplier-bills$/.test(path);
   if (e.code === 'more_than_owed' && await ask('More than is owed', `${money(x.extraPaise)} more than is owed. Keep it for the next bill?`, 'Keep it')) return { ...body, okExtra: x.extraPaise };
   // The same questions, in the same words, as Add stock and New bill (Record it, This was on credit, Add a bill).
   if (e.code === 'has_extra') {
     const theirs = Math.max(x.extraPaise || 0, x.keptPaise || 0, x.justPaidPaise || 0);
-    return (await ask('Money already with them', `${theirs ? money(theirs) : 'Money'} of theirs is already here. Is this payment new money? If it is the money already here, press Back and type 0 as paid.`, 'Yes, new money')) ? { ...body, newMoney: true } : null;
+    const whose = supplierBill ? 'of yours is already with this supplier' : 'of theirs is already here';
+    return (await ask('Money already with them', `${theirs ? money(theirs) : 'Money'} ${whose}. Is this payment new money? If it is the money already there, press Back and type 0 as paid.`, 'Yes, new money')) ? { ...body, newMoney: true } : null;
   }
+  // An old balance typed again after a lost answer: it is already saved, so nothing to ask (agency's second check, point 6).
+  if (e.code === 'has_opening' && opening) { e.message = `The old balance is already saved${x.openingPaise ? `: ${money(x.openingPaise)}` : ''}. To change it, press Correct on that line.`; return null; }
   if (e.code === 'has_opening') return (await ask('The old balance', 'The old balance is dated on or after this bill. If the bill is already in it, don\'t add it again. Add it anyway?', 'Add it')) ? { ...body, okOpening: true } : null;
   if (e.code === 'cancel_unanswered') return null; // answered on the Credit page
   if (e.code === 'looks_repeated' && await ask('The same amount again?', `${e.message}`, 'Add it again')) return { ...body, okRepeat: true };
   if (e.code === 'pays_bills' && await ask('Given back, owed again', `That money has paid their bills. Given back, ${money(x.owePaise)} is owed again.`, 'Give it back')) return { ...body, okOwe: x.owePaise };
   if (e.code === 'bills_before' && await ask('Bills already on this account', `${x.count} bill${x.count === 1 ? '' : 's'} up to this day (${money(x.owedPaise)}) are already on this account. Is the old balance without them?`, 'Yes, without them')) return { ...body, okBills: x.owedPaise };
+  // For a bill: only what was paid besides (agency's second check, point 4). The old balance's words only for an old balance.
+  if (e.code === 'already_paid' && !opening) return (await ask('Money already recorded for this bill', `${money(x.paidPaise)} is already recorded as paid for this bill. Type only what was paid besides it. Is "Paid now" typed that way?`, 'Yes, only what was paid besides')) ? { ...body, seenPaid: x.paidPaise } : null;
   if (e.code === 'already_paid' && await ask('Money already recorded', `${money(x.paidPaise)} already recorded will pay part of this. Is the old balance typed as it was before that money?`, 'Yes')) return { ...body, seenPaid: x.paidPaise };
   if (e.code === 'paid_above_bill' && await ask('Is the payment right?', `${money(x.paidPaise)} is recorded as paid for it. Is the payment right?`, 'Yes, it is right')) return { ...body, okPaid: x.paidPaise };
   if (e.code === 'later_money') {
@@ -60,7 +66,7 @@ export function useKeyed() {
             setErr({ message: `${was != null ? `${money(was)} was saved` : 'It was saved'} before the internet dropped. To change it, press Correct on that line.` });
             return;
           }
-          const again = await answer(e, b, confirm);
+          const again = await answer(e, b, confirm, path);
           if (!again) { setErr(e); return; }
           b = again;
         }
@@ -82,6 +88,9 @@ export default function CreditAccount({ ctx, id }) {
   const [older, setOlder] = useState([]); const [olderNext, setOlderNext] = useState(null); // Show more: older history // Add payment from the list: the form comes first, above the history on a phone
   const [fixing, setFixing] = useState(null); // the line being corrected: amount, day, how and note (agency's check, part 3)
   const save = useKeyed();
+  // On a phone the open form comes above the history and is scrolled to: Correct and the forms under More too (agency's second check, point 7).
+  const formOpen = Boolean(payFirst || more || fixing);
+  useEffect(() => { if (more || fixing) document.querySelector('.credit-grid > form')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, [more, fixing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (acc.error) return <div className="page"><BackButton fallback="credit" /><ErrorBox error={acc.error} /><button type="button" className="btn" onClick={acc.reload}>Try again</button></div>;
   if (!acc.data) return <div className="page"><p className="muted">Loading…</p></div>;
   const { account: a, open, history } = acc.data;
@@ -95,7 +104,7 @@ export default function CreditAccount({ ctx, id }) {
       <BackButton fallback="credit" label="Credit" />
       <div className="head">
         <div><h1>{a.name}</h1><div className="muted">{[a.phone, a.city].filter(Boolean).join(' · ')}</div></div>
-        {isOwner && <select aria-label="More" value={more} onChange={(e) => setMore(e.target.value)}>
+        {isOwner && <select aria-label="More" value={more} onChange={(e) => { setFixing(null); setMore(e.target.value); }}>
           <option value="">More</option>
           {a.side === 'in' && <option value="let-off">Let off</option>}
           {a.side === 'out' && <option value="settle">Goods sent back</option>}
@@ -109,7 +118,7 @@ export default function CreditAccount({ ctx, id }) {
       <ErrorBox error={err} />
       {acc.data.cancelled?.length > 0 && <CancelQuestions list={acc.data.cancelled} reload={acc.reload} />}
       {also.map((x) => <p key={x.id} className="notice">{x.side === a.side ? `${x.name} may be the same person, kept as another customer` : `${x.name} is also in ${x.side === 'out' ? 'To pay' : 'To receive'}`}: {money(Math.abs(x.balancePaise))}. <a href={`#credit-account/${x.id}`}>Open</a></p>)}
-      <div className={`credit-grid${payFirst ? ' pay-first' : ''}`}>
+      <div className={`credit-grid${formOpen ? ' pay-first' : ''}`}>
         <div>
           <div className="card">
             <div className="muted">{a.balancePaise < 0 ? (a.side === 'in' ? 'To give back' : 'Paid in advance') : 'Still owed'}</div>
@@ -136,7 +145,7 @@ export default function CreditAccount({ ctx, id }) {
             {(olderNext ?? acc.data.next) && <button type="button" className="link-btn" onClick={async () => { const r = await get(`/credit/accounts/${id}?before=${encodeURIComponent(olderNext ?? acc.data.next)}`); setOlder((x) => [...x, ...r.history]); setOlderNext(r.next || ''); }}>Show more</button>}
           </div>
         </div>
-        {fixing && <CorrectForm h={fixing} save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onBack={() => setFixing(null)} onSaved={() => { setFixing(null); done('Corrected.')(); }} />}
+        {fixing && <CorrectForm key={fixing.id} h={fixing} save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onBack={() => setFixing(null)} onSaved={() => { setFixing(null); done('Corrected.')(); }} />}
         {mayPay && !more && !fixing && <PaymentForm title="Add payment" path={`/credit/accounts/${a.id}/payments`} open={open} owed={Math.max(0, a.balancePaise)} save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Payment saved.')} />}
         {more === 'let-off' && <PaymentForm title="Let off" path={`/credit/accounts/${a.id}/let-off`} open={open} owed={Math.max(0, a.balancePaise)} reason save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Let off saved.')} />}
         {more === 'let-off-bill' && <PaymentForm title="Let off on one bill" path={`/credit/accounts/${a.id}/let-off`} open={open} owed={Math.max(0, a.balancePaise)} reason save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Let off saved.')} />}

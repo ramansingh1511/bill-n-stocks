@@ -34,9 +34,11 @@ function CancelMoney({ inv, m, onClose, onDone }) {
       if (e.code === 'already_cancelled') {
         // Cancelled a moment ago, maybe by this very press with its answer lost: say what was saved, never "cancelled" alone (agency fix 7).
         try {
-          const now = await get(`/invoices/${inv.id}/money`);
-          const back = now.givenBackPaise || 0; const kept = Math.max(0, (now.paidPaise || 0) - back);
-          onDone(`Bill ${inv.number} is already cancelled. ${back ? `${fmt(back)} was given back. ` : ''}${kept ? `${fmt(kept)} was kept for them. Don't hand money over unless you record it under Give money back.` : back ? '' : 'Nothing was paid on it.'}`);
+          const o = (await get(`/invoices/${inv.id}/money`)).outcome;
+          if (!o) throw new Error('no outcome');
+          const said = [o.backPaise ? `${fmt(o.backPaise)} was given back.` : '', o.otherPaise ? `${fmt(o.otherPaise)} paid another customer's bill.` : '',
+            o.keptPaise ? `${fmt(o.keptPaise)} was kept for them. Don't hand money over unless you record it under Give money back.` : ''].filter(Boolean);
+          onDone(`Bill ${inv.number} is already cancelled. ${said.length ? said.join(' ') : o.answer === 'same' ? 'Its money was the same as on a later bill.' : 'Nothing was paid on it.'}`);
         } catch { onDone(`Bill ${inv.number} is already cancelled. What happened to its money could not be read: open the customer's account before handing any money over.`); }
         return;
       }
