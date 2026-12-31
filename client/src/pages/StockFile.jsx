@@ -65,6 +65,13 @@ export default function StockFile({ ctx }) {
   const [open, setOpen] = useState({}); // product text → its rows shown
   const [all, setAll] = useState(null);
   const [again, setAgain] = useState(0);
+  // Credit (agency's check, C): the supplier bill's total and what was paid, as on Add stock, with the same questions.
+  const credit = Boolean(me.credit);
+  const noMoney = { total: '', mode: '', paid: '', how: 'bank' };
+  const [money_, setMoney] = useState(noMoney);
+  const moneyAnswers = useRef({});
+  useEffect(() => { moneyAnswers.current = {}; }, [w.bill?.supplier, w.bill?.billNo, w.bill?.billDate, money_.total, money_.mode, money_.paid]);
+  const moneyFor = (mm) => (credit && mm.total.trim() ? { money: { total: mm.total.trim(), mode: mm.mode, paid: mm.mode === 'full' ? '' : mm.paid, how: mm.how, ...moneyAnswers.current } } : {});
   const round = useRef(0);
   const alive = useRef(true);
   const running = useRef(false);
@@ -193,8 +200,9 @@ export default function StockFile({ ctx }) {
         return;
       }
       if (current.repeats.file.length) { setError({ message: 'This file is already saved. Nothing was added.' }); return; }
+      if (credit && money_.total.trim() && !money_.mode) { setError({ message: 'Is the supplier\'s bill paid in full, or is some on credit?' }); return; }
       // The exact import, with the proof of its check, its key and a waiting mark, is kept before it is sent.
-      pending = { ...JSON.parse(bodyText), proof: current.proof, requestKey: newClientKey() };
+      pending = { ...JSON.parse(bodyText), proof: current.proof, requestKey: newClientKey(), ...moneyFor(money_) };
       const next = { ...w, pending };
       keep(me, next); setW(next);
     }
@@ -227,6 +235,28 @@ export default function StockFile({ ctx }) {
     // A definite answer: nothing was saved. The page opens again, and the reason stays until the owner changes something.
     setW((x) => { const n = x.pending?.requestKey === key ? { ...x, pending: null } : x; keep(me, n); return n; });
     setNoAnswers(0);
+    // Credit's questions about the supplier bill's money: answered here, then Save stock is pressed again.
+    const e = r.body?.error || {}; const x = e.extra || {};
+    if (['has_extra', 'has_opening', 'looks_repeated', 'already_paid'].includes(e.code)) {
+      if (e.code === 'has_extra') {
+        const a = await confirm({ title: 'Money already with this supplier', body: `${money(x.extraPaise || 0)} of yours is already with this supplier. Is this payment new money, or the money already with them?`,
+          confirmLabel: 'It\'s new money', also: { label: 'It\'s the money already with them', value: 'theirs' }, cancelLabel: 'Back' });
+        if (a === true) moneyAnswers.current = { ...moneyAnswers.current, newMoney: true };
+        if (a === 'theirs') setMoney((m) => ({ ...m, mode: 'credit', paid: '0' }));
+        setError({ message: a ? 'Press Save stock again.' : 'Nothing was saved.' }); return;
+      }
+      if (e.code === 'already_paid' && x.paidPaise == null) {
+        const a = await confirm({ title: 'A payment is already recorded', body: 'A payment is already recorded for this bill. Ask the owner to add the total. The stock can be saved now without it.', confirmLabel: 'Leave the total out', cancelLabel: 'Back' });
+        if (a) setMoney(noMoney);
+        setError({ message: a ? 'Press Save stock again.' : 'Nothing was saved.' }); return;
+      }
+      const q = { has_opening: ['The old balance', 'The old balance of this supplier is dated on or after this bill. If the bill is already in it, don\'t add it again. Add it anyway?', 'Add it', { okOpening: true }],
+        looks_repeated: ['The same bill again?', `A bill of the same amount from this supplier is already here${x.billNo ? `: ${x.billNo}` : ''}${x.day ? `, ${x.day}` : ''}. Is this another bill?`, 'Yes, another bill', { okRepeat: true }],
+        already_paid: ['Money already recorded for this bill', `${money(x.paidPaise || 0)} is already recorded as paid for this bill. Type only what was paid besides. Go on?`, 'Go on', { seenPaid: x.paidPaise }] }[e.code];
+      const yes = await confirm({ title: q[0], body: q[1], confirmLabel: q[2], cancelLabel: 'Back' });
+      if (yes) moneyAnswers.current = { ...moneyAnswers.current, ...q[3] };
+      setError({ message: yes ? 'Press Save stock again.' : 'Nothing was saved.' }); return;
+    }
     setError(new ApiError(r.status, r.body));
     setAgain((a) => a + 1);
   }
@@ -324,6 +354,14 @@ export default function StockFile({ ctx }) {
               </div>
               {/^\d{4}-\d{2}-\d{2}$/.test(bill.billDate) && <p className="small muted">{printDate(bill.billDate)}</p>}
               <p className="small muted">Stock you already had, with no bill? Leave these empty.</p>
+              {credit && (
+                <div className="import-money">
+                  <label className="field"><span>Supplier bill's total (₹), with GST (optional)</span><input aria-label="Supplier bill's total (₹), with GST (optional)" inputMode="decimal" disabled={!shown} value={money_.total} onChange={(e) => setMoney({ ...money_, total: e.target.value })} /></label>
+                  {money_.total.trim() && <Segmented label="Supplier bill paid" value={money_.mode} onChange={(m) => setMoney({ ...money_, mode: m })} options={[['full', 'Paid in full'], ['credit', 'Some on credit']]} />}
+                  {money_.total.trim() && money_.mode === 'credit' && <label className="field"><span>Paid now (₹)</span><input aria-label="Paid now (₹)" inputMode="decimal" value={money_.paid} onChange={(e) => setMoney({ ...money_, paid: e.target.value })} /></label>}
+                  {money_.total.trim() && money_.mode && <Segmented label="How paid" value={money_.how} onChange={(how) => setMoney({ ...money_, how })} options={[['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']]} />}
+                </div>
+              )}
             </section>
 
             {(questions.length > 0 || rowProblems.length > 0) && (

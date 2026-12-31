@@ -116,3 +116,26 @@ test('fix 6 for a supplier: one bill of 5,000 saved on another device in between
     assert.equal((await save()).body.error?.code, 'looks_repeated');
   } finally { await ctx.srv.close(); }
 });
+
+test('C: stock from a file carries the supplier bill\'s money too, with the same questions as Add stock', async () => {
+  const ctx = await shop();
+  try {
+    const { readRows, rowsKey } = await import('../shared/importCsv.js');
+    const file = async (qty) => { const r = readRows(`Product,Design,Qty\r\nGift Hamper,Red,${qty}\r\n`); return { rows: r.rows, rowsKey: await rowsKey(r.rows) }; };
+    const send = async (f, bill, money) => {
+      const body = { ...f, bill, choices: [], newProducts: [], switchOn: [], seen: [], pricesIncludeTax: false };
+      const ck = await ctx.owner.post('/api/stock/imports/check', body);
+      assert.equal(ck.status, 200, JSON.stringify(ck.body));
+      return ctx.owner.post('/api/stock/imports', { ...body, proof: ck.body.proof, requestKey: key(), money });
+    };
+    const r1 = await send(await file(2), { supplier: 'Sample Mills Ltd.', billNo: 'F-1', billDate: '2026-12-20' }, { total: '1000', mode: 'credit', paid: '0', how: '' });
+    assert.ok([200, 201].includes(r1.status), JSON.stringify(r1.body));
+    assert.equal((await ctx.owner.get('/api/credit?side=out')).body.totals.owedPaise, 100000);
+    // 5,000 paid ahead, then a file bill of 5,000 paid in full: asked, as on Add stock.
+    const sup = (await ctx.owner.get('/api/credit?side=out')).body.accounts[0].id;
+    assert.equal((await ctx.owner.post(`/api/credit/accounts/${sup}/payments`, { amount: '6000', how: 'bank', requestKey: key(), okExtra: 500000 })).status, 201);
+    ctx.srv.clock.advance(864e5);
+    const r2 = await send(await file(3), { supplier: 'Sample Mills Ltd.', billNo: 'F-2', billDate: '2026-12-25' }, { total: '5000', mode: 'full', paid: '', how: 'bank' });
+    assert.equal(r2.body.error?.code, 'has_extra', JSON.stringify(r2.body));
+  } finally { await ctx.srv.close(); }
+});

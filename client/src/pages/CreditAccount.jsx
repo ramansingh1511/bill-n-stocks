@@ -80,6 +80,7 @@ export default function CreditAccount({ ctx, id }) {
   const [more, setMore] = useState(q0.get('old') ? 'opening' : '');
   const payFirst = q0.get('pay') === '1';
   const [older, setOlder] = useState([]); const [olderNext, setOlderNext] = useState(null); // Show more: older history // Add payment from the list: the form comes first, above the history on a phone
+  const [fixing, setFixing] = useState(null); // the line being corrected: amount, day, how and note (agency's check, part 3)
   const save = useKeyed();
   if (acc.error) return <div className="page"><BackButton fallback="credit" /><ErrorBox error={acc.error} /><button type="button" className="btn" onClick={acc.reload}>Try again</button></div>;
   if (!acc.data) return <div className="page"><p className="muted">Loading…</p></div>;
@@ -88,14 +89,7 @@ export default function CreditAccount({ ctx, id }) {
   const otherSide = also.find((x) => x.side !== a.side) || null; // the same person on the other side: set off is offered
   const mayPay = a.side === 'in' || isOwner;
   const done = (m) => () => { setOkMsg(m); setMore(''); acc.reload(); };
-  const correct = async (h) => {
-    const amount = await confirm({ title: `Correct: ${KIND[h.kind] || h.kind} ${money(Math.abs(h.amountPaise))}`, body: 'Type the right amount, or 0 to take it off. The wrong line stays, crossed out, with the right one below.', confirmLabel: 'Next', input: { label: 'Right amount (₹)', value: String(Math.abs(h.amountPaise) / 100) } });
-    if (amount === null || amount === false) return;
-    const reason = await confirm({ title: 'Why is it corrected?', body: 'The reason is kept with the correction.', confirmLabel: 'Correct it', input: { label: 'Reason' } });
-    if (!reason) return;
-    const zero = parseRupees(String(amount).trim()) === 0;
-    await save(`/credit/entries/${h.id}/correct`, { reason, with: zero ? null : { amount: String(amount).trim() } }, confirm, { onSaved: done('Corrected.'), setErr, reload: acc.reload });
-  };
+  const correct = (h) => { setMore(''); setFixing(h); };
   return (
     <div className="page credit-account">
       <BackButton fallback="credit" label="Credit" />
@@ -142,7 +136,8 @@ export default function CreditAccount({ ctx, id }) {
             {(olderNext ?? acc.data.next) && <button type="button" className="link-btn" onClick={async () => { const r = await get(`/credit/accounts/${id}?before=${encodeURIComponent(olderNext ?? acc.data.next)}`); setOlder((x) => [...x, ...r.history]); setOlderNext(r.next || ''); }}>Show more</button>}
           </div>
         </div>
-        {mayPay && !more && <PaymentForm title="Add payment" path={`/credit/accounts/${a.id}/payments`} open={open} owed={Math.max(0, a.balancePaise)} save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Payment saved.')} />}
+        {fixing && <CorrectForm h={fixing} save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onBack={() => setFixing(null)} onSaved={() => { setFixing(null); done('Corrected.')(); }} />}
+        {mayPay && !more && !fixing && <PaymentForm title="Add payment" path={`/credit/accounts/${a.id}/payments`} open={open} owed={Math.max(0, a.balancePaise)} save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Payment saved.')} />}
         {more === 'let-off' && <PaymentForm title="Let off" path={`/credit/accounts/${a.id}/let-off`} open={open} owed={Math.max(0, a.balancePaise)} reason save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Let off saved.')} />}
         {more === 'let-off-bill' && <PaymentForm title="Let off on one bill" path={`/credit/accounts/${a.id}/let-off`} open={open} owed={Math.max(0, a.balancePaise)} reason save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Let off saved.')} />}
         {more === 'settle' && a.side === 'out' && <PaymentForm title="Goods sent back" path={`/credit/accounts/${a.id}/settle`} open={open} owed={Math.max(0, a.balancePaise)} reason save={save} confirm={confirm} setErr={setErr} reload={acc.reload} onSaved={done('Saved.')} />}
@@ -208,6 +203,30 @@ function SetOffForm({ a, other, save, confirm, setErr, reload, onSaved }) {
       <Field label="Day" id="setoff-day"><input id="setoff-day" type="date" max={todayIso()} value={v.day} onChange={(e) => setV({ ...v, day: e.target.value })} /></Field>
       <Field label="Note (optional)" id="setoff-note"><input id="setoff-note" maxLength={200} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} /></Field>
       <button type="submit" className="btn primary" disabled={!most}>Set off</button>
+    </form>
+  );
+}
+
+/** Correct one line: the right amount (0 takes it off), its day, how it was paid and its note, with the reason. The wrong line stays, crossed out. */
+function CorrectForm({ h, save, confirm, setErr, reload, onBack, onSaved }) {
+  const [v, setV] = useState({ amount: String(Math.abs(h.amountPaise) / 100), day: h.day, how: h.how || 'cash', note: h.note || '', reason: '' });
+  const hasHow = ['payment', 'returned', 'settled'].includes(h.kind);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!v.reason.trim()) { setErr({ message: 'Write why it is corrected.' }); return; }
+    const zero = parseRupees(v.amount.trim()) === 0;
+    await save(`/credit/entries/${h.id}/correct`, { reason: v.reason.trim(), with: zero ? null : { amount: v.amount.trim(), day: v.day, ...(hasHow ? { how: v.how } : {}), note: v.note } }, confirm, { onSaved, setErr, reload });
+  };
+  return (
+    <form className="card payment-form" onSubmit={submit}>
+      <h2>Correct: {KIND[h.kind] || h.kind} {money(Math.abs(h.amountPaise))}</h2>
+      <p className="small muted">The wrong line stays, crossed out, with the right one below. Type 0 to take it off.</p>
+      <Field label="Right amount (₹)" id="fix-amount"><input id="fix-amount" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} /></Field>
+      <Field label="Day" id="fix-day"><input id="fix-day" type="date" max={todayIso()} value={v.day} onChange={(e) => setV({ ...v, day: e.target.value })} /></Field>
+      {hasHow && <div className="field"><span className="label">How</span><Segmented label="How" value={v.how} onChange={(how) => setV({ ...v, how })} options={[['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']]} /></div>}
+      <Field label="Note (optional)" id="fix-note"><input id="fix-note" maxLength={200} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} /></Field>
+      <Field label="Why is it corrected?" id="fix-reason"><input id="fix-reason" maxLength={200} value={v.reason} onChange={(e) => setV({ ...v, reason: e.target.value })} /></Field>
+      <div className="actions"><button type="submit" className="btn primary">Correct it</button><button type="button" className="link-btn" onClick={onBack}>Back</button></div>
     </form>
   );
 }

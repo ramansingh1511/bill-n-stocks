@@ -144,3 +144,41 @@ test('the two missing screens: To pay, Add a bill (no stock); Add an old balance
     assert.equal((await ctx.owner.get('/api/stock/receipts')).body?.receipts?.length ?? 0, 0, 'no stock added');
   } finally { page?.close(); await ctx.srv.close(); }
 });
+
+test('fix 8 and Correct: taking an old balance off asks about money added for it later; Back changes nothing; Correct changes the day too', async () => {
+  const ctx = await shop();
+  let page;
+  try {
+    const sup = (await ctx.owner.post('/api/credit/accounts', { supplier: 'Sample Mills Ltd.' })).body.id;
+    assert.equal((await ctx.owner.post(`/api/credit/accounts/${sup}/opening`, { amount: '5000', day: '2026-12-01', requestKey: key() })).status, 201);
+    const item = (await ctx.owner.get(`/api/credit/accounts/${sup}`)).body.open[0].itemId;
+    ctx.srv.clock.advance(864e5);
+    assert.equal((await ctx.owner.post(`/api/credit/accounts/${sup}/payments`, { amount: '2000', how: 'bank', itemId: item, requestKey: key() })).status, 201);
+    page = await openPage(ctx.srv.base);
+    await signIn(page);
+    await page.go(`#credit-account/${sup}`);
+    await page.waitText('History');
+    const corrects = () => [...page.doc.querySelectorAll('button')].filter((b) => b.textContent === 'Correct');
+    // The old balance is the oldest line: the last Correct button.
+    corrects().at(-1).dispatchEvent(new page.w.MouseEvent('click', { bubbles: true }));
+    await page.waitText('Correct: Old balance');
+    await page.fill('Right amount (₹)', '0');
+    await page.fill('Why is it corrected?', 'Typed twice');
+    await page.click('Correct it');
+    await page.waitFor(() => page.dialogText()?.includes('was added for this later. Take it off too, or leave it on this account?'), 'asked');
+    await page.answer('Back');
+    await page.sleep(200);
+    assert.equal((await ctx.owner.get(`/api/credit/accounts/${sup}`)).body.account.balancePaise, 300000, 'Back: nothing changed');
+    // The payment's day corrected: the right line has the new day.
+    await page.click('Back');
+    corrects()[0].dispatchEvent(new page.w.MouseEvent('click', { bubbles: true }));
+    await page.waitText('Correct: Payment');
+    await page.fill('Day', '2026-12-24');
+    await page.fill('Why is it corrected?', 'Wrong day');
+    await page.click('Correct it');
+    await page.waitText('Corrected.');
+    const d = (await ctx.owner.get(`/api/credit/accounts/${sup}`)).body;
+    assert.equal(d.history.find((h) => h.kind === 'payment' && !h.undone).day, '2026-12-24');
+    assert.equal(d.account.balancePaise, 300000);
+  } finally { page?.close(); await ctx.srv.close(); }
+});
