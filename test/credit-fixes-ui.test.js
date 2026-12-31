@@ -182,3 +182,100 @@ test('fix 8 and Correct: taking an old balance off asks about money added for it
     assert.equal(d.account.balancePaise, 300000);
   } finally { page?.close(); await ctx.srv.close(); }
 });
+
+test('fix 2: Add stock forgets a "Yes, new money" when the supplier changes; the next supplier\'s own question comes', async () => {
+  const ctx = await shop();
+  let page;
+  try {
+    const money5 = async (name, extra) => {
+      const id = (await ctx.owner.post('/api/credit/accounts', { supplier: name })).body.id;
+      assert.equal((await ctx.owner.post(`/api/credit/accounts/${id}/opening`, { amount: '1000', day: '2026-12-24', requestKey: key() })).status, 201);
+      assert.equal((await ctx.owner.post(`/api/credit/accounts/${id}/payments`, { amount: String(1000 + extra), how: 'bank', requestKey: key(), okExtra: extra * 100 })).status, 201);
+      return id;
+    };
+    await money5('Alpha Mills', 5000);
+    const beta = await money5('Beta Mills', 3000);
+    page = await openPage(ctx.srv.base);
+    await signIn(page);
+    await page.go('#stock');
+    await page.click('Add stock');
+    await page.fill('Supplier (optional)', 'Alpha Mills');
+    await page.fill("Supplier's bill no. (optional)", 'A-1');
+    await page.fill('Bill date (optional)', '2026-12-20');
+    await page.fill("Supplier bill's total (₹), with GST (optional)", '3000');
+    await page.click('Paid in full');
+    await page.fill('Line 1 quantity', '1');
+    await page.click('Save stock');
+    await page.waitFor(() => page.dialogText()?.includes('already with this supplier'), 'Alpha asked');
+    await page.answer("It's new money");
+    await page.waitFor(() => page.dialogText()?.includes('The old balance'), 'then the old balance');
+    await page.answer('Cancel'); // not saved
+    await page.sleep(100);
+    await page.fill('Supplier (optional)', 'Beta Mills');
+    await page.fill("Supplier's bill no. (optional)", 'B-1');
+    await page.fill('Bill date (optional)', '2026-12-25');
+    await page.click('Save stock');
+    await page.waitFor(() => page.dialogText()?.includes('already with this supplier'), 'Beta\'s own question');
+    await page.answer('Back');
+    await page.sleep(100);
+    assert.equal((await ctx.owner.get(`/api/credit/accounts/${beta}`)).body.account.balancePaise, -300000, 'nothing saved for Beta');
+  } finally { page?.close(); await ctx.srv.close(); }
+});
+
+test('fix 4: New bill forgets "It\'s new money" when the total changes, and asks again', async () => {
+  const ctx = await shop();
+  let page;
+  try {
+    assert.equal((await ctx.owner.post('/api/invoices', { book: 'gst', clientKey: key(), customerId: ctx.cu.id, lines: [{ designId: ctx.p.designs[0].id, qty: '2' }], payment: { mode: 'credit', paid: '0', how: '' } })).status, 201);
+    const a = (await ctx.owner.get('/api/credit?side=in')).body.accounts[0].id;
+    assert.equal((await ctx.owner.post(`/api/credit/accounts/${a}/payments`, { amount: '6000', how: 'cash', requestKey: key(), okExtra: 500000 })).status, 201, '5,000 of theirs is here');
+    ctx.srv.clock.advance(2 * 864e5);
+    page = await openPage(ctx.srv.base);
+    await signIn(page);
+    await page.go('#new?book=gst');
+    await page.fill('Customer with GSTIN', ctx.cu.name.slice(0, 5));
+    await page.click(`${ctx.cu.name} · ${ctx.cu.gstin}`);
+    await page.select('Line 1 product', 'Gift Hamper');
+    await page.fill('Line 1 quantity', '2');
+    await page.click('Paid in full');
+    await page.click('Save bill');
+    await page.waitText('of theirs is already with you');
+    await page.click("It's new money");
+    await page.fill('Line 1 quantity', '3');
+    await page.click('Save bill');
+    await page.sleep(400);
+    await page.waitText('of theirs is already with you');
+    const n = (await ctx.owner.get('/api/invoices?book=gst&from=2026-12-01&to=2026-12-31')).body.invoices.length;
+    assert.equal(n, 1, 'not saved without being asked again');
+  } finally { page?.close(); await ctx.srv.close(); }
+});
+
+test('fix 5: after "Save without recording the payment", picking Some on credit again records the bill on the account', async () => {
+  const ctx = await shop();
+  let page;
+  try {
+    page = await openPage(ctx.srv.base);
+    await signIn(page);
+    await page.go('#new?book=gst');
+    await page.fill('Customer with GSTIN', ctx.cu.name.slice(0, 5));
+    await page.click(`${ctx.cu.name} · ${ctx.cu.gstin}`);
+    await page.select('Line 1 product', 'Gift Hamper');
+    await page.fill('Line 1 quantity', '2');
+    await page.click('Some on credit');
+    await page.fill('Paid now (₹)', '0');
+    const off = (on) => { const f = globalThis.fetch; globalThis.fetch = globalThis.__realFetch; return ctx.admin.put(`/api/admin/shops/${ctx.shop.code}/features/credit`, { on }).finally(() => { globalThis.fetch = f; }); };
+    assert.equal((await off(false)).status, 200);
+    await page.click('Save bill');
+    await page.waitText('Save without recording the payment');
+    await page.click('Save without recording the payment');
+    assert.equal((await off(true)).status, 200);
+    await page.click('Paid in full');
+    await page.click('Some on credit');
+    await page.fill('Paid now (₹)', '0');
+    await page.click('Save bill');
+    await page.waitFor(async () => true, 'a moment');
+    for (let i = 0; i < 30; i += 1) { if ((await ctx.owner.get('/api/invoices?book=gst&from=2026-12-01&to=2026-12-31')).body.invoices?.length) break; await page.sleep(100); }
+    const list = (await ctx.owner.get('/api/credit?side=in')).body;
+    assert.equal(list.totals.owedPaise, 100000, 'the account got the bill');
+  } finally { page?.close(); await ctx.srv.close(); }
+});
