@@ -77,7 +77,9 @@ export default function StockFile({ ctx }) {
   const forgetMoney = () => { setMoney(noMoney); moneyAnswers.current = {}; };
   // As on Add stock: "Did you mean", a known bill, the other year, and money paid to this supplier without a bill named.
   const billNow = w.bill || {};
-  const supCheck = useLoad(async () => (credit && billNow.supplier?.trim() ? post('/credit/supplier-bills/check', { supplier: billNow.supplier, billNo: billNow.billNo || '', billDate: /^\d{4}-\d{2}-\d{2}$/.test(billNow.billDate || '') ? billNow.billDate : undefined }) : null), [credit, billNow.supplier, billNow.billNo, billNow.billDate]);
+  const billKey = (b) => JSON.stringify([(b.supplier || '').trim(), (b.billNo || '').trim(), /^\d{4}-\d{2}-\d{2}$/.test(b.billDate || '') ? b.billDate : '']);
+  const supCheck = useLoad(async () => { const k = billKey(billNow); const r = credit && billNow.supplier?.trim() ? await post('/credit/supplier-bills/check', { supplier: billNow.supplier, billNo: billNow.billNo || '', billDate: /^\d{4}-\d{2}-\d{2}$/.test(billNow.billDate || '') ? billNow.billDate : undefined }) : null; return r && { ...r, forKey: k }; }, [credit, billNow.supplier, billNow.billNo, billNow.billDate]);
+  const moneyDone = (m) => { const t = parseRupees(String(m.total || '').trim()); if (!m.mode || t == null || t <= 0) return false; if (m.mode === 'full') return true; const p = parseRupees(String(m.paid || '').trim()); return String(m.paid || '').trim() !== '' && p != null && p <= t; };
   const moneyFor = (mm) => (credit && mm.total.trim() ? { money: { total: mm.total.trim(), mode: mm.mode, paid: mm.mode === 'full' ? '' : mm.paid, how: mm.how, ...moneyAnswers.current } } : {});
   const round = useRef(0);
   const alive = useRef(true);
@@ -207,9 +209,12 @@ export default function StockFile({ ctx }) {
         return;
       }
       if (current.repeats.file.length) { setError({ message: 'This file is already saved. Nothing was added.' }); return; }
-      if (credit && money_.total.trim() && !money_.mode) { setError({ message: 'Is the supplier\'s bill paid in full, or is some on credit?' }); return; }
+      // The check said this very bill is known, so its boxes are gone: half-typed money is left out, not asked about with no box to answer in.
+      let mm = money_;
+      if (credit && mm.total.trim() && supCheck.data?.known && supCheck.data.forKey === billKey(billNow) && !moneyDone(mm)) { forgetMoney(); mm = noMoney; }
+      if (credit && mm.total.trim() && !mm.mode) { setError({ message: 'Is the supplier\'s bill paid in full, or is some on credit?' }); return; }
       // The exact import, with the proof of its check, its key and a waiting mark, is kept before it is sent.
-      pending = { ...JSON.parse(bodyText), proof: current.proof, requestKey: newClientKey(), ...moneyFor(money_) }; // what was typed is always sent: the server decides whether the bill is known
+      pending = { ...JSON.parse(bodyText), proof: current.proof, requestKey: newClientKey(), ...moneyFor(mm) }; // what was typed is always sent: the server decides whether the bill is known
       const next = { ...w, pending };
       keep(me, next); setW(next);
     }
