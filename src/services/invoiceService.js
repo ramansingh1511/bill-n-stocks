@@ -387,7 +387,14 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       // (givenBack, paise), or found to be the same cash as on a later bill (sameAs). Done whenever it is sent and the
       // bill has an account, also if credit was switched off while the box was open. At the end of the same batch.
       let money = null;
-      if (answer && (await (await shopRepos(user.shopId)).db.get("SELECT 1 FROM bill_money WHERE invoice_id = ? AND state = 'account'", inv.id))) {
+      const onAccount = answer ? Boolean(await (await shopRepos(user.shopId)).db.get("SELECT 1 FROM bill_money WHERE invoice_id = ? AND state = 'account'", inv.id)) : false;
+      // The box asked about money on an account, but the bill is on none now (taken off a moment ago, here or on another
+      // device): "Given back" would be told as saved when nothing is. Asked again, with 0 (agency's last look, point 2).
+      const seen0 = body.seenPaid;
+      if (answer && !onAccount && (['back', 'other', 'same'].includes(answer) || (seen0 !== undefined && seen0 !== null && seen0 > 0))) {
+        throw conflict('give_back_changed', 'What was paid on this bill changed a moment ago. Look at the figure again.', { paidPaise: 0 });
+      }
+      if (answer && onAccount) {
         const { db } = await shopRepos(user.shopId);
         money = await CR.cancelMoney(db, { shopId: user.shopId, invoiceId: inv.id });
         // The figure the box showed, when it sent one: changed meanwhile (a payment corrected on another device), asked again.

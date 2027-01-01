@@ -193,7 +193,9 @@ function AddBill({ onBack }) {
     if (!v.mode) { setErr({ message: 'Is the bill paid in full, or is some on credit?' }); return; }
     await save('/credit/supplier-bills', { supplier: v.supplier.trim(), billNo: v.billNo.trim(), billDate: v.billDate || undefined, total: v.total.trim(), mode: v.mode, paid: v.mode === 'full' ? '' : (v.paid.trim() || '0'), how: v.how }, confirm, {
       setErr, reload: async () => {}, onRepeat: () => setV(empty),
-      onSaved: async () => { const a = await post('/credit/accounts', { supplier: v.supplier.trim() }); go(`credit-account/${a.id}`); },
+      onSaved: async () => {
+        try { const a = await post('/credit/accounts', { supplier: v.supplier.trim() }); go(`credit-account/${a.id}`); } catch { setV(empty); setErr({ message: `The bill is saved. Its supplier's account didn't open: find ${v.supplier.trim()} under To pay.` }); }
+      },
     });
   };
   return (
