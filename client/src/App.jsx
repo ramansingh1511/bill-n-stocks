@@ -4,7 +4,7 @@ import { DialogProvider, anyUnsaved, clearLeaveGuard, guardActive, okToLeave, us
 import { get, post, setSignedOutHandler } from './api.js';
 import Login, { ChangePassword } from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
-import NewBill from './pages/NewBill.jsx';
+import NewBill, { EditBill } from './pages/NewBill.jsx';
 import BillView from './pages/BillView.jsx';
 import Bills from './pages/Bills.jsx';
 import Customers from './pages/Customers.jsx';
@@ -173,6 +173,7 @@ function Shell() {
   else if (isAdmin) body = <AdminShops arg={page === 'shops' ? arg : undefined} />;
   else if (page === 'new') body = <NewBill ctx={ctx} />;
   else if (page === 'bill' && arg) body = <BillView ctx={ctx} id={arg} />;
+  else if (page === 'edit-bill' && arg) body = <EditBill key={arg} ctx={ctx} id={arg} />;
   else if (page === 'bills') body = <Bills ctx={ctx} />;
   else if (page === 'customers') body = <Customers ctx={ctx} />;
   else if (page === 'stock') body = <Stock ctx={ctx} />;
@@ -205,7 +206,7 @@ function Shell() {
         <div className="brand-side">{me.shop?.name || 'Shop Billing'}</div>
         {me.shop && <div className="shop-code">Shop ID {me.shop.code}</div>}
         {nav.map(([k, label]) => (
-          <a key={k} href={`#${k}`} className={current === k || (k === 'bills' && current === 'bill') || (k === 'stock' && current === 'product') || (k === 'credit' && current.startsWith('credit')) ? 'active' : ''}>{label}</a>
+          <a key={k} href={`#${k}`} className={current === k || (k === 'bills' && (current === 'bill' || current === 'edit-bill')) || (k === 'stock' && current === 'product') || (k === 'credit' && current.startsWith('credit')) ? 'active' : ''}>{label}</a>
         ))}
         <div className="grow" />
         <div className="who">{me.user.name} · {me.user.role === 'platform_admin' ? 'Admin' : me.user.role === 'owner' ? 'Owner' : 'Staff'}</div>

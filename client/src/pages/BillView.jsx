@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { get, post } from '../api.js';
 import { hashQuery } from '../App.jsx';
 import { formatQty, parseRupees } from '../../../shared/gst.js';
-import { BackButton, ErrorBox, OkBox, StatusTag, useLoad } from '../ui.jsx';
+import { dayOf, printDate } from '../../../shared/dates.js';
+import { BackButton, ErrorBox, OkBox, StatusTag, todayIso, useLoad } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
 import StandardLayout from '../bill/StandardLayout.jsx';
 import BillWhatsApp from './BillWhatsApp.jsx';
@@ -71,11 +72,38 @@ function stockSummary(items) {
   return parts.length > 3 ? `${parts.slice(0, 3).join(', ')} and ${parts.length - 3} more ${parts.length - 3 === 1 ? 'line' : 'lines'}` : parts.join(', ');
 }
 
+/** Why Edit is not offered on a saved bill, or null when it is. */
+export function editBlock(inv, today) {
+  if (inv.date.slice(0, 7) !== today.slice(0, 7)) return 'This bill is from an earlier month, so it may already be in a filed GST return and can\'t be changed here. For goods added, make a new bill.';
+  if (inv.meta?.irn) return 'This bill has an e-invoice number (IRN), which can\'t be changed. To change it, cancel the e-invoice and this bill, then make a new bill.';
+  return null;
+}
+
+/** "Changed 2 times": each earlier version, who changed it, when and why, and its total then. */
+function Changes({ inv }) {
+  const { data, error } = useLoad(() => (inv.version > 1 ? get(`/invoices/${inv.id}/revisions`) : Promise.resolve({ revisions: [] })), [inv.id, inv.version]);
+  if (inv.version <= 1) return null;
+  const list = data?.revisions || [];
+  return (
+    <details className="card bill-changes no-print">
+      <summary>Changed {inv.version - 1 === 1 ? 'once' : `${inv.version - 1} times`}. Last on {printDate(dayOf(inv.editedAt))}{inv.editedByName ? ` by ${inv.editedByName}` : ''}.</summary>
+      {error && <p className="bad small">The earlier versions could not be loaded. {error.message}</p>}
+      <ul>{list.map((r) => (
+        <li key={r.version}>{printDate(dayOf(r.at))}, {new Date(r.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} by {r.userName}: {r.reason}.
+          {' '}Before: {fmt(r.totalBeforePaise)}, {stockSummary(r.before.items)}{r.before.buyer?.name && r.before.buyer.name !== inv.buyer.name ? `, to ${r.before.buyer.name}` : ''}. After: {fmt(r.totalAfterPaise)}.</li>
+      ))}</ul>
+    </details>
+  );
+}
+
 export default function BillView({ ctx, id }) {
   const { data: inv, error, reload } = useLoad(() => get(`/invoices/${id}`), [id]);
   const confirm = useConfirm();
   const [err, setErr] = useState(null);
   const [justSaved, setJustSaved] = useState(() => Boolean(hashQuery().get('saved')));
+  const [justEdited, setJustEdited] = useState(() => Boolean(hashQuery().get('edited')));
+  const [editNote, setEditNote] = useState('');
+  const edit = () => { const why = editBlock(inv, todayIso()); if (why) { setEditNote(why); return; } window.location.hash = `#edit-bill/${inv.id}`; };
   const [done, setDone] = useState('');
   const canCancel = ctx.isOwner || ctx.me.flags?.staff_can_cancel;
   const Layout = LAYOUTS[ctx.me.shop?.invoiceLayout] || StandardLayout;
@@ -107,11 +135,24 @@ export default function BillView({ ctx, id }) {
         <div className="actions">
           <button type="button" className="btn primary" onClick={() => window.print()}>Print or save as PDF</button>
           <a className="btn" href={`#new?book=${inv.book}`}>New bill</a>
+          {inv.status === 'saved' && canCancel && <button type="button" className="btn" onClick={edit}>Edit bill</button>}
           {inv.status === 'saved' && canCancel && <button type="button" className="btn danger" onClick={cancel}>Cancel bill</button>}
         </div>
       </div>
-      <div className="no-print"><ErrorBox error={err} /><OkBox show={Boolean(done)}>{done}</OkBox></div>
-      {inv.status === 'saved' && !canCancel && <p className="hint no-print">Wrong bill? Ask the shop owner to cancel it: only the owner can cancel bills in this shop. A cancelled bill puts its stock back.</p>}
+      <div className="no-print"><ErrorBox error={err} /><OkBox show={Boolean(done)}>{done}</OkBox>
+        {editNote && <p className="notice warn" role="status">{editNote}</p>}</div>
+      {justEdited && inv.status === 'saved' && (
+        <section className="saved-box no-print" role="status" aria-live="polite">
+          <div>
+            <div className="saved-title">✓ Bill {inv.number} changed</div>
+            <div>It keeps its number and date. It now has {stockSummary(inv.items)}, and the stock is updated to match.</div>
+          </div>
+          <div className="actions"><button type="button" className="btn primary" onClick={() => window.print()}>Print</button>
+            <button type="button" className="btn" onClick={() => setJustEdited(false)}>OK</button></div>
+        </section>
+      )}
+      <Changes inv={inv} />
+      {inv.status === 'saved' && !canCancel && <p className="hint no-print">Wrong bill? Ask the shop owner to change or cancel it: only the owner can in this shop. A cancelled bill puts its stock back.</p>}
       {justSaved && inv.status === 'saved' && (
         <section className="saved-box no-print" role="status" aria-live="polite">
           <div>

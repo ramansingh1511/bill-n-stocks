@@ -5,6 +5,7 @@
 import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dayOf } from '../../shared/dates.js';
 import { STATE_CODES, billLines, billTitle, formatPaise, formatQty, printedRate, rupeesInWords } from '../../shared/gst.js';
 
 const FONTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'assets', 'fonts');
@@ -83,7 +84,7 @@ export function renderBillPdf(inv, { compress = true } = {}) {
     y += write(line, M, y, { width: 330 });
   }
   let ry = M + 18;
-  for (const [k, v] of [['Bill no.', inv.number], ['Date', inv.date.split('-').reverse().join('-')], ...Object.entries(inv.meta || {}).slice(0, 6).map(([mk, mv]) => [META[mk] || mk, mv])]) {
+  for (const [k, v] of [['Bill no.', inv.number], ['Date', inv.date.split('-').reverse().join('-')], ...(inv.editedAt ? [['Revised on', dayOf(inv.editedAt).split('-').reverse().join('-')]] : []), ...Object.entries(inv.meta || {}).slice(0, 6).map(([mk, mv]) => [META[mk] || mk, mv])]) {
     write(`${k}: ${v}`, 380, ry, { width: W - M - 380 }); ry += 13;
   }
   y = Math.max(y, ry) + 8;
