@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { get, post } from '../api.js';
 import { hashQuery } from '../App.jsx';
 import { formatQty, parseRupees } from '../../../shared/gst.js';
@@ -83,6 +83,7 @@ export default function BillView({ ctx, id }) {
   const creditOn = Boolean(ctx.me.credit);
   const money = useLoad(async () => (creditOn ? get(`/invoices/${id}/money`).catch(() => null) : null), [id, creditOn]);
   const [cancelBox, setCancelBox] = useState(false);
+  useEffect(() => { setCancelBox(false); }, [id]); // another bill: the Cancel box of the last one never stays open
   async function cancel() {
     // Money was paid on it: the Cancel box asks what happened to that money (credit).
     const m = creditOn ? await get(`/invoices/${id}/money`).catch(() => null) : null;
@@ -125,7 +126,7 @@ export default function BillView({ ctx, id }) {
       )}
       {ctx.isOwner && ctx.me.warehouses && <BillPlaces inv={inv} />}
       {creditOn && cancelBox && <CancelMoney inv={inv} m={cancelBox} onClose={() => setCancelBox(false)} onDone={(t) => { setCancelBox(false); setDone(t); reload(); money.reload(); }} />}
-      {creditOn && money.data && (ctx.isOwner || ctx.me.credit?.staff) && <BillMoney ctx={ctx} inv={inv} m={money.data} reload={money.reload} />}
+      {creditOn && money.data && (ctx.isOwner || ctx.me.credit?.staff) && <BillMoney key={inv.id} ctx={ctx} inv={inv} m={money.data} reload={money.reload} />}
       <BillWhatsApp ctx={ctx} inv={inv} />
       <p className="hint only-phone no-print">The bill is A4 size. Swipe sideways inside it to see all of it, or use Print to save it as a PDF.</p>
       <div className="bill-scroll"><Layout inv={inv} /></div>

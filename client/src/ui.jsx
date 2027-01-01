@@ -133,7 +133,8 @@ export function useForm(initial, checks = {}, { onConflict } = {}) {
   return { values, setValues, set, setValue, blur, errors, error, busy, submit, setError, dirty };
 }
 
-export const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+// The test pages set window.__today to the test server's own day; a real browser never has it.
+export const todayIso = () => (typeof window !== 'undefined' && window.__today) || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 export const monthStart = () => `${todayIso().slice(0, 8)}01`;
 export const when = (ms) => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 

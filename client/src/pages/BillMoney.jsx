@@ -17,12 +17,19 @@ export default function BillMoney({ ctx, inv, m, reload }) {
     if (paid === null || paid === false) return;
     await save(`/invoices/${inv.id}/money`, { paid: String(paid).trim(), how: 'cash' }, confirm, { onSaved: () => { setOk('Recorded.'); reload(); }, setErr, reload });
   };
+  // Recorded by mistake (it was paid at the counter, or on the wrong customer): taken off, with its money typed together with it. Asked first.
+  const takeOff = async () => {
+    const reason = await confirm({ title: `Take ${inv.number} off the account?`, body: 'The bill stays as it is. Its amount, and the money recorded with it, come off the customer\'s account, and its payment shows as not recorded. Why?', confirmLabel: 'Take it off', input: { label: 'Reason' }, danger: true });
+    if (!reason) return;
+    await save(`/invoices/${inv.id}/money/undo`, { reason }, confirm, { onSaved: () => { setOk('Taken off the account. Its payment shows as not recorded.'); reload(); }, setErr, reload });
+  };
   return (
     <section className="card bill-money no-print">
       <ErrorBox error={err} />
       {ok && <div className="ok" role="status">{ok}</div>}
       {m.state === 'account' && !m.cancelled && typeof m.owedPaise === 'number' && <p>{m.owedPaise > 0 ? <><b>{money(m.owedPaise)} still owed</b> · {money(m.paidPaise)} paid{m.letOffPaise ? ` · ${money(m.letOffPaise)} let off` : ''}.</> : <>Paid in full: {money(m.paidPaise)}{m.letOffPaise ? `, ${money(m.letOffPaise)} let off` : ''}.</>}
-        {m.accountId && <> <a className="btn small" href={`#credit-account/${m.accountId}?pay=1`}>Add payment</a></>}</p>}
+        {m.accountId && <> <a className="btn small" href={`#credit-account/${m.accountId}?pay=1`}>Add payment</a></>}
+        {ctx.isOwner && m.accountId && m.recordedLater && <> <button type="button" className="link-btn" onClick={takeOff}>Take it off the account</button></>}</p>}
       {m.state === 'account' && m.cancelled && <p>Cancelled. {m.givenBackPaise ? `${money(m.givenBackPaise)} given back.` : m.paidPaise ? `${money(m.paidPaise)} was paid on it.` : ''}</p>}
       {m.state === 'counter' && <p>Paid in full at the counter.{ctx.isOwner && !m.cancelled && !onCredit && <> <button type="button" className="btn small" onClick={() => setOnCredit(true)}>This was on credit</button></>}</p>}
       {m.state === 'counter' && onCredit && <OnCredit inv={inv} total={m.totalPaise} save={save} confirm={confirm} setErr={setErr} reload={reload} onSaved={() => { setOnCredit(false); setOk('Saved on the customer\'s account. The bill keeps the name typed on it.'); reload(); }} onBack={() => setOnCredit(false)} />}

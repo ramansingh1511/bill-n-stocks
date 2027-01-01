@@ -172,7 +172,7 @@ function Shell() {
   if (page === 'password') body = <ChangePassword user={me.user} onDone={(m) => { setFlash(m || ''); go(''); }} />;
   else if (isAdmin) body = <AdminShops arg={page === 'shops' ? arg : undefined} />;
   else if (page === 'new') body = <NewBill ctx={ctx} />;
-  else if (page === 'bill' && arg) body = <BillView key={arg} ctx={ctx} id={arg} />;
+  else if (page === 'bill' && arg) body = <BillView ctx={ctx} id={arg} />;
   else if (page === 'bills') body = <Bills ctx={ctx} />;
   else if (page === 'customers') body = <Customers ctx={ctx} />;
   else if (page === 'stock') body = <Stock ctx={ctx} />;

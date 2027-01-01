@@ -653,7 +653,7 @@ export default function NewBill({ ctx }) {
       <fieldset disabled={waiting} className="plain bill-form">
       <div className="card grid3">
         <div>
-          <CustomerPicker shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName}
+          <CustomerPicker credit={creditOn} shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName}
             setPending={setCustomerPending} />
           <Field label="Mobile number (optional)" id="buyer-phone" hint="Prints on the bill." error={error?.fields?.buyerPhone}>
             <input id="buyer-phone" type="tel" inputMode="tel" autoComplete="off" placeholder={EXAMPLES.mobile} value={buyerPhone} onChange={(e) => { setBuyerPhone(e.target.value); setPhoneTyped(true); }} />
@@ -751,14 +751,15 @@ export default function NewBill({ ctx }) {
         </div>
       </div>
       <div className="phone-bar no-print" aria-hidden="false">
-        <div><div className="small muted">Total</div><b>{money(preview.sums.totalPaise)}</b></div>
+        <div><div className="small muted">Total</div><b>{money(preview.sums.totalPaise)}</b>
+          {creditOn && customer && pay.mode === 'credit' && (() => { const p = parseRupees(String(pay.paid ?? '').trim()); const c = p == null ? null : preview.sums.totalPaise - p; return c != null && c > 0 ? <div className="small on-credit-bar">{money(c)} on credit</div> : null; })()}</div>
         <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : waiting ? 'Save bill again' : 'Save bill'}</button>
       </div>
     </div>
   );
 }
 
-function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, setBuyerName, setPending }) {
+function CustomerPicker({ credit = false, shopState, book, customer, setCustomer, buyerName, setBuyerName, setPending }) {
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
   const [addingText, setAddingText] = useState(false); // something typed in "Add new customer"
@@ -780,7 +781,7 @@ function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, set
       <input id="cust" placeholder={book === 'gst' ? 'Search name or GSTIN' : 'Or search saved customers'} value={q} onChange={(e) => setQ(e.target.value)} />
       {q && found.data && (
         <ul className="pick-list">
-          {found.data.customers.slice(0, 8).map((c) => <li key={c.id}><button type="button" onClick={() => pick(c)}>{c.name}{c.gstin ? ` · ${c.gstin}` : ''}</button></li>)}
+          {found.data.customers.slice(0, 8).map((c) => <li key={c.id}><button type="button" onClick={() => pick(c)}>{c.name}{c.gstin ? ` · ${c.gstin}` : ''}{credit && (c.phone || c.city) ? <span className="muted">{` · ${[c.phone, c.city].filter(Boolean).join(' · ')}`}</span> : null}</button></li>)}
           {!found.data.customers.length && <li className="muted">No match.</li>}
         </ul>
       )}

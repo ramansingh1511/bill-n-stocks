@@ -15,6 +15,7 @@ export { gstinCheckChar } from '../shared/validate.js';
 /** A real HTTP server on a random port: memory main database, shop databases as temporary files, fake clock. */
 export async function startServer({ now = Date.UTC(2026, 11, 25, 6, 30), env = {}, openShopDb, mainUrl = ':memory:', log } = {}) {
   const clock = { t: now, now() { return this.t; }, advance(ms) { this.t += ms; } };
+  globalThis.__testClock = clock; // pages opened in the tests take their "today" from it, not from the real date
   const config = loadConfig({ SCRYPT_N: '1024', LOG_SLOW_MS: '-1', LOG_SUMMARY_MINUTES: '0', ...env });
   const db = await openDatabase(mainUrl, { kind: 'main' });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'billing-test-'));

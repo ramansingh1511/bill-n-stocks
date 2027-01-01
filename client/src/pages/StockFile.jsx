@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { ApiError, get, newClientKey } from '../api.js';
+import { ApiError, get, newClientKey, post } from '../api.js';
 import { go } from '../App.jsx';
-import { BackButton, ErrorBox, Segmented, money, plural, qty, todayIso } from '../ui.jsx';
+import { BackButton, ErrorBox, PaidAhead, Segmented, money, plural, qty, todayIso, useLoad } from '../ui.jsx';
 import { PlacePick, usualOf } from '../places.jsx';
 import { useConfirm } from '../dialog.jsx';
 import { GST_RATES_BP, formatRate, parseRupees, withGst } from '../../../shared/gst.js';
@@ -75,6 +75,9 @@ export default function StockFile({ ctx }) {
   const forFile = useRef(w.rowsKey);
   useEffect(() => { if (forFile.current !== w.rowsKey) { forFile.current = w.rowsKey; setMoney(noMoney); moneyAnswers.current = {}; } }, [w.rowsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const forgetMoney = () => { setMoney(noMoney); moneyAnswers.current = {}; };
+  // As on Add stock: "Did you mean", a known bill, the other year, and money paid to this supplier without a bill named.
+  const billNow = w.bill || {};
+  const supCheck = useLoad(async () => (credit && billNow.supplier?.trim() ? post('/credit/supplier-bills/check', { supplier: billNow.supplier, billNo: billNow.billNo || '', billDate: /^\d{4}-\d{2}-\d{2}$/.test(billNow.billDate || '') ? billNow.billDate : undefined }) : null), [credit, billNow.supplier, billNow.billNo, billNow.billDate]);
   const moneyFor = (mm) => (credit && mm.total.trim() ? { money: { total: mm.total.trim(), mode: mm.mode, paid: mm.mode === 'full' ? '' : mm.paid, how: mm.how, ...moneyAnswers.current } } : {});
   const round = useRef(0);
   const alive = useRef(true);
@@ -206,7 +209,7 @@ export default function StockFile({ ctx }) {
       if (current.repeats.file.length) { setError({ message: 'This file is already saved. Nothing was added.' }); return; }
       if (credit && money_.total.trim() && !money_.mode) { setError({ message: 'Is the supplier\'s bill paid in full, or is some on credit?' }); return; }
       // The exact import, with the proof of its check, its key and a waiting mark, is kept before it is sent.
-      pending = { ...JSON.parse(bodyText), proof: current.proof, requestKey: newClientKey(), ...moneyFor(money_) };
+      pending = { ...JSON.parse(bodyText), proof: current.proof, requestKey: newClientKey(), ...(supCheck.data?.known ? {} : moneyFor(money_)) };
       const next = { ...w, pending };
       keep(me, next); setW(next);
     }
@@ -366,9 +369,13 @@ export default function StockFile({ ctx }) {
               <p className="small muted">Stock you already had, with no bill? Leave these empty.</p>
               {credit && (
                 <div className="import-money">
+                  {supCheck.data?.near?.length > 0 && <p className="small">Did you mean {supCheck.data.near.join(' or ')}?</p>}
+                  {supCheck.data?.known && <p className="small">This bill's total{supCheck.data.totalPaise != null ? `, ${money(supCheck.data.totalPaise)},` : ''} is already recorded, so it isn't asked again.</p>}
+                  {supCheck.data?.otherYear && <p className="small">Is this the bill of {supCheck.data.otherYear.day}? Bill {supCheck.data.otherYear.billNo} is known in the other year.</p>}
                   <label className="field"><span>Supplier bill's total (₹), with GST (optional)</span><input aria-label="Supplier bill's total (₹), with GST (optional)" inputMode="decimal" disabled={!shown} value={money_.total} onChange={(e) => setMoney({ ...money_, total: e.target.value })} /></label>
                   {money_.total.trim() && <Segmented label="Supplier bill paid" value={money_.mode} onChange={(m) => setMoney({ ...money_, mode: m })} options={[['full', 'Paid in full'], ['credit', 'Some on credit']]} />}
                   {money_.total.trim() && money_.mode === 'credit' && <label className="field"><span>Paid now (₹)</span><input aria-label="Paid now (₹)" inputMode="decimal" value={money_.paid} onChange={(e) => setMoney({ ...money_, paid: e.target.value })} /></label>}
+                  {money_.total.trim() && money_.mode && (money_.mode === 'full' || parseRupees(money_.paid || '0') > 0) && <PaidAhead list={supCheck.data?.ahead} />}
                   {money_.total.trim() && money_.mode && <Segmented label="How paid" value={money_.how} onChange={(how) => setMoney({ ...money_, how })} options={[['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']]} />}
                 </div>
               )}

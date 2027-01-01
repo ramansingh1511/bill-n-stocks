@@ -132,7 +132,7 @@ export default function CreditAccount({ ctx, id }) {
           <div className="card">
             <h2>History</h2>
             <table className="list"><thead><tr><th>Day</th><th>What</th><th className="num">Amount</th><th className="num">Owed after</th><th /></tr></thead>
-              <tbody>{history.map((h) => (
+              <tbody>{[...history, ...older].map((h) => (
                 <tr key={h.id} className={h.undone ? 'undone' : ''}>
                   <td>{dayText(h.day)}</td>
                   <td>{h.withBill && h.kind === 'payment' ? 'Paid with the bill' : KIND[h.kind] || h.kind}{h.number ? ` ${h.number}` : ''}{h.how ? `, ${HOW[h.how] || h.how}` : ''}{h.note ? <div className="small muted">{h.note}</div> : null}{h.by ? <div className="small muted">by {h.by}</div> : null}</td>
@@ -141,7 +141,6 @@ export default function CreditAccount({ ctx, id }) {
                   <td>{isOwner && !h.undone && CORRECTABLE.includes(h.kind) && <button type="button" className="btn small" onClick={() => correct(h)}>Correct</button>}</td>
                 </tr>
               ))}</tbody></table>
-            {older.map((h) => <p key={h.id} className={`small row-line${h.undone ? ' undone' : ''}`}><span>{dayText(h.day)}</span> <span>{KIND[h.kind] || h.kind}{h.number ? ` ${h.number}` : ''}</span><span className="num">{h.amountPaise < 0 ? `− ${money(-h.amountPaise)}` : money(h.amountPaise)}</span></p>)}
             {(olderNext ?? acc.data.next) && <button type="button" className="link-btn" onClick={async () => { const r = await get(`/credit/accounts/${id}?before=${encodeURIComponent(olderNext ?? acc.data.next)}`); setOlder((x) => [...x, ...r.history]); setOlderNext(r.next || ''); }}>Show more</button>}
           </div>
         </div>

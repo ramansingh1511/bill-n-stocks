@@ -408,3 +408,4 @@ tr.undone td:last-child { text-decoration: none; }
   .big-figure { font-size: 28px; }
 }
 .credit-account .row-line.undone { color: #9aa5b1; text-decoration: line-through; }
+.on-credit-bar { color: var(--warn); font-weight: 600; }

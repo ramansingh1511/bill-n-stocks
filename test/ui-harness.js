@@ -34,6 +34,8 @@ export async function openPage(base) {
   w.print = () => { w.__printed = true; };
   w.prompt = () => null;
   w.scrollTo = () => {};
+  // The page's "today" is the test server's day (its fake clock), so lists and date boxes don't depend on the real date.
+  Object.defineProperty(w, '__today', { get: () => (globalThis.__testClock ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(globalThis.__testClock.now())) : undefined) });
   const pageFetch = async (url, opts = {}) => {
     const u = new URL(url, `${base}/`);
     const headers = { ...(opts.headers || {}), origin: base };

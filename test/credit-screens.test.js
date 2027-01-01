@@ -21,6 +21,12 @@ async function signIn(page, username = 'owner1') {
   await page.waitText('Sign in'); await page.fill('Username', username); await page.fill('Password', NEW_PW); await page.click('Sign in');
 }
 
+/** Taps the customer in New bill's search list (with credit on, the mobile and city follow the name). */
+async function pickCustomer(page, cu) {
+  const b = await page.waitFor(() => [...page.doc.querySelectorAll('.pick-list button')].find((x) => x.textContent.startsWith(`${cu.name} · ${cu.gstin}`)), 'the customer');
+  b.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true })); await page.sleep(20);
+}
+
 test('the administrator switches credit on and off in the admin page, asked first, and sees counts only', async () => {
   const ctx = await shop({ on: false });
   let page;
@@ -107,7 +113,7 @@ test('agency A on the page: money paid today without a bill named is a line besi
     void k;
     await page.go('#new?book=gst');
     await page.fill('Customer with GSTIN', ctx.cu.name.slice(0, 5));
-    await page.click(`${ctx.cu.name} · ${ctx.cu.gstin}`);
+    await pickCustomer(page, ctx.cu);
     await page.waitText('already owes');
     await page.click('Paid in full');
     // "today" by the device's own clock; the test server's clock is 25 Dec.
