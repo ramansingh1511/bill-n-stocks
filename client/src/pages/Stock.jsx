@@ -102,7 +102,10 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
   const keepDrop = useRef(false); // the page itself emptied the money to save without it: the note stays
   useEffect(() => { answers.current = {}; if (keepDrop.current) keepDrop.current = false; else droppedMoney.current = 0; }, [head.supplier, head.billNo, head.billDate, money_.total, money_.mode, money_.paid]);
   const confirm = useConfirm();
-  const known = useLoad(async () => (credit && head.supplier.trim() ? post('/credit/supplier-bills/check', { supplier: head.supplier, billNo: head.billNo, billDate: head.billDate || undefined }) : null), [credit, head.supplier, head.billNo, head.billDate]);
+  const billKey = (h) => JSON.stringify([h.supplier.trim(), (h.billNo || '').trim(), h.billDate || '']);
+  const known = useLoad(async () => { const k = billKey(head); const r = credit && head.supplier.trim() ? await post('/credit/supplier-bills/check', { supplier: head.supplier, billNo: head.billNo, billDate: head.billDate || undefined }) : null; return r && { ...r, forKey: k }; }, [credit, head.supplier, head.billNo, head.billDate]);
+  /** Typed money that the server would refuse: nothing picked, the total mistyped, or Paid now empty or mistyped. */
+  const moneyDone = (m) => { const t = parseRupees(String(m.total || '').trim()); if (!m.mode || t == null || t <= 0) return false; if (m.mode === 'full') return true; const p = parseRupees(String(m.paid || '').trim()); return String(m.paid || '').trim() !== '' && p != null && p <= t; };
   // Warehouses: where the goods come into, starting on the usual one. Shown from the second warehouse on.
   const [into, setInto] = useState(() => usualOf(places || [])?.id || '');
   const firstLine = () => { const p = products.find((x) => x.id === productId); return { productId: p ? p.id : '', designId: p?.designs.length === 1 ? p.designs[0].id : '', qty: '', cost: '', serials: '' }; };
@@ -142,6 +145,8 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
     running.current = true; setBusy(true);
     try {
       // What was typed is always sent: the server decides whether the bill is known (agency's last look, point 1).
+      // The check said this very bill is known, so its boxes are gone: half-typed money is left out, as the server would do, not asked about with no box to answer in.
+      if (credit && mm.total.trim() && known.data?.known && known.data.forKey === billKey(hd) && !moneyDone(mm)) { const d = paidOf(mm); setMoney(noMoney); droppedMoney.current = d; keepDrop.current = d > 0; running.current = false; setBusy(false); save(noMoney, hd, d); return; }
       const typedTotal = credit && mm.total.trim();
       if (typedTotal && !mm.mode) { setErr({ message: 'Is the supplier\'s bill paid in full, or is some on credit?' }); return; }
       const moneyBody = typedTotal ? { money: { total: mm.total.trim(), mode: mm.mode, paid: mm.mode === 'full' ? '' : mm.paid, how: mm.how, ...answers.current } } : {};

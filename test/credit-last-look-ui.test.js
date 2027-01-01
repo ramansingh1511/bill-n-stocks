@@ -96,7 +96,7 @@ test('point 1, Stock from a file: a bill already recorded hides the money boxes'
     await signIn(page);
     await fileWith(page, 'Alpha Mills', 'K-1');
     await page.waitText('is already recorded, so it isn\'t asked again');
-    assert.equal(page.doc.querySelector('[aria-label="Supplier bill\'s total (₹), with GST (optional)"]'), null, 'no box to type money that would be left out');
+    assert.equal(Boolean(page.doc.querySelector('[aria-label="Supplier bill\'s total (₹), with GST (optional)"]')), false, 'no box to type money that would be left out');
   } finally { page?.close(); await ctx.srv.close(); }
 });
 
@@ -180,3 +180,60 @@ test('point 3: after correcting an older line, the history on the page is right 
     assert.ok([...page.doc.querySelectorAll('tbody tr.undone')].some((tr) => tr.textContent.includes('Payment') && tr.textContent.includes('₹105.00')), 'read again: the ₹105 line crossed out');
   } finally { page?.close(); await ctx.srv.close(); }
 });
+
+// The agency's final check: money half typed, then a bill number that is already recorded. The boxes go, and Save must not ask about them.
+const halfTyped = [
+  ['nothing picked', async () => {}],
+  ['Some on credit with Paid now empty', async (page) => { await page.click('Some on credit'); }],
+  ['Some on credit with Paid now mistyped', async (page) => { await page.click('Some on credit'); await page.fill('Paid now (₹)', '5O0'); }],
+];
+for (const [what, finish] of halfTyped) {
+  test(`final check, Add stock: total typed, ${what}, then a known bill number: the stock saves`, async () => {
+    const ctx = await shop();
+    let page;
+    try {
+      assert.equal((await stockIn(ctx, { billNo: 'K-1', billDate: '2026-12-20', money: { total: '2000', mode: 'credit', paid: '0', how: '' } })).status, 201);
+      page = await openPage(ctx.srv.base);
+      await signIn(page);
+      await page.go('#stock');
+      await page.click('Add stock');
+      await page.fill('Supplier (optional)', 'Alpha Mills');
+      await page.fill('Bill date (optional)', '2026-12-20');
+      await page.fill("Supplier bill's total (₹), with GST (optional)", '7000');
+      await finish(page);
+      await page.fill('Line 1 quantity', '1');
+      await page.fill("Supplier's bill no. (optional)", 'K-1');
+      await page.waitText('is already recorded, so it isn\'t asked again');
+      await page.click('Save stock');
+      await page.waitText('Is this another part of that bill?');
+      await page.click('Yes, another part');
+      await page.waitText('Saved.');
+      assert.equal(page.text().includes('paid in full, or is some on credit?'), false);
+      const d = await supplierAccount(ctx);
+      assert.equal(d.account.balancePaise, 200000, 'the known bill as it was: nothing added');
+    } finally { page?.close(); await ctx.srv.close(); }
+  });
+  test(`final check, Stock from a file: total typed, ${what}, then a known bill number: the stock saves`, async () => {
+    const ctx = await shop();
+    let page;
+    try {
+      assert.equal((await stockIn(ctx, { billNo: 'K-1', billDate: '2026-12-20', money: { total: '2000', mode: 'credit', paid: '0', how: '' } })).status, 201);
+      page = await openPage(ctx.srv.base);
+      await signIn(page);
+      await fileWith(page, 'Alpha Mills', 'N-0');
+      await page.fill("Supplier bill's total (₹), with GST (optional)", '7000');
+      await finish(page);
+      await page.fill('Bill no.', 'K-1'); await page.blur('Bill no.');
+      await page.waitText('is already recorded, so it isn\'t asked again');
+      for (let i = 0; i < 10 && !/#stock$/.test(page.w.location.hash); i += 1) {
+        const yes = [...page.doc.querySelectorAll('button')].find((b) => /Yes, another part|^Another part/.test(b.textContent));
+        if (yes) yes.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true }));
+        else await page.click('Save stock');
+        await page.sleep(500);
+      }
+      assert.equal(page.w.location.hash, '#stock', `saved, back on Stock: ${page.text().slice(page.text().indexOf("The supplier's bill"), page.text().indexOf("The supplier's bill") + 900)}`);
+      const d = await supplierAccount(ctx);
+      assert.equal(d.account.balancePaise, 200000, 'the known bill as it was: nothing added');
+    } finally { page?.close(); await ctx.srv.close(); }
+  });
+}
