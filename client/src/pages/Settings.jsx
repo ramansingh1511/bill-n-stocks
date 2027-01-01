@@ -15,7 +15,7 @@ const FLAGS = [
   ['allow_negative_stock', 'Allow negative stock', 'A sale saves even when stock shows zero'],
   ['line_discounts', 'Line discounts', 'A discount column on bill lines'],
   ['final_price_billing', 'Final price on New bill', 'You type what the customer pays. The app works out the GST in it. Starts with the next bill.'],
-  ['staff_can_cancel', 'Staff can cancel bills', 'Off means only owners can cancel'],
+  ['staff_can_cancel', 'Staff can cancel and change bills', 'Also lets staff change saved bills, prices included. Off means only owners can cancel or change them'],
   ['staff_see_costs', 'Staff see purchase costs', 'Off means only owners see what stock cost in product history'],
   ['low_stock_alerts', 'Low-stock alerts', 'Running-low products on the dashboard'],
 ];

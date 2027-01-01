@@ -27,7 +27,7 @@ function Dialog({ ask, onAnswer }) {
   const box = useRef(null);
   const cancelBtn = useRef(null);
   const inputRef = useRef(null);
-  const [value, setValue] = useState('');
+  const [value, setValue] = useState(ask.input?.value ?? '');
   const [error, setError] = useState('');
   useEffect(() => {
     const before = document.activeElement;

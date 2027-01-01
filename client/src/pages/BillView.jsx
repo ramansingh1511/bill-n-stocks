@@ -102,6 +102,7 @@ export default function BillView({ ctx, id }) {
   const [err, setErr] = useState(null);
   const [justSaved, setJustSaved] = useState(() => Boolean(hashQuery().get('saved')));
   const [justEdited, setJustEdited] = useState(() => Boolean(hashQuery().get('edited')));
+  const [unchanged] = useState(() => Boolean(hashQuery().get('unchanged')));
   const [editNote, setEditNote] = useState('');
   const edit = () => { const why = editBlock(inv, todayIso()); if (why) { setEditNote(why); return; } window.location.hash = `#edit-bill/${inv.id}`; };
   const [done, setDone] = useState('');
@@ -140,7 +141,8 @@ export default function BillView({ ctx, id }) {
         </div>
       </div>
       <div className="no-print"><ErrorBox error={err} /><OkBox show={Boolean(done)}>{done}</OkBox>
-        {editNote && <p className="notice warn" role="status">{editNote}</p>}</div>
+        {editNote && <p className="notice warn" role="status">{editNote}</p>}
+        {unchanged && <p className="notice" role="status">Nothing on the bill was changed, so it stays as it was.</p>}</div>
       {justEdited && inv.status === 'saved' && (
         <section className="saved-box no-print" role="status" aria-live="polite">
           <div>

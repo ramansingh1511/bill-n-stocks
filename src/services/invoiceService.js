@@ -99,7 +99,11 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       if (why) throw badRequest(`Mobile number: ${why}`, { fields: { buyerPhone: why } });
       buyer = { ...buyer, phone };
     }
-    const placeOfSupply = body.placeOfSupply && STATE_CODES[body.placeOfSupply] ? body.placeOfSupply : buyer.stateCode;
+    // An edit that keeps the bill's customer keeps the buyer's details as printed on it, even if the saved customer was
+    // changed since; only another customer brings their details (agency's check of Edit, point 6).
+    const sameBuyer = Boolean(old && customer && customer.rowId === old.customerRowId);
+    if (sameBuyer) buyer = { ...old.buyer, ...(body.buyerPhone !== undefined ? { phone: buyer.phone } : {}) };
+    const placeOfSupply = body.placeOfSupply && STATE_CODES[body.placeOfSupply] ? body.placeOfSupply : sameBuyer ? old.placeOfSupply : buyer.stateCode;
     const taxMode = taxModeFor({ book, nonGstMode: shop.nonGstMode, shopHasGstin: Boolean(shop.gstin), shopStateCode: shop.stateCode, placeOfSupplyCode: placeOfSupply });
 
     const lines = body.lines;
@@ -368,6 +372,10 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         throw conflict('edit_too_late', `Bill ${inv.number} is dated ${inv.date.split('-').reverse().join('-')}, in an earlier month, so it may already be in a filed GST return. It can't be changed here. For goods added, make a new bill. For a lower amount, cancel it and make a new one, or ask your accountant about a credit note.`);
       }
       if (inv.meta?.irn) throw conflict('edit_e_invoice', `Bill ${inv.number} has an e-invoice number (IRN), which can't be changed. Cancel the e-invoice on the e-invoice portal and this bill here, then make a new bill.`);
+      // A product switched between counted and serial numbers since the bill: its stock and pieces would disagree.
+      const kinds = inv.items.length ? await db.all(`SELECT v.id, p.track_serials, p.name FROM variants v JOIN products p ON p.id = v.product_id WHERE v.id IN (${inv.items.map(() => '?').join(',')})`, ...inv.items.map((it) => it.variantRowId)) : [];
+      const switched = inv.items.find((it) => { const k = kinds.find((r) => Number(r.id) === it.variantRowId); return k && (Number(k.track_serials) === 1) !== (it.serials.length > 0); });
+      if (switched) throw conflict('edit_product_changed', `${switched.description} was switched between counted stock and serial numbers after this bill, so the bill can't be changed here. Cancel it and make a new bill.`);
       const { customer, buyer, placeOfSupply, taxMode, note, variants, allUnitIds, prepared, lines } = await readBill({ user, body, book: inv.book, shop, flags, catalog, customers, old: inv });
       if ((taxMode === 'none') !== (inv.taxMode === 'none')) {
         throw conflict('edit_tax_changed', inv.taxMode === 'none' ? 'This bill was made without GST, and the shop\'s GST setting has changed since. Cancel it and make a new bill.' : 'This bill has GST, and the shop\'s GST setting has changed since. Cancel it and make a new bill.');
@@ -385,6 +393,10 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         igstPaise: sums.igstPaise, roundOffPaise: sums.roundOffPaise, totalPaise: sums.totalPaise, totalQtyMilli: sums.totalQtyMilli, meta, note,
       };
       const items = itemsOf(sums);
+      // Nothing changed: no new version, nothing written, "Revised on" not printed.
+      const shape = (x, its) => JSON.stringify([x.customerRowId ?? null, x.buyer, x.placeOfSupply, x.meta, x.note,
+        its.map((it) => [it.variantRowId, it.qtyMilli, it.ratePaise, it.rateIncludesTax ? 1 : 0, it.discountBp, it.serials.map((s) => s.id)])]);
+      if (shape(inv, inv.items) === shape(next, items)) return { invoice: publicInvoice(inv), replayed: false, unchanged: true };
 
       // Credit: the bill's account follows the new total and customer. Asked before saving: what the page must say.
       const money = await CR.editMoney(db, { shopId: user.shopId, invoiceId: inv.id });
@@ -392,27 +404,40 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       const totalChanged = sums.totalPaise !== inv.totalPaise;
       const customerChanged = (customer?.rowId ?? null) !== (inv.customerRowId ?? null);
       let creditStatements = [];
+      let paidNow = 0;
       if (money?.state === 'account' && (totalChanged || customerChanged)) {
         if (!customer) throw conflict('edit_needs_customer', `This bill is on ${inv.buyer.name}'s account. Keep a saved customer on it.`);
         if (!sums.totalPaise) throw conflict('edit_zero', 'A bill on a customer\'s account can\'t come to ₹0. Cancel it instead.');
         if (customerChanged && (money.meantPaise > 0 || money.letOffPaise > 0)) {
           throw conflict('edit_customer_money', `Money is recorded for this bill on ${inv.buyer.name}'s account, so it can't be moved to another customer here. Cancel the bill and make a new one for the right customer; the Cancel box asks what happens to the money.`);
         }
+        // More than before: paid now, or on credit? Asked, and the payment goes in with the change (agency's check, point 3).
+        const more = customerChanged ? 0 : sums.totalPaise - inv.totalPaise;
+        if (more > 0) {
+          if (body.paidNow === undefined || body.paidNow === null) throw conflict('edit_paid_now', `₹${formatPaise(more)} more: is it paid now, or on credit?`, { morePaise: more });
+          paidNow = parseRupees(String(body.paidNow).trim() || '0');
+          if (paidNow === null || paidNow < 0 || paidNow > more) throw badRequest(`Type what is paid now, from 0 to ₹${formatPaise(more)}.`, { fields: { paidNow: 'Check the amount.' } });
+          if (paidNow > 0 && !['cash', 'upi', 'bank'].includes(body.paidHow || 'cash')) throw badRequest('Pick cash, UPI or bank.');
+        }
         const may = mayOf(user, { flags, staffCredit });
-        if (!may.in && (customerChanged || sums.totalPaise > inv.totalPaise)) throw forbidden('Only the shop owner can raise what a customer owes on their account.');
+        if (!may.in && (customerChanged || more - paidNow > 0)) throw forbidden('Only the shop owner can give credit in this shop. Record what is paid now, or ask the owner.');
         if (money.letOffPaise > 0 && totalChanged) asks.push(`₹${formatPaise(money.letOffPaise)} let off on this bill is taken off, because its total changes. Let it off again on the account if you want to.`);
         if (money.meantPaise > sums.totalPaise) asks.push(`₹${formatPaise(money.meantPaise)} was paid for this bill, more than its new total of ₹${formatPaise(sums.totalPaise)}. The ₹${formatPaise(money.meantPaise - sums.totalPaise)} over stays on ${buyer.name}'s account as their money: it pays their other bills first, or you can give it back there.`);
         creditStatements = [CR.sinceGuard({ shopId: user.shopId, now, day: today, seen: money.last, customerRowId: money.customerRowId }),
-          ...CR.editBill({ shopId: user.shopId, invoiceId: inv.id, money, customerRowId: customer.rowId, totalPaise: sums.totalPaise, day: inv.date, reason, userId: user.id, userName: user.name, now })];
+          ...CR.editBill({ shopId: user.shopId, invoiceId: inv.id, money, customerRowId: customer.rowId, totalPaise: sums.totalPaise, day: inv.date, reason, userId: user.id, userName: user.name, now }),
+          ...(paidNow > 0 ? [CR.entry({ shopId: user.shopId, account: ['(SELECT id FROM accounts WHERE customer_id = ?)', customer.rowId], now, day: today, kind: 'payment', amountPaise: -paidNow, invoiceId: inv.id, how: body.paidHow || 'cash', note: 'Paid with the change to the bill', userId: user.id, userName: user.name })] : [])];
       }
-      if (money?.state === 'counter' && totalChanged) {
+      if (money?.state === 'counter' && totalChanged && features?.credit) {
         asks.push(sums.totalPaise > inv.totalPaise
           ? `This bill was paid in full. Take the ₹${formatPaise(sums.totalPaise - inv.totalPaise)} more from the customer: the new total is recorded as paid in full too.`
           : `This bill was paid in full. Give the ₹${formatPaise(inv.totalPaise - sums.totalPaise)} less back to the customer: the new total is recorded as paid in full too.`);
       }
       // Goods changed on a bill with an e-way bill: that one is for the goods as they were.
       const goods = (its) => its.map((x) => `${x.variantRowId}:${x.qtyMilli}`).sort().join(',');
-      if (inv.meta?.ewayBillNo && meta.ewayBillNo === inv.meta.ewayBillNo && goods(inv.items) !== goods(items)) asks.push(`This bill has e-way bill ${inv.meta.ewayBillNo}, made for the goods as they were. Update it on the e-way bill portal.`);
+      const eway = inv.meta?.ewayBillNo;
+      if (eway && meta.ewayBillNo === eway && (goods(inv.items) !== goods(items) || totalChanged || customerChanged || placeOfSupply !== inv.placeOfSupply)) {
+        asks.push(`This bill has e-way bill ${eway}. Its goods, value and customer can't be changed: cancel it on the e-way bill portal (allowed within 24 hours of making it) and make a new one for the changed bill.`);
+      }
       if (asks.length && body.okAsks !== asks.join('\n')) throw conflict('edit_asks', asks.join(' '), { asks });
 
       // Stock: the difference per design; pieces taken off go back in stock, pieces added are sold.
@@ -440,14 +465,29 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       }
       for (const u of backUnits) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: u.rowId, status: 'in_stock', invoiceId: null }));
       for (const l of sums.lines) for (const x of l.serials) if (!x.ours) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: x.rowId, status: 'sold', invoiceId: inv.id }));
-      // Warehouses: the goods go back where they left, and the bill's goods go out again, as on a new bill.
+      // Warehouses: only what changed moves. Goods that stay on the bill stay where they left from; a bill saved before the
+      // record began counts as sent from the first place (agency's check of Edit, point 1).
       if (features?.warehouses) {
+        const { places: P } = await shopRepos(user.shopId);
+        const all = (await P.all(user.shopId)).filter((x) => x.state === 'open');
+        const first = all.find((x) => x.isFirst); const usual = all.find((x) => x.isUsual) || first;
+        const placeOf = (id) => (id ? all.find((x) => x.id === id) || first : usual);
         const billPlace = W.cleanPlaceId(body.placeId);
-        const linePlaces = lines.map((l) => W.cleanPlaceId(l.placeId));
-        statements.push(...W.cancel({ shopId: user.shopId, invoiceId: inv.id, note: stockNote, userId: user.id, userName: user.name, now }));
-        statements.push(...W.sale({ shopId: user.shopId, invoiceId: inv.id, placeId: billPlace, userId: user.id, userName: user.name, now,
-          lines: sums.lines.map((l, i) => ({ productRowId: l.productRowId, variantRowId: l.variantRowId, qtyMilli: l.qtyMilli, placeId: linePlaces[i],
-            unitRowIds: l.serials.length ? l.serials.map((x) => x.rowId) : undefined })) }));
+        const had = await P.hasRecord(user.shopId, inv.id);
+        const have = new Map(); // `${variantRowId}|${placeId}` -> out now
+        const add = (m, v, pid, q) => { const k = `${v}|${pid}`; m.set(k, (m.get(k) || 0) + q); };
+        const productOf = new Map([...inv.items, ...sums.lines].map((x) => [x.variantRowId, x.productRowId]));
+        if (had) for (const r of await P.outOnBill(user.shopId, inv.id)) add(have, r.variantRowId, r.open ? r.placeId : first?.id, r.qtyMilli);
+        else if (first) for (const it of inv.items) if (!it.serials.length) add(have, it.variantRowId, first.id, it.qtyMilli);
+        const want = new Map();
+        sums.lines.forEach((l, i) => { if (!l.serials.length) add(want, l.variantRowId, placeOf(W.cleanPlaceId(lines[i].placeId) || billPlace)?.id, l.qtyMilli); });
+        const moves = [];
+        for (const k of new Set([...have.keys(), ...want.keys()])) {
+          const d = (want.get(k) || 0) - (have.get(k) || 0); if (!d) continue;
+          const [v, pid] = k.split('|'); moves.push({ variantRowId: Number(v), productRowId: productOf.get(Number(v)), placeId: pid, qtyMilli: d });
+        }
+        const added = sums.lines.flatMap((l) => l.serials.filter((x) => !x.ours).map((x) => x.rowId));
+        statements.push(...W.edit({ shopId: user.shopId, invoiceId: inv.id, moves, addedUnitRowIds: added, backUnitRowIds: backUnits.map((u) => u.rowId), note: stockNote, userId: user.id, userName: user.name, now }));
       }
       statements.push(...creditStatements);
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'bill_edited', target: inv.number,
@@ -483,12 +523,25 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
 
     /** What the Edit page needs: the bill with each line's product and design ids, and its earlier versions. */
     async forEdit(user, id) {
-      const { invoices, catalog } = await shopRepos(user.shopId);
+      const { invoices, catalog, places: P } = await shopRepos(user.shopId);
+      const { features } = await cache.get(user.shopId);
       const inv = await invoices.get(user.shopId, String(id));
       if (!inv) throw notFound('That bill does not exist.');
       const ids = await catalog.publicIdsOf(user.shopId, inv.items.map((it) => it.variantRowId));
+      // Warehouses: the place each design's goods left, so Edit opens on it (the first place for a bill from before the record).
+      let placeBy = null;
+      if (features?.warehouses) {
+        const open = (await P.all(user.shopId)).filter((x) => x.state === 'open'); const first = open.find((x) => x.isFirst);
+        const out = (await P.hasRecord(user.shopId, inv.id)) ? await P.outOnBill(user.shopId, inv.id) : [];
+        placeBy = {};
+        for (const it of inv.items) {
+          const d = ids.get(it.variantRowId)?.designId; if (!d || it.serials.length) continue;
+          const best = out.filter((r) => r.variantRowId === it.variantRowId && r.open).sort((a, b) => b.qtyMilli - a.qtyMilli)[0];
+          placeBy[d] = best ? best.placeId : first?.id ?? '';
+        }
+      }
       return { invoice: { ...publicInvoice(inv), customerId: inv.customerRowId ? (await (await shopRepos(user.shopId)).db.get('SELECT public_id FROM customers WHERE id = ?', inv.customerRowId))?.public_id ?? null : null,
-        items: inv.items.map(({ productRowId, variantRowId, ...rest }) => ({ ...rest, productId: ids.get(variantRowId)?.productId ?? null, designId: ids.get(variantRowId)?.designId ?? null })) } };
+        items: inv.items.map(({ productRowId, variantRowId, ...rest }) => ({ ...rest, productId: ids.get(variantRowId)?.productId ?? null, designId: ids.get(variantRowId)?.designId ?? null })), placeBy } };
     },
 
     /** The earlier versions of a bill, oldest first: what it said, who changed it, when and why. */
