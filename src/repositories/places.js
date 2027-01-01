@@ -287,9 +287,9 @@ export function placesRepo(db) {
     },
     /** Counted goods out on a bill now, per design and place: [{ variantRowId, placeRowId, placeId, isFirst, open, qtyMilli }]. */
     async outOnBill(shopId, invoiceId) {
-      return (await db.all(`SELECT l.variant_id, l.place_id, -SUM(l.qty_milli) AS n, p.public_id, p.is_first, p.state FROM place_log l JOIN places p ON p.id = l.place_id
+      return (await db.all(`SELECT l.variant_id, MAX(l.product_id) AS product_id, l.place_id, -SUM(l.qty_milli) AS n, p.public_id, p.is_first, p.state FROM place_log l JOIN places p ON p.id = l.place_id
         WHERE l.invoice_id = ? AND +l.shop_id = ? AND l.unit_id IS NULL GROUP BY l.variant_id, l.place_id HAVING SUM(l.qty_milli) <> 0`, invoiceId, shopId))
-        .map((r) => ({ variantRowId: Number(r.variant_id), placeRowId: Number(r.place_id), placeId: r.public_id, isFirst: Number(r.is_first) === 1, open: r.state === 'open', qtyMilli: Number(r.n) }));
+        .map((r) => ({ variantRowId: Number(r.variant_id), productRowId: Number(r.product_id), placeRowId: Number(r.place_id), placeId: r.public_id, isFirst: Number(r.is_first) === 1, open: r.state === 'open', qtyMilli: Number(r.n) }));
     },
     hasRecord: async (shopId, invoiceId) => Boolean(await db.get('SELECT 1 FROM place_log WHERE invoice_id = ? AND shop_id = ? LIMIT 1', invoiceId, shopId)),
     /** Every piece's place, for these pieces: { rowId → { placeId, placeName } }, its own if open, else the first. */

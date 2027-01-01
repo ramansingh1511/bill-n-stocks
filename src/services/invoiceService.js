@@ -127,6 +127,8 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
     // An edit: a design already on the bill keeps its name, HSN, unit and GST rate as printed, may stay on it even if it
     // was switched off since, and keeps a discount it had even if discounts were switched off since.
     const oldBy = new Map((old?.items || []).map((it) => [it.variantRowId, it]));
+    // A product on the bill keeps the bill's GST rate and HSN for all its designs, also one added now (second check, point 3).
+    const oldByProduct = new Map((old?.items || []).map((it) => [it.productRowId, it]));
     const prepared = lines.map((l, i) => {
       const v = variants.get(String(l.designId));
       const at = `Line ${i + 1}`;
@@ -166,7 +168,7 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         discountBp = bp;
       }
       return { productRowId: v.rowId, variantRowId: v.variantRowId, description: was ? was.description : v.name, design: was ? was.design : v.design,
-        hsn: was ? was.hsn : v.hsn, unit: was ? was.unit : v.unit, qtyMilli, ratePaise, discountBp, gstRateBp: was ? was.gstRateBp : v.gstRateBp, rateIncludesTax,
+        hsn: (was || oldByProduct.get(v.rowId))?.hsn ?? v.hsn, unit: was ? was.unit : v.unit, qtyMilli, ratePaise, discountBp, gstRateBp: (was || oldByProduct.get(v.rowId))?.gstRateBp ?? v.gstRateBp, rateIncludesTax,
         serials, name: was ? was.description : v.name };
     });
 
@@ -393,10 +395,64 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
         igstPaise: sums.igstPaise, roundOffPaise: sums.roundOffPaise, totalPaise: sums.totalPaise, totalQtyMilli: sums.totalQtyMilli, meta, note,
       };
       const items = itemsOf(sums);
+      // Warehouses: only what changed moves (agency's checks of Edit, point 1 and second check points 1, 2). Goods that stay on
+      // the bill keep the places in its record, however many, unless a place is picked for their line; more of them goes
+      // out of the place most of them left, less comes back there first. A bill saved before the record began gets its
+      // goods written as sent from the first place, in the same write, before the change.
+      let wh = null;
+      if (features?.warehouses) {
+        const { places: P } = await shopRepos(user.shopId);
+        const all = (await P.all(user.shopId)).filter((x) => x.state === 'open');
+        const first = all.find((x) => x.isFirst); const usual = all.find((x) => x.isUsual) || first;
+        const placeOf = (id) => (id ? all.find((x) => x.id === id) || first : usual);
+        const billPlace = W.cleanPlaceId(body.placeId);
+        const had = await P.hasRecord(user.shopId, inv.id);
+        const productOf = new Map([...inv.items, ...sums.lines].map((x) => [x.variantRowId, x.productRowId]));
+        const have = new Map(); // variantRowId -> Map(placeId -> out now)
+        const add = (m, v, pid, q) => { if (!m.has(v)) m.set(v, new Map()); const x = m.get(v); x.set(pid, (x.get(pid) || 0) + q); };
+        const baseline = []; const baseUnitIds = [];
+        if (had) {
+          for (const r of await P.outOnBill(user.shopId, inv.id)) { add(have, r.variantRowId, r.open ? r.placeId : first?.id, r.qtyMilli); productOf.set(r.variantRowId, productOf.get(r.variantRowId) ?? r.productRowId); }
+        } else if (first) {
+          for (const it of inv.items) {
+            if (it.serials.length) { baseUnitIds.push(...it.serials.map((x) => x.id)); continue; }
+            add(have, it.variantRowId, first.id, it.qtyMilli);
+            baseline.push(...W.countedLine({ shopId: user.shopId, placeId: first.id, productRowId: it.productRowId, variantRowId: it.variantRowId, qtyMilli: -it.qtyMilli, kind: 'sale', invoiceId: inv.id, userId: user.id, userName: user.name, now }));
+          }
+        }
+        const want = new Map(); const keep = new Map(); let picked = false;
+        sums.lines.forEach((l, i) => {
+          if (l.serials.length) return;
+          const chosen = W.cleanPlaceId(lines[i].placeId) || billPlace;
+          if (chosen) { picked = true; add(want, l.variantRowId, placeOf(chosen)?.id, l.qtyMilli); } else keep.set(l.variantRowId, (keep.get(l.variantRowId) || 0) + l.qtyMilli);
+        });
+        for (const [v, q] of keep) {
+          const h = [...(have.get(v) || new Map())].filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]);
+          if (!h.length) { add(want, v, usual?.id, q); continue; }
+          let diff = q - h.reduce((n, [, x]) => n + x, 0);
+          const got = h.map(([pid, n]) => [pid, n]);
+          if (diff >= 0) got[0][1] += diff;
+          else for (const g of got) { const take = Math.min(g[1], -diff); g[1] -= take; diff += take; if (!diff) break; }
+          for (const [pid, n] of got) if (n) add(want, v, pid, n);
+        }
+        const moves = [];
+        for (const v of new Set([...have.keys(), ...want.keys()])) {
+          const hv = have.get(v) || new Map(); const wv = want.get(v) || new Map();
+          for (const pid of new Set([...hv.keys(), ...wv.keys()])) {
+            const d = (wv.get(pid) || 0) - (hv.get(pid) || 0);
+            if (d) moves.push({ variantRowId: v, productRowId: productOf.get(v), placeId: pid, qtyMilli: d });
+          }
+        }
+        wh = { moves, baseline, baseUnitIds, picked };
+      }
+
       // Nothing changed: no new version, nothing written, "Revised on" not printed.
       const shape = (x, its) => JSON.stringify([x.customerRowId ?? null, x.buyer, x.placeOfSupply, x.meta, x.note,
-        its.map((it) => [it.variantRowId, it.qtyMilli, it.ratePaise, it.rateIncludesTax ? 1 : 0, it.discountBp, it.serials.map((s) => s.id)])]);
-      if (shape(inv, inv.items) === shape(next, items)) return { invoice: publicInvoice(inv), replayed: false, unchanged: true };
+        its.map((it) => JSON.stringify([it.variantRowId, it.qtyMilli, it.ratePaise, it.rateIncludesTax ? 1 : 0, it.discountBp, it.serials.map((x) => x.id).sort()])).sort()]);
+      if (shape(inv, inv.items) === shape(next, items)) {
+        if (wh?.picked && wh.moves.length) throw conflict('edit_place_only', 'Only the warehouse is different, and that isn\'t a change to the bill. To put the warehouse right, use Wrong warehouse? on the bill.');
+        return { invoice: publicInvoice(inv), replayed: false, unchanged: true };
+      }
 
       // Credit: the bill's account follows the new total and customer. Asked before saving: what the page must say.
       const money = await CR.editMoney(db, { shopId: user.shopId, invoiceId: inv.id });
@@ -412,7 +468,8 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           throw conflict('edit_customer_money', `Money is recorded for this bill on ${inv.buyer.name}'s account, so it can't be moved to another customer here. Cancel the bill and make a new one for the right customer; the Cancel box asks what happens to the money.`);
         }
         // More than before: paid now, or on credit? Asked, and the payment goes in with the change (agency's check, point 3).
-        const more = customerChanged ? 0 : sums.totalPaise - inv.totalPaise;
+        // Money already paid for this bill beyond its old total (it was lowered) covers that much of the new amount.
+        const more = customerChanged ? 0 : sums.totalPaise - Math.max(inv.totalPaise, money.meantPaise);
         if (more > 0) {
           if (body.paidNow === undefined || body.paidNow === null) throw conflict('edit_paid_now', `₹${formatPaise(more)} more: is it paid now, or on credit?`, { morePaise: more });
           paidNow = parseRupees(String(body.paidNow).trim() || '0');
@@ -465,29 +522,11 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       }
       for (const u of backUnits) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: u.rowId, status: 'in_stock', invoiceId: null }));
       for (const l of sums.lines) for (const x of l.serials) if (!x.ours) statements.push(catalog.unitStatus({ shopId: user.shopId, unitRowId: x.rowId, status: 'sold', invoiceId: inv.id }));
-      // Warehouses: only what changed moves. Goods that stay on the bill stay where they left from; a bill saved before the
-      // record began counts as sent from the first place (agency's check of Edit, point 1).
-      if (features?.warehouses) {
-        const { places: P } = await shopRepos(user.shopId);
-        const all = (await P.all(user.shopId)).filter((x) => x.state === 'open');
-        const first = all.find((x) => x.isFirst); const usual = all.find((x) => x.isUsual) || first;
-        const placeOf = (id) => (id ? all.find((x) => x.id === id) || first : usual);
-        const billPlace = W.cleanPlaceId(body.placeId);
-        const had = await P.hasRecord(user.shopId, inv.id);
-        const have = new Map(); // `${variantRowId}|${placeId}` -> out now
-        const add = (m, v, pid, q) => { const k = `${v}|${pid}`; m.set(k, (m.get(k) || 0) + q); };
-        const productOf = new Map([...inv.items, ...sums.lines].map((x) => [x.variantRowId, x.productRowId]));
-        if (had) for (const r of await P.outOnBill(user.shopId, inv.id)) add(have, r.variantRowId, r.open ? r.placeId : first?.id, r.qtyMilli);
-        else if (first) for (const it of inv.items) if (!it.serials.length) add(have, it.variantRowId, first.id, it.qtyMilli);
-        const want = new Map();
-        sums.lines.forEach((l, i) => { if (!l.serials.length) add(want, l.variantRowId, placeOf(W.cleanPlaceId(lines[i].placeId) || billPlace)?.id, l.qtyMilli); });
-        const moves = [];
-        for (const k of new Set([...have.keys(), ...want.keys()])) {
-          const d = (want.get(k) || 0) - (have.get(k) || 0); if (!d) continue;
-          const [v, pid] = k.split('|'); moves.push({ variantRowId: Number(v), productRowId: productOf.get(Number(v)), placeId: pid, qtyMilli: d });
-        }
+      if (wh) {
+        const baseUnits = wh.baseUnitIds.length ? (await catalog.unitsByIds(user.shopId, wh.baseUnitIds)).map((u) => u.rowId) : [];
+        statements.push(...wh.baseline, ...(baseUnits.length ? W.sale({ shopId: user.shopId, invoiceId: inv.id, placeId: null, userId: user.id, userName: user.name, now, lines: [{ unitRowIds: baseUnits }] }) : []));
         const added = sums.lines.flatMap((l) => l.serials.filter((x) => !x.ours).map((x) => x.rowId));
-        statements.push(...W.edit({ shopId: user.shopId, invoiceId: inv.id, moves, addedUnitRowIds: added, backUnitRowIds: backUnits.map((u) => u.rowId), note: stockNote, userId: user.id, userName: user.name, now }));
+        statements.push(...W.edit({ shopId: user.shopId, invoiceId: inv.id, moves: wh.moves, addedUnitRowIds: added, backUnitRowIds: backUnits.map((u) => u.rowId), note: stockNote, userId: user.id, userName: user.name, now }));
       }
       statements.push(...creditStatements);
       statements.push(audit.statement({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'bill_edited', target: inv.number,
