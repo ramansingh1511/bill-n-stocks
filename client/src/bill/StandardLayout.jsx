@@ -1,5 +1,5 @@
 import { STATE_CODES, billLines, billTitle, formatPaise, formatQty, printedRate, rupeesInWords } from '../../../shared/gst.js';
-import { printDate } from '../../../shared/dates.js';
+import { dayOf, printDate } from '../../../shared/dates.js';
 import { INVOICE_META_FIELDS } from '../../../shared/validate.js';
 
 // The printed bill, laid out like a standard Indian tax invoice (the format the shop shared): header grid, lines with
@@ -49,7 +49,7 @@ const showMeta = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? printDate(v) : v |
               {s.email && <>E-Mail : {s.email}</>}
             </td>
             <td><small>Invoice No.</small><br /><b>{inv.number}</b></td>
-            <td><small>Dated</small><br /><b>{printDate(inv.date)}</b></td>
+            <td><small>Dated</small><br /><b>{printDate(inv.date)}</b>{inv.editedAt ? <><br /><small className="bill-revised">Revised on {printDate(dayOf(inv.editedAt))}</small></> : null}</td>
           </tr>
           {[0, 2, 4].map((n) => (
             <tr key={n}>{metaCells.slice(n, n + 2).map(([k, label]) => <td key={k}><small>{label}</small><br /><b>{showMeta(inv.meta[k])}</b></td>)}</tr>

@@ -9,6 +9,7 @@ const toInvoice = (r) => r && ({
   meta: JSON.parse(r.meta), note: r.note, status: r.status, cancelReason: r.cancel_reason,
   cancelledAt: r.cancelled_at == null ? null : Number(r.cancelled_at), createdAt: Number(r.created_at),
   createdByName: r.created_by_name, customerRowId: r.customer_id == null ? null : Number(r.customer_id),
+  version: r.version == null ? 1 : Number(r.version), editedAt: r.edited_at == null ? null : Number(r.edited_at), editedByName: r.edited_by_name || '',
 });
 const toItem = (r) => ({
   pos: Number(r.pos), productRowId: Number(r.product_id), variantRowId: Number(r.variant_id), description: r.description, design: r.design,
@@ -41,13 +42,20 @@ export function invoicesRepo(db) {
         inv.id, shopId, inv.book, inv.fy, shopId, inv.book, inv.fy, `${letters || prefix}/${inv.fy}/`, shopId, series, inv.fy, inv.date, inv.kind,
         inv.customerRowId, JSON.stringify(inv.seller), JSON.stringify(inv.buyer), inv.placeOfSupply, inv.taxMode, inv.taxablePaise, inv.cgstPaise, inv.sgstPaise,
         inv.igstPaise, inv.roundOffPaise, inv.totalPaise, inv.totalQtyMilli, JSON.stringify(inv.meta), inv.note, inv.clientKey, inv.createdBy, inv.createdByName, now, inv.requestHash || ''],
+        ...this.itemStatements(inv.id, items),
+        this.dailyStatement({ shopId, book: inv.book, date: inv.date, sign: 1, inv }),
+      ];
+    },
+    /** The lines of a bill, numbered from 1. */
+    itemStatements(invoiceId, items) {
+      const inv = { id: invoiceId };
+      return [
         ...items.map((it, i) => [`INSERT INTO invoice_items (invoice_id, pos, product_id, variant_id, description, design, hsn, unit, qty_milli,
             rate_paise, rate_includes_tax, discount_bp, taxable_paise, gst_rate_bp, cgst_paise, sgst_paise, igst_paise, amount_paise, serials, rate_before_tax_paise${items.some((x) => x.billLine != null) ? ', bill_line' : ''})
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${items.some((x) => x.billLine != null) ? ', ?' : ''})`,
         inv.id, i + 1, it.productRowId, it.variantRowId, it.description, it.design, it.hsn, it.unit, it.qtyMilli, it.ratePaise,
         it.rateIncludesTax ? 1 : 0, it.discountBp, it.taxablePaise, it.gstRateBp, it.cgstPaise, it.sgstPaise, it.igstPaise, it.amountPaise,
         JSON.stringify(it.serials), it.rateBeforeTaxPaise ?? null, ...(items.some((x) => x.billLine != null) ? [it.billLine ?? null] : [])]),
-        this.dailyStatement({ shopId, book: inv.book, date: inv.date, sign: 1, inv }),
       ];
     },
     /** Adds a bill to (or, with sign -1, takes it off) the day's totals. */
@@ -56,6 +64,31 @@ export function invoicesRepo(db) {
        ON CONFLICT (shop_id, book, date) DO UPDATE SET invoices = invoices + excluded.invoices, taxable_paise = taxable_paise + excluded.taxable_paise,
          tax_paise = tax_paise + excluded.tax_paise, total_paise = total_paise + excluded.total_paise`,
       shopId, book, date, sign, sign * inv.taxablePaise, sign * (inv.cgstPaise + inv.sgstPaise + inv.igstPaise), sign * inv.totalPaise],
+    /**
+     * An edit, after its copy (revisionStatement) in the same batch: the same number and date, the next version, the new
+     * buyer, figures and lines. Only while the bill is still the version the edit was made from.
+     */
+    editStatements({ shopId, inv, version, items, userName, now }) {
+      return [
+        ['DELETE FROM invoice_items WHERE invoice_id = ?', inv.id],
+        [`UPDATE invoices SET version = version + 1, customer_id = ?, buyer = ?, place_of_supply = ?, tax_mode = ?, taxable_paise = ?, cgst_paise = ?, sgst_paise = ?,
+            igst_paise = ?, round_off_paise = ?, total_paise = ?, total_qty_milli = ?, meta = ?, note = ?, edited_at = ?, edited_by_name = ?
+          WHERE id = ? AND shop_id = ? AND version = ?`, inv.customerRowId, JSON.stringify(inv.buyer), inv.placeOfSupply, inv.taxMode, inv.taxablePaise, inv.cgstPaise, inv.sgstPaise,
+        inv.igstPaise, inv.roundOffPaise, inv.totalPaise, inv.totalQtyMilli, JSON.stringify(inv.meta), inv.note, now, userName, inv.id, shopId, version],
+        ...this.itemStatements(inv.id, items),
+      ];
+    },
+    /** The bill as it was, kept before an edit. Refused by the database unless the bill is still this version and not cancelled. */
+    revisionStatement: ({ shopId, invoiceId, version, userId, userName, reason, editKey, requestHash, before, totalBefore, totalAfter, now }) => [
+      `INSERT INTO invoice_revisions (invoice_id, shop_id, version, at, user_id, user_name, reason, edit_key, request_hash, before, total_before_paise, total_after_paise)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, invoiceId, shopId, version, now, userId, userName, reason, editKey, requestHash, JSON.stringify(before), totalBefore, totalAfter],
+    /** Refuses the whole batch (bill_checks: bill_changed) if the bill is no longer the version this write was worked out from. */
+    sameVersion: ({ shopId, invoiceId, version }) => [
+      'INSERT INTO bill_checks (x) SELECT 1 WHERE COALESCE((SELECT version FROM invoices WHERE id = ? AND shop_id = ?), -1) <> ?', invoiceId, shopId, version],
+    revisions: async (shopId, invoiceId) => (await db.all('SELECT * FROM invoice_revisions WHERE shop_id = ? AND invoice_id = ? ORDER BY version', shopId, invoiceId)).map((r) => ({
+      version: Number(r.version), at: Number(r.at), userName: r.user_name, reason: r.reason, before: JSON.parse(r.before),
+      totalBeforePaise: Number(r.total_before_paise), totalAfterPaise: Number(r.total_after_paise) })),
+    revisionByKey: async (shopId, key) => { const r = await db.get('SELECT invoice_id, request_hash, version FROM invoice_revisions WHERE shop_id = ? AND edit_key = ?', shopId, key); return r ? { invoiceId: r.invoice_id, requestHash: r.request_hash, version: Number(r.version) } : null; },
     numberStatement: (id) => ['SELECT number FROM invoices WHERE id = ?', id],
     cancelStatement: ({ shopId, id, reason, userId, now }) => [
       "UPDATE invoices SET status = 'cancelled', cancel_reason = ?, cancelled_at = ?, cancelled_by = ? WHERE id = ? AND shop_id = ?",

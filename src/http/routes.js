@@ -101,6 +101,9 @@ export function apiRoutes({ config, auth, shops, cache, catalog, customers, invo
   }));
   r.get('/invoices/by-key/:key', shop, wrap(async (req, res) => res.json(await invoices.byClientKey(req.user, req.params.key))));
   r.get('/invoices/:id', shop, wrap(async (req, res) => res.json(await invoices.get(req.user, req.params.id))));
+  r.get('/invoices/:id/edit', shop, wrap(async (req, res) => res.json(await invoices.forEdit(req.user, req.params.id))));
+  r.get('/invoices/:id/revisions', shop, wrap(async (req, res) => res.json(await invoices.revisions(req.user, req.params.id))));
+  r.post('/invoices/:id/edit', shop, wrap(async (req, res) => res.json(await invoices.edit(req.user, req.params.id, jsonBody(req)))));
   r.get('/invoices/:id/whatsapp', shop, wrap(async (req, res) => res.json(await whatsapp.list(req.user, req.params.id))));
   r.post('/invoices/:id/whatsapp/dismiss', owner, wrap(async (req, res) => res.json(await whatsapp.dismiss(req.user, req.params.id))));
   r.post('/invoices/:id/whatsapp', shop, wrap(async (req, res) => res.status(202).json(await whatsapp.send(req.user, req.params.id, jsonBody(req)))));

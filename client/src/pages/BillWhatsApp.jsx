@@ -64,6 +64,9 @@ export default function BillWhatsApp({ ctx, inv }) {
           <ul>{list.slice(1).map((m) => <li key={m.id}>{m.label} to {m.to} · {when(m.createdAt)}{m.error ? `: ${m.error}` : ''}</li>)}</ul>
         </details>
       )}
+      {inv.status === 'saved' && inv.editedAt && list.some((m) => m.createdAt < inv.editedAt && !['failed'].includes(m.status)) && (
+        <p className="warn small" role="status">This bill was changed after it was sent on WhatsApp, so the customer has the bill as it was. Send it again to give them the new one.</p>
+      )}
       <ErrorBox error={err} />
       {ready && inv.status === 'saved' && (
         <div className="wa-send">

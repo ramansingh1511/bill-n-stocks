@@ -483,3 +483,32 @@ export async function cancelOutcome(db, { shopId, invoiceId }) {
   const keptPaise = Math.max(0, keptBy(all).find((k) => k.invoiceId === String(invoiceId))?.paise ?? 0);
   return { answer: m.cancel_answer || '', keptPaise, backPaise, otherPaise };
 }
+
+// ---- an edited bill (migration 014) ------------------------------------------------------------------------------
+/**
+ * What an edit needs of a bill's money: null (not recorded), { state: 'counter' } (paid in full, no account), or the
+ * account's live line for the bill, what was let off on it, the money meant for it, and the account's highest line.
+ */
+export async function editMoney(db, { shopId, invoiceId }) {
+  const m = await db.get('SELECT m.state, m.account_id, a.customer_id FROM bill_money m LEFT JOIN accounts a ON a.id = m.account_id WHERE m.invoice_id = ? AND m.shop_id = ?', invoiceId, shopId);
+  if (!m) return null;
+  if (m.state !== 'account') return { state: 'counter' };
+  const accountRowId = Number(m.account_id); const all = await entriesOf(db, accountRowId); const live = liveOf(all); const ref = `i${invoiceId}`;
+  const bill = live.find((x) => x.kind === 'bill' && x.invoiceId === invoiceId);
+  if (!bill) return null;
+  const part = Number((await db.get(`SELECT COALESCE(MAX(part), 0) AS n FROM account_entries WHERE invoice_id = ? AND kind = 'bill'`, invoiceId)).n);
+  return { state: 'account', accountRowId, customerRowId: Number(m.customer_id), bill, letOffs: live.filter((x) => x.kind === 'reduced' && refOf(x) === ref),
+    letOffPaise: letOffFor(all, ref), meantPaise: moneyFor(all, ref), last: all[all.length - 1]?.id ?? 0, part };
+}
+/**
+ * Added to an edit's batch AFTER the bill's own new figures: the bill's old amount comes off its account and the new one
+ * goes on (the same account, or the new customer's), and what was let off on it lapses. Money paid for it stays, pinned
+ * to the bill; what is over its new total is their money, as after any other change.
+ */
+export function editBill({ shopId, invoiceId, money, customerRowId, totalPaise, day, reason, userId, userName, now }) {
+  const p = { shopId, now, userId, userName, reason: `Bill changed: ${reason}` };
+  return [undoLine(money.bill, p), ...money.letOffs.map((x) => undoLine(x, p)),
+    customerAccount({ shopId, customerRowId, now }),
+    ...(customerRowId !== money.customerRowId ? [[`UPDATE bill_money SET account_id = ${byCustomer} WHERE invoice_id = ? AND shop_id = ?`, customerRowId, invoiceId, shopId]] : []),
+    entry({ shopId, account: [byCustomer, customerRowId], now, day, kind: 'bill', amountPaise: totalPaise, invoiceId, part: money.part + 1, note: p.reason, userId, userName })];
+}
