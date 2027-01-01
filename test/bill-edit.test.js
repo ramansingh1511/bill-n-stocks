@@ -204,7 +204,7 @@ test('credit on: the account follows the new total; paid more than the new total
   try {
     const inv = await made(ctx, [{ designId: ctx.red, qty: '4' }], { payment: { mode: 'credit', paid: '1000', how: 'cash' } }); // 2,360 owed of 2,360... 4 x 590 = 2,360
     assert.equal((await account(ctx)).account.balancePaise, 236000 - 100000);
-    const up = await edit(ctx.owner, inv, [{ designId: ctx.red, qty: '6', rate: '500', rateIncludesTax: false }]);
+    const up = await edit(ctx.owner, inv, [{ designId: ctx.red, qty: '6', rate: '500', rateIncludesTax: false }], { paidNow: '0' });
     assert.equal(up.status, 200, JSON.stringify(up.body));
     assert.equal((await account(ctx)).account.balancePaise, 354000 - 100000, 'owed follows the new total');
     // Down to one hamper (590): 1,000 was paid for this bill.
@@ -226,11 +226,11 @@ test('credit on: a let-off lapses when the total changes (asked first); the cust
     const acc = await account(ctx);
     assert.equal((await ctx.owner.post(`/api/credit/accounts/${acc.account.id}/let-off`, { amount: '18', note: 'Round off', itemId: acc.open[0].itemId, requestKey: key() })).status, 201);
     const lines = [{ designId: ctx.red, qty: '3', rate: '500', rateIncludesTax: false }];
-    const ask = await edit(ctx.owner, inv, lines);
+    const ask = await edit(ctx.owner, inv, lines, { paidNow: '0' });
     assert.match(ask.body.error?.message || '', /₹18.00 let off on this bill is taken off/);
     const moved = await edit(ctx.owner, inv, lines, { customerId: other.id });
     assert.equal(moved.body.error?.code, 'edit_customer_money');
-    const ok = await edit(ctx.owner, inv, lines, { okAsks: ask.body.error.asks.join('\n') });
+    const ok = await edit(ctx.owner, inv, lines, { paidNow: '0', okAsks: ask.body.error.asks.join('\n') });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     assert.equal((await account(ctx)).account.balancePaise, 177000);
     // A bill with nothing on it moves to another customer's account.
@@ -252,8 +252,14 @@ test('credit on: staff who may not give credit can\'t raise what a customer owes
     assert.equal((await ctx.owner.put('/api/shop/settings/staff-credit', { on: false })).status, 200);
     assert.equal((await ctx.owner.put('/api/shop/flags/staff_can_cancel', { on: true })).status, 200);
     const inv = await made(ctx, [{ designId: ctx.red, qty: '2' }], { payment: { mode: 'credit', paid: '0', how: '' } });
-    const up = await edit(ravi, inv, [{ designId: ctx.red, qty: '3', rate: '500', rateIncludesTax: false }]);
+    const three = [{ designId: ctx.red, qty: '3', rate: '500', rateIncludesTax: false }];
+    const up = await edit(ravi, inv, three, { paidNow: '0' });
     assert.equal(up.status, 403);
+    // Paid now: staff may save it (agency's check of Edit, point 3).
+    const paidUp = await edit(ravi, inv, three, { paidNow: '590', paidHow: 'cash' });
+    assert.equal(paidUp.status, 200, JSON.stringify(paidUp.body));
+    const acc = await account(ctx);
+    assert.equal(acc.account.balancePaise, 118000, 'the two first pieces still owed, the third paid');
     // A typed name, paid at the counter: no account, so the page says what to take.
     const cash = await ctx.owner.post('/api/invoices', { book: 'ng', clientKey: key(), buyer: { name: 'Walk-in' }, lines: [{ designId: ctx.blue, qty: '2' }], payment: { mode: 'full', how: 'cash' } });
     assert.equal(cash.status, 201, JSON.stringify(cash.body));

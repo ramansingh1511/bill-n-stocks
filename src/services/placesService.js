@@ -259,7 +259,7 @@ export function createPlacesService({ shopRepos, cache, clock, log = console }) 
       const { places, invoices } = await ownerOn(user);
       const inv = await invoices.get(user.shopId, String(invoiceId));
       if (!inv) throw notFound('That bill does not exist.');
-      const rows = await places.forInvoice(user.shopId, inv.id);
+      const rows = await places.forInvoice(user.shopId, inv.id, inv.status === 'cancelled' ? inv.cancelledAt : null);
       if (!rows.length) return { lines: [], returned: false, places: [] };
       const cancelled = inv.status === 'cancelled';
       const billLog = Math.min(...rows.map((r) => r.firstLog));

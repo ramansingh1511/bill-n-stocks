@@ -22,7 +22,8 @@ const asBox = (paise) => formatPaise(paise).replace(/,/g, '');
  * The product's price as it was when it was picked on this line (keptPaise, keptIncl), so an open bill never changes
  * its total when the owner changes the price meanwhile. Lines kept before this was added follow the product.
  */
-const basis = (l, p) => ({ ...p, pricePaise: l.keptPaise ?? p.pricePaise, priceIncludesTax: l.keptIncl ?? p.priceIncludesTax });
+// A line of a saved bill being edited also keeps the GST rate and HSN printed on it (keptRate, keptHsn): the server keeps them.
+const basis = (l, p) => ({ ...p, pricePaise: l.keptPaise ?? p.pricePaise, priceIncludesTax: l.keptIncl ?? p.priceIncludesTax, gstRateBp: l.keptRate ?? p.gstRateBp, hsn: l.keptHsn ?? p.hsn });
 
 /**
  * One line on the screen is one product (30 Dec 2026); its parts are the designs on it, each saved as a row of its own,
@@ -88,21 +89,22 @@ const readDraft = (me) => { try { return JSON.parse(window.sessionStorage.getIte
  * A saved bill's rows as lines on the screen (Edit): rows of one product at the same price, GST setting and discount
  * make one line, as on the printed bill. Each keeps its price as it was on the bill, never today's price.
  */
-export function linesOfBill(items) {
+export function linesOfBill(items, placeBy = null) {
   const by = new Map();
   for (const it of items) {
     const k = [it.productId, it.ratePaise, it.rateIncludesTax ? 1 : 0, it.discountBp].join('|');
     if (!by.has(k)) by.set(k, { ...emptyLine(), productId: it.productId, productName: it.description, designId: '', qty: '', qtyBy: {}, unitIds: [], unitDesign: {},
-      keptPaise: it.ratePaise, keptIncl: Boolean(it.rateIncludesTax), discountPct: it.discountBp ? String(it.discountBp / 100) : '' });
+      keptPaise: it.ratePaise, keptIncl: Boolean(it.rateIncludesTax), keptRate: it.gstRateBp, keptHsn: it.hsn, placeBy: {}, discountPct: it.discountBp ? String(it.discountBp / 100) : '' });
     const l = by.get(k);
     if (it.serials?.length) for (const x of it.serials) { l.unitIds.push(x.id); l.unitDesign[x.id] = it.designId; }
     else l.qtyBy[it.designId] = String((Number(l.qtyBy[it.designId] || 0) * 1000 + it.qtyMilli) / 1000);
+    if (placeBy?.[it.designId]) l.placeBy[it.designId] = placeBy[it.designId];
   }
   // One design on the line: its quantity is also the line's own, so the box shows it before the products have loaded.
   return [...by.values()].map((l) => {
-    if (l.unitIds.length) return { ...l, qtyBy: null };
+    if (l.unitIds.length) return { ...l, qtyBy: null, placeBy: null };
     const ds = Object.keys(l.qtyBy);
-    return ds.length === 1 ? { ...l, designId: ds[0], qty: l.qtyBy[ds[0]] } : l;
+    return ds.length === 1 ? { ...l, designId: ds[0], qty: l.qtyBy[ds[0]], placeId: l.placeBy[ds[0]] || '' } : l;
   });
 }
 
@@ -127,7 +129,7 @@ export default function NewBill({ ctx, edit = null }) {
   const [customer, setCustomer] = useState(edit ? editCustomer : draft?.customer || (dealerWaits && !draft ? dealerWaits : null));
   const [buyerName, setBuyerName] = useState(edit && !edit.customerId ? edit.buyer.name : draft?.buyerName ?? 'Cash customer');
   const [placeOfSupply, setPlaceOfSupply] = useState(edit ? edit.placeOfSupply : draft?.placeOfSupply || (!draft && dealerWaits?.stateCode) || shop.stateCode);
-  const [lines, setLines] = useState(() => (edit ? linesOfBill(edit.items) : draft ? draft.lines.map((l) => ({ ...emptyLine(), ...l, typed: null,
+  const [lines, setLines] = useState(() => (edit ? linesOfBill(edit.items, edit.placeBy) : draft ? draft.lines.map((l) => ({ ...emptyLine(), ...l, typed: null,
     // A line kept before typed prices were told apart had its price filled in and always sent: it counts as typed.
     typedRate: l.typedRate ?? (typeof l.rate === 'string' && l.rate !== '') })) : [emptyLine()]));
   const [meta, setMeta] = useState(edit ? { ...edit.meta } : draft?.meta || {});
@@ -174,7 +176,8 @@ export default function NewBill({ ctx, edit = null }) {
   const [wa, setWa] = useState(draft?.wa || { send: false, phone: '' });
   // Warehouses (only while the administrator has them on, and from the second open one): "Goods from", for the owner's
   // own record. Never on the bill. It starts on the usual warehouse on every new bill; it is not remembered from the last.
-  const [billPlace, setBillPlace] = useState(draft?.placeId || '');
+  // Edit: the place the bill's goods left, when they all left one place.
+  const [billPlace, setBillPlace] = useState(() => { if (edit) { const v = [...new Set(Object.values(edit.placeBy || {}))]; return v.length === 1 ? v[0] : ''; } return draft?.placeId || ''; });
   // The customer's number, printed on the bill: from the picked customer, changed or cleared for this bill only.
   const [buyerPhone, setBuyerPhone] = useState(edit ? edit.buyer.phone || '' : draft ? (draft.buyerPhone ?? draft.customer?.phone ?? '') : (dealerWaits?.phone || ''));
   // Credit: how this bill is paid (never printed). Nothing picked to start with, so credit is never forgotten. Kept with
@@ -283,7 +286,11 @@ export default function NewBill({ ctx, edit = null }) {
 
   const started = lines.some((l) => l.productId) || Boolean(customer) || Object.values(meta).some(Boolean) || Boolean(note);
   // Moving to another page keeps the bill (below), so it doesn't ask; closing the tab still warns.
-  useLeaveGuard(editing ? !doneEdit : started, editing ? 'Your changes to this bill are not saved.' : 'This bill is not saved yet.', { kept: !editing });
+  // Edit: warns only when something on the screen differs from the bill as it opened.
+  const editShape = JSON.stringify([lines.map(({ typed, key: _k, ...l }) => l), customer?.id ?? buyerName, placeOfSupply, meta, note, buyerPhone, billPlace]);
+  const firstShape = useRef(null);
+  if (editing && firstShape.current === null && products.data) firstShape.current = editShape;
+  useLeaveGuard(editing ? !doneEdit && firstShape.current !== null && (editShape !== firstShape.current || Boolean(reason.trim())) : started, editing ? 'Your changes to this bill are not saved.' : 'This bill is not saved yet.', { kept: !editing });
   const finished = useRef(false); // saved (or found saved): nothing of it is kept any more, even by a last redraw
   useEffect(() => { // keep the bill on this device until it is saved
     if (finished.current || editing) return;
@@ -516,12 +523,19 @@ export default function NewBill({ ctx, edit = null }) {
     running.current = body.editKey; setBusy(true);
     let again = null;
     try {
-      await post(`/invoices/${edit.id}/edit`, body, { timeoutMs: 60_000 });
+      const r = await post(`/invoices/${edit.id}/edit`, body, { timeoutMs: 60_000 });
       finished.current = true; sent.current = null; setWaiting(false); setDoneEdit(true); clearLeaveGuard();
-      go(`bill/${edit.id}?edited=1`);
+      go(`bill/${edit.id}?${r.unchanged ? 'unchanged' : 'edited'}=1`);
     } catch (e) {
       if (!alive.current) return;
-      if (e.code === 'edit_asks') {
+      if (e.code === 'edit_paid_now') {
+        // More than before on a customer's account: paid now (all or part), or on credit. Recorded with the change.
+        const more = e.extra?.morePaise || 0;
+        const a = await confirm({ title: `${money(more)} more: paid now, or on credit?`, body: 'The bill\'s new total is more than before. Type what the customer pays now; the rest goes on their account.',
+          input: { label: 'Paid now (₹)', value: asBox(more), check: (v) => { const p = parseRupees(String(v).trim() || '0'); return p === null || p < 0 || p > more ? `Type an amount from 0 to ${money(more)}.` : null; } },
+          confirmLabel: 'Paid now', also: { label: 'All on credit', value: 'credit' }, cancelLabel: 'Go back to the bill' });
+        if (a === null || a === false) { sent.current = null; setWaiting(false); } else { again = { ...body, paidNow: a === 'credit' ? '0' : String(a).trim() || '0', paidHow: 'cash' }; sent.current = again; }
+      } else if (e.code === 'edit_asks') {
         const asks = e.extra?.asks || [];
         const ok = await confirm({ title: 'Before you save this change', body: asks.join('\n\n'), confirmLabel: 'Save the change', cancelLabel: 'Go back to the bill' });
         if (ok) { again = { ...body, okAsks: asks.join('\n') }; sent.current = again; } else { sent.current = null; setWaiting(false); }
@@ -539,7 +553,7 @@ export default function NewBill({ ctx, edit = null }) {
       if (e.message) e.message = e.message.replace(/\bLine (\d+)/g, (m, n) => (rowLine[Number(n) - 1] ? `Line ${rowLine[Number(n) - 1]}` : m));
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
-      setError(e); products.reload(); setStockRound((r) => r + 1);
+      setError(e.code === 'bill_changed' ? { ...e, reopen: true } : e); products.reload(); setStockRound((r) => r + 1);
       }
     } finally {
       if (running.current === body.editKey) { running.current = false; setBusy(false); }
@@ -747,6 +761,7 @@ export default function NewBill({ ctx, edit = null }) {
       )}
       {dealerWaits && draft && <p className="notice warn">Finish the bill you started first. Then press New supply for {dealerWaits.name} again.</p>}
       <ErrorBox error={error} />
+      {editing && error?.reopen && <div className="actions"><a className="btn" href={`#bill/${edit.id}`} onClick={() => clearLeaveGuard()}>Open the bill as it is now</a></div>}
       <fieldset disabled={waiting} className="plain bill-form">
       <div className="card grid3">
         <div>
@@ -975,7 +990,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   // The price as it stands now is kept on the line: the bill doesn't change if the owner changes it meanwhile.
   // A product not in the page's list yet (added a moment ago): nothing of the line's earlier product stays (check B).
   // The GST setting is kept only together with a price: a product with no price yet follows its price once added.
-  const keep = (p) => (p ? { keptPaise: p.pricePaise ?? null, keptIncl: p.pricePaise == null ? null : Boolean(p.priceIncludesTax), productName: p.name } : { keptPaise: null, keptIncl: null, productName: '' });
+  const keep = (p) => (p ? { keptPaise: p.pricePaise ?? null, keptIncl: p.pricePaise == null ? null : Boolean(p.priceIncludesTax), keptRate: null, keptHsn: null, productName: p.name } : { keptPaise: null, keptIncl: null, keptRate: null, keptHsn: null, productName: '' });
   const fresh = { qty: '1', qtyBy: null, placeBy: null, unitDesign: {}, placeId: '' };
   const pickProduct = (id, serial) => {
     const p = products.find((x) => x.id === id);
@@ -1108,7 +1123,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
       ) : <td className="c-rate" data-label="Rate (₹)">{rateBox}</td>}
       {flags.line_discounts && <td className="c-disc" data-label="Discount %"><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" {...selectOnTap} aria-invalid={parseDiscount(line.discountPct) === null || undefined} value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} />
         {parseDiscount(line.discountPct) === null && <div className="bad small">A percent from 0 to 100, like 2.5.</div>}</td>}
-      {taxMode !== 'none' && <td className="pad c-gst" data-label="GST">{product ? `${product.gstRateBp / 100}%` : '—'}</td>}
+      {taxMode !== 'none' && <td className="pad c-gst" data-label="GST">{product ? `${basis(line, product).gstRateBp / 100}%` : "—"}</td>}
       <td className="num pad c-amt" data-label="Amount (₹)">{amount == null ? '—' : formatPaise(amount)}</td>
       <td className="c-remove"><button type="button" className="icon-btn" aria-label={`Remove line ${i + 1}`} onClick={remove}><span aria-hidden="true">×</span><span className="only-phone"> Remove this line</span></button></td>
     </tr>
