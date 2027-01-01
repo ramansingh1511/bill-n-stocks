@@ -96,8 +96,11 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
   const noMoney = { total: '', mode: '', paid: '', how: 'bank' };
   const [money_, setMoney] = useState(noMoney);
   const answers = useRef({});
+  const paidOf = (m) => { const t = parseRupees(String(m.total || '').trim()); return !m.total?.trim() || t == null ? 0 : m.mode === 'full' ? t : Math.max(0, parseRupees(String(m.paid || '0').trim()) || 0); };
   // An answer belongs to the exact figures it was given for: change any of them and it is forgotten (agency fix 2).
-  useEffect(() => { answers.current = {}; }, [head.supplier, head.billNo, head.billDate, money_.total, money_.mode, money_.paid]);
+  const droppedMoney = useRef(0); // money typed that this save leaves out (a known bill): said when it is saved
+  const keepDrop = useRef(false); // the page itself emptied the money to save without it: the note stays
+  useEffect(() => { answers.current = {}; if (keepDrop.current) keepDrop.current = false; else droppedMoney.current = 0; }, [head.supplier, head.billNo, head.billDate, money_.total, money_.mode, money_.paid]);
   const confirm = useConfirm();
   const known = useLoad(async () => (credit && head.supplier.trim() ? post('/credit/supplier-bills/check', { supplier: head.supplier, billNo: head.billNo, billDate: head.billDate || undefined }) : null), [credit, head.supplier, head.billNo, head.billDate]);
   // Warehouses: where the goods come into, starting on the usual one. Shown from the second warehouse on.
@@ -115,7 +118,7 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   useLeaveGuard(lines.some((l) => l.qty || l.serials) || Boolean(head.supplier || head.billNo), 'The stock you typed is not saved yet.');
   const up = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  async function save(over = null, headOver = null) {
+  async function save(over = null, headOver = null, dropped = 0) {
     const mm = over || money_; const hd = headOver || head; // "It's the money already with them" sends Some on credit, paid 0, at once
     setErr(null); setOk(null); setAsk(null);
     // Every line that has anything in it must be complete, so no stock is left out without a word.
@@ -138,7 +141,8 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
     if (running.current) return; // a second press before the page redraws
     running.current = true; setBusy(true);
     try {
-      const typedTotal = credit && mm.total.trim() && !known.data?.known;
+      // What was typed is always sent: the server decides whether the bill is known (agency's last look, point 1).
+      const typedTotal = credit && mm.total.trim();
       if (typedTotal && !mm.mode) { setErr({ message: 'Is the supplier\'s bill paid in full, or is some on credit?' }); return; }
       const moneyBody = typedTotal ? { money: { total: mm.total.trim(), mode: mm.mode, paid: mm.mode === 'full' ? '' : mm.paid, how: mm.how, ...answers.current } } : {};
       const saved = await post('/stock/receipts', { requestKey: requestKey.current, seen: seen.current, ...(places && into ? { placeId: into } : {}), ...hd, billDate: hd.billDate || undefined, ...moneyBody, lines: lines.filter((l) => l.designId).map((l) => (byId.get(l.productId)?.trackSerials
@@ -154,7 +158,9 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
         added.set(k, { name: `${pr?.name || ''}${pr && pr.designs.length > 1 ? ` (${d?.design || 'Default'})` : ''}`, unit: pr?.trackSerials ? '' : pr?.unit || '', n: (was?.n || 0) + n, before: d?.stockMilli ?? null });
       }
       const parts = [...added.values()].map((a) => `${qty(a.n)}${a.unit ? ` ${a.unit}` : ''} ${a.name}${a.before != null ? `, now ${qty(a.before + a.n)} in stock` : ''}`);
-      setOk({ text: `Saved. Added ${parts.join('; ')}${saved?.into && places?.length > 1 ? `, into ${saved.into}` : ''}. The form is empty again for the next delivery.`, at: Date.now() });
+      const left = Math.max(dropped, droppedMoney.current); droppedMoney.current = 0;
+      const lost = left > 0 ? ` The stock is saved, but ${money(left)} paid wasn't recorded: press Add payment on this supplier under Credit.` : '';
+      setOk({ text: `Saved. Added ${parts.join('; ')}${saved?.into && places?.length > 1 ? `, into ${saved.into}` : ''}. The form is empty again for the next delivery.${lost}`, at: Date.now() });
       setLines([firstLine()]); setHead({ supplier: '', billNo: '', billDate: '' }); onDone();
     } catch (e) {
       if (e.code === 'repeat_changed') requestKey.current = newClientKey();
@@ -174,7 +180,7 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
           confirmLabel: 'Yes, another bill', also: { label: 'No, the same bill', value: 'same' }, cancelLabel: 'Back' });
         running.current = false; setBusy(false);
         if (a === true) { answers.current = { ...answers.current, okRepeat: true }; save(over, headOver); return; }
-        if (a === 'same') { const h2 = { ...hd, billNo: x.billNo || '', billDate: x.day || hd.billDate }; setHead(h2); setMoney(noMoney); save(noMoney, h2); return; }
+        if (a === 'same') { const h2 = { ...hd, billNo: x.billNo || '', billDate: x.day || hd.billDate }; setHead(h2); setMoney(noMoney); const d = paidOf(mm); droppedMoney.current = d; keepDrop.current = true; save(noMoney, h2, d); return; }
         return;
       }
       if (e.code === 'already_paid' && x.paidPaise == null) { // staff who can't see costs: no figure to answer for
@@ -188,7 +194,9 @@ function AddStock({ products, productId, onDone, onHide, places, credit = false 
         looks_repeated: ['The same bill again?', `A bill of the same amount from this supplier is already here${x.billNo ? `: ${x.billNo}` : ''}${x.day ? `, ${x.day}` : ''}. Is this another bill?`, 'Yes, another bill', { okRepeat: true }],
         already_paid: ['Money already recorded for this bill', `${money(x.paidPaise || 0)} is already recorded as paid for this bill. Type only what was paid besides. Go on?`, 'Go on', { seenPaid: x.paidPaise }] }[e.code];
       if (q && await confirm({ title: q[0], body: q[1], confirmLabel: q[2] })) { answers.current = { ...answers.current, ...q[3] }; running.current = false; setBusy(false); save(over, headOver); return; }
-      if (e.code === 'bill_total_known') { known.reload(); setMoney(noMoney); }
+      if (e.code === 'bill_total_known') { // known after all: the stock goes on that bill, and money typed here is said to be left out
+        known.reload(); setMoney(noMoney); const d = paidOf(mm); droppedMoney.current = d; keepDrop.current = true; running.current = false; setBusy(false); save(noMoney, headOver, d); return;
+      }
       if (e.code === 'duplicate_bill') setAsk(e.extra.receipts || []); else setErr(e);
     } finally { running.current = false; setBusy(false); }
   }

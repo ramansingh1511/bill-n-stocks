@@ -51,6 +51,7 @@ export async function answer(e, body, confirm, path = '') {
 export function useKeyed() {
   const key = useRef(newClientKey());
   const first = useRef(null); // what was first sent with this key: after a lost answer, that may be what is saved
+  const lost = useRef(0); // answers lost with this key: after two, which figure was saved isn't known
   const busy = useRef(false);
   return async (path, body, confirm, { onSaved, setErr, reload, onRepeat }) => {
     if (busy.current) return; busy.current = true; setErr(null);
@@ -58,12 +59,13 @@ export function useKeyed() {
     if (!first.current) first.current = body;
     try {
       for (let round = 0; round < 4; round += 1) {
-        try { const r = await post(path, b); key.current = newClientKey(); first.current = null; onSaved(r); return; } catch (e) {
+        try { const r = await post(path, b); key.current = newClientKey(); first.current = null; lost.current = 0; onSaved(r); return; } catch (e) {
+          if (['offline', 'timeout'].includes(e.code)) lost.current += 1;
           if (e.code === 'repeat_changed') {
             // Saved before the answer was lost, with the first figures. The form is emptied, so another press can't save a second one (agency fix 1).
             const was = parseRupees(String(first.current?.amount ?? '').trim());
-            await reload(); key.current = newClientKey(); first.current = null; onRepeat?.();
-            setErr({ message: `${was != null ? `${money(was)} was saved` : 'It was saved'} before the internet dropped. To change it, press Correct on that line.` });
+            const sure = lost.current < 2; await reload(); key.current = newClientKey(); first.current = null; lost.current = 0; onRepeat?.();
+            setErr({ message: sure ? `${was != null ? `${money(was)} was saved` : 'It was saved'} before the internet dropped. To change it, press Correct on that line.` : 'An amount was already saved before the internet dropped. Look at the top of the history; to change it, press Correct on that line.' });
             return;
           }
           const again = await answer(e, b, confirm, path);
@@ -97,7 +99,7 @@ export default function CreditAccount({ ctx, id }) {
   const also = acc.data.also || [];
   const otherSide = also.find((x) => x.side !== a.side) || null; // the same person on the other side: set off is offered
   const mayPay = a.side === 'in' || isOwner;
-  const done = (m) => () => { setOkMsg(m); setMore(''); acc.reload(); };
+  const done = (m) => () => { setOkMsg(m); setMore(''); setOlder([]); setOlderNext(null); acc.reload(); }; // older lines forgotten: read again with Show more (agency's last look, point 3)
   const correct = (h) => { setMore(''); setFixing(h); };
   return (
     <div className="page credit-account">

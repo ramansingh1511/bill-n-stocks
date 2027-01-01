@@ -209,7 +209,7 @@ export default function StockFile({ ctx }) {
       if (current.repeats.file.length) { setError({ message: 'This file is already saved. Nothing was added.' }); return; }
       if (credit && money_.total.trim() && !money_.mode) { setError({ message: 'Is the supplier\'s bill paid in full, or is some on credit?' }); return; }
       // The exact import, with the proof of its check, its key and a waiting mark, is kept before it is sent.
-      pending = { ...JSON.parse(bodyText), proof: current.proof, requestKey: newClientKey(), ...(supCheck.data?.known ? {} : moneyFor(money_)) };
+      pending = { ...JSON.parse(bodyText), proof: current.proof, requestKey: newClientKey(), ...moneyFor(money_) }; // what was typed is always sent: the server decides whether the bill is known
       const next = { ...w, pending };
       keep(me, next); setW(next);
     }
@@ -245,6 +245,12 @@ export default function StockFile({ ctx }) {
     // Credit's questions about the supplier bill's money: answered here, then Save stock is pressed again.
     if (r.body?.error?.code === 'account_changed') moneyAnswers.current = {};
     const e = r.body?.error || {}; const x = { ...e, ...(e.extra || {}) }; // the server puts the figures on the error itself (agency's second check, point 3)
+    if (e.code === 'bill_total_known') { // the bill's total is known after all: the stock goes on it, the money typed here doesn't
+      const t = parseRupees(money_.total.trim() || ''); const paid = t == null ? 0 : money_.mode === 'full' ? t : Math.max(0, parseRupees(money_.paid.trim() || '0') || 0);
+      forgetMoney(); supCheck.reload();
+      setError({ message: `This bill's total is already recorded. Press Save stock again: the stock goes on that bill.${paid > 0 ? ` ${money(paid)} typed as paid won't be recorded with it: after saving, press Add payment on this supplier under Credit.` : ''}` });
+      return;
+    }
     if (['has_extra', 'has_opening', 'looks_repeated', 'already_paid'].includes(e.code)) {
       if (e.code === 'has_extra') {
         const a = await confirm({ title: 'Money already with this supplier', body: `${x.extraPaise != null ? `${money(x.extraPaise)} of yours` : 'Money of yours'} is already with this supplier. Is this payment new money, or the money already with them?`,
@@ -372,11 +378,13 @@ export default function StockFile({ ctx }) {
                   {supCheck.data?.near?.length > 0 && <p className="small">Did you mean {supCheck.data.near.join(' or ')}?</p>}
                   {supCheck.data?.known && <p className="small">This bill's total{supCheck.data.totalPaise != null ? `, ${money(supCheck.data.totalPaise)},` : ''} is already recorded, so it isn't asked again.</p>}
                   {supCheck.data?.otherYear && <p className="small">Is this the bill of {supCheck.data.otherYear.day}? Bill {supCheck.data.otherYear.billNo} is known in the other year.</p>}
+                  {!supCheck.data?.known && <>
                   <label className="field"><span>Supplier bill's total (₹), with GST (optional)</span><input aria-label="Supplier bill's total (₹), with GST (optional)" inputMode="decimal" disabled={!shown} value={money_.total} onChange={(e) => setMoney({ ...money_, total: e.target.value })} /></label>
                   {money_.total.trim() && <Segmented label="Supplier bill paid" value={money_.mode} onChange={(m) => setMoney({ ...money_, mode: m })} options={[['full', 'Paid in full'], ['credit', 'Some on credit']]} />}
                   {money_.total.trim() && money_.mode === 'credit' && <label className="field"><span>Paid now (₹)</span><input aria-label="Paid now (₹)" inputMode="decimal" value={money_.paid} onChange={(e) => setMoney({ ...money_, paid: e.target.value })} /></label>}
                   {money_.total.trim() && money_.mode && (money_.mode === 'full' || parseRupees(money_.paid || '0') > 0) && <PaidAhead list={supCheck.data?.ahead} />}
                   {money_.total.trim() && money_.mode && <Segmented label="How paid" value={money_.how} onChange={(how) => setMoney({ ...money_, how })} options={[['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']]} />}
+                  </>}
                 </div>
               )}
             </section>

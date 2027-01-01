@@ -126,7 +126,7 @@ export default function BillView({ ctx, id }) {
       )}
       {ctx.isOwner && ctx.me.warehouses && <BillPlaces inv={inv} />}
       {creditOn && cancelBox && <CancelMoney inv={inv} m={cancelBox} onClose={() => setCancelBox(false)} onDone={(t) => { setCancelBox(false); setDone(t); reload(); money.reload(); }} />}
-      {creditOn && money.data && (ctx.isOwner || ctx.me.credit?.staff) && <BillMoney key={inv.id} ctx={ctx} inv={inv} m={money.data} reload={money.reload} />}
+      {creditOn && money.data && (ctx.isOwner || ctx.me.credit?.staff) && <BillMoney key={inv.id} ctx={ctx} inv={inv} m={money.data} reload={() => { setCancelBox(false); money.reload(); }} />}
       <BillWhatsApp ctx={ctx} inv={inv} />
       <p className="hint only-phone no-print">The bill is A4 size. Swipe sideways inside it to see all of it, or use Print to save it as a PDF.</p>
       <div className="bill-scroll"><Layout inv={inv} /></div>
