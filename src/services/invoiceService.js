@@ -468,8 +468,10 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
           throw conflict('edit_customer_money', `Money is recorded for this bill on ${inv.buyer.name}'s account, so it can't be moved to another customer here. Cancel the bill and make a new one for the right customer; the Cancel box asks what happens to the money.`);
         }
         // More than before: paid now, or on credit? Asked, and the payment goes in with the change (agency's check, point 3).
-        // Money already paid for this bill beyond its old total (it was lowered) covers that much of the new amount.
-        const more = customerChanged ? 0 : sums.totalPaise - Math.max(inv.totalPaise, money.meantPaise);
+        // Only money that is still theirs on the account now covers part of it: money given back, or gone to their other
+        // bills, doesn't (agency's third check, point 2).
+        const rise = customerChanged ? 0 : sums.totalPaise - inv.totalPaise;
+        const more = rise - Math.min(Math.max(0, rise), money.extraPaise);
         if (more > 0) {
           if (body.paidNow === undefined || body.paidNow === null) throw conflict('edit_paid_now', `₹${formatPaise(more)} more: is it paid now, or on credit?`, { morePaise: more });
           paidNow = parseRupees(String(body.paidNow).trim() || '0');

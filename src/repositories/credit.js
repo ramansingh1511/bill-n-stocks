@@ -394,6 +394,28 @@ const takeOff = (all, e, p) => { const ref = refOf(e); const mine = liveOf(all).
   if (later && typeof p.moneyToo !== 'boolean') no(409, 'later_money', 'Money was added for this later. Take it off too, or leave it on this account?', { paidPaise: later });
   return [e, ...(p.moneyToo ? mine : []), ...liveOf(all).filter((x) => refOf(x) === ref && (x.kind === 'reduced' || (x.kind === 'payment' && x.withBill)))].map((x) => undoLine(x, p)); };
 
+/**
+ * A bill, supplier bill or old balance set BELOW the money paid for it (room: its new amount, less what is let off on it):
+ * the payments over that amount are moved off it, each undone and typed again, the part that fits still for it and the
+ * rest for nothing in particular, on its own day and way of paying. That money is then the customer's or supplier's like
+ * any other: given back, or gone to their other bills, it is never counted on this one again if it is raised later
+ * (agency's third check of Edit, point 2). Set offs (settled) are left as they are.
+ */
+export function unpinOver(all, ref, room, p) {
+  const pays = liveOf(all).filter((x) => x.kind === 'payment' && refOf(x) === ref).sort((a, b) => a.id - b.id);
+  let left = Math.max(0, room) - liveOf(all).filter((x) => x.kind === 'settled' && refOf(x) === ref).reduce((n, x) => n - x.amountPaise, 0);
+  const out = [];
+  for (const x of pays) {
+    const amt = -x.amountPaise; const stay = Math.max(0, Math.min(amt, left)); left -= stay;
+    if (stay === amt) continue;
+    const o = { shopId: p.shopId, account: x.accountId, now: p.now, day: x.day, kind: 'payment', how: x.how, note: p.reason || x.note, userId: p.userId, userName: p.userName };
+    out.push(undoLine(x, p));
+    if (stay) out.push(entry({ ...o, amountPaise: -stay, invoiceId: x.invoiceId, supplierBill: x.supplierBillId, forOpening: x.forOpening, withBill: x.withBill }));
+    out.push(entry({ ...o, amountPaise: -(amt - stay) }));
+  }
+  return out;
+}
+
 /** Puts a wrong entry right: an exact opposite and the right one (if any), in one write, within the limits of the first typing. */
 export const correct = (db, o) => step(db, o, 'credit_correct', async (tx, p) => {
   const r = await tx.get('SELECT * FROM account_entries WHERE public_id = ? AND shop_id = ?', String(p.entryId), p.shopId); if (!r) no(404, 'not_found', 'That entry does not exist.');
@@ -498,7 +520,7 @@ export async function editMoney(db, { shopId, invoiceId }) {
   if (!bill) return null;
   const part = Number((await db.get(`SELECT COALESCE(MAX(part), 0) AS n FROM account_entries WHERE invoice_id = ? AND kind = 'bill'`, invoiceId)).n);
   return { state: 'account', accountRowId, customerRowId: Number(m.customer_id), bill, letOffs: live.filter((x) => x.kind === 'reduced' && refOf(x) === ref),
-    letOffPaise: letOffFor(all, ref), meantPaise: moneyFor(all, ref), last: all[all.length - 1]?.id ?? 0, part };
+    letOffPaise: letOffFor(all, ref), meantPaise: moneyFor(all, ref), last: all[all.length - 1]?.id ?? 0, part, all, extraPaise: settle(all).extraPaise };
 }
 /**
  * Added to an edit's batch AFTER the bill's own new figures: the bill's old amount comes off its account and the new one
@@ -510,5 +532,7 @@ export function editBill({ shopId, invoiceId, money, customerRowId, totalPaise, 
   return [undoLine(money.bill, p), ...money.letOffs.map((x) => undoLine(x, p)),
     customerAccount({ shopId, customerRowId, now }),
     ...(customerRowId !== money.customerRowId ? [[`UPDATE bill_money SET account_id = ${byCustomer} WHERE invoice_id = ? AND shop_id = ?`, customerRowId, invoiceId, shopId]] : []),
-    entry({ shopId, account: [byCustomer, customerRowId], now, day, kind: 'bill', amountPaise: totalPaise, invoiceId, part: money.part + 1, note: p.reason, userId, userName })];
+    entry({ shopId, account: [byCustomer, customerRowId], now, day, kind: 'bill', amountPaise: totalPaise, invoiceId, part: money.part + 1, note: p.reason, userId, userName }),
+    // Lowered below the money paid for it (let-offs lapse with the change): the money over it is theirs, off this bill.
+    ...(customerRowId === money.customerRowId ? unpinOver(money.all, `i${invoiceId}`, totalPaise, p) : [])];
 }
