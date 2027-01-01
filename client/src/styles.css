@@ -388,8 +388,8 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .credit-grid > div { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .credit-list td b { font-weight: 650; }
 .actions-cell { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
-.row-line { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid #f0f2f5; }
-.row-line .num { margin-left: auto; }
+.credit .row-line, .credit-account .row-line, .page .card .row-line.credit-row { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid #f0f2f5; }
+.credit .row-line .num, .credit-account .row-line .num { margin-left: auto; }
 /* A corrected line: crossed out and grey, so a wrong 50,000 beside the right 5,000 never reads as money. */
 tr.undone td { color: #9aa5b1; text-decoration: line-through; }
 tr.undone td:last-child { text-decoration: none; }
@@ -407,4 +407,5 @@ tr.undone td:last-child { text-decoration: none; }
   .credit-grid.pay-first > form { order: -1; } /* Add payment from the list: the form above the history */
   .big-figure { font-size: 28px; }
 }
-.row-line.undone { color: #9aa5b1; text-decoration: line-through; }
+.credit-account .row-line.undone { color: #9aa5b1; text-decoration: line-through; }
+.on-credit-bar { color: var(--warn); font-weight: 600; }

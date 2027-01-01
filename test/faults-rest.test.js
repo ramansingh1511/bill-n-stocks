@@ -121,6 +121,7 @@ test('fault 12: a bill number from another month is found with one tap', async (
     const { owner } = await openShop(srv);
     const p = await addProduct(owner, { designs: [], stock: 5 });
     const inv = (await owner.post('/api/invoices', { book: 'ng', clientKey: key(), lines: [{ designId: p.designs[0].id, qty: '1' }] })).body.invoice;
+    srv.clock.advance(60 * 864e5); // looked for in December
     page = await signIn(srv);
     await page.go('#bills');
     await page.click('Customers without GSTIN');

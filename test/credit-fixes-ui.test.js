@@ -22,6 +22,12 @@ function loseAnswer(page, match) {
   globalThis.fetch = lossy; page.w.fetch = lossy;
 }
 
+/** Taps the customer in New bill's search list (with credit on, the mobile and city follow the name). */
+async function pickCustomer(page, cu) {
+  const b = await page.waitFor(() => [...page.doc.querySelectorAll('.pick-list button')].find((x) => x.textContent.startsWith(`${cu.name} · ${cu.gstin}`)), 'the customer');
+  b.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true })); await page.sleep(20);
+}
+
 test('fix 1: after a lost answer the form is emptied, so the changed amount is not saved as a second payment', async () => {
   const ctx = await shop();
   let page;
@@ -234,7 +240,7 @@ test('fix 4: New bill forgets "It\'s new money" when the total changes, and asks
     await signIn(page);
     await page.go('#new?book=gst');
     await page.fill('Customer with GSTIN', ctx.cu.name.slice(0, 5));
-    await page.click(`${ctx.cu.name} · ${ctx.cu.gstin}`);
+    await pickCustomer(page, ctx.cu);
     await page.select('Line 1 product', 'Gift Hamper');
     await page.fill('Line 1 quantity', '2');
     await page.click('Paid in full');
@@ -258,7 +264,7 @@ test('fix 5: after "Save without recording the payment", picking Some on credit 
     await signIn(page);
     await page.go('#new?book=gst');
     await page.fill('Customer with GSTIN', ctx.cu.name.slice(0, 5));
-    await page.click(`${ctx.cu.name} · ${ctx.cu.gstin}`);
+    await pickCustomer(page, ctx.cu);
     await page.select('Line 1 product', 'Gift Hamper');
     await page.fill('Line 1 quantity', '2');
     await page.click('Some on credit');

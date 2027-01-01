@@ -180,7 +180,7 @@ function Shell() {
   else if (page === 'product' && arg) body = <ProductHistory ctx={ctx} id={arg} />;
   else if (page === 'warehouses' && me.warehouses) body = isOwner ? <Warehouses ctx={ctx} /> : <div className="page"><h1>Warehouses</h1><p>Only the shop owner can see warehouses.</p></div>;
   else if (page === 'credit' && me.credit) body = <Credit ctx={ctx} side={hashQuery().get('side')} />;
-  else if (page === 'credit-account' && arg && me.credit) body = <CreditAccount ctx={ctx} id={arg} />;
+  else if (page === 'credit-account' && arg && me.credit) body = <CreditAccount key={arg} ctx={ctx} id={arg} />;
   else if (page === 'credit-not-recorded' && me.credit) body = <NotRecorded ctx={ctx} />;
   else if (page === 'dealers' && me.credit) body = <Dealers ctx={ctx} />;
   else if (page === 'products' && isOwner) body = <Products ctx={ctx} />;

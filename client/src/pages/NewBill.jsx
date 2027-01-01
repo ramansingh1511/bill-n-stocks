@@ -461,6 +461,7 @@ export default function NewBill({ ctx }) {
       // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
+      if (e.code === 'account_changed') setPay((p) => ({ ...p, newMoney: false, cancelLater: false })); // read again: answers were for the figures as they were
       setError(e); products.reload(); setStockRound((r) => r + 1);
     } finally { if (running.current === key) { running.current = false; setBusy(false); } }
   }
@@ -652,7 +653,7 @@ export default function NewBill({ ctx }) {
       <fieldset disabled={waiting} className="plain bill-form">
       <div className="card grid3">
         <div>
-          <CustomerPicker shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName}
+          <CustomerPicker credit={creditOn} shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName}
             setPending={setCustomerPending} />
           <Field label="Mobile number (optional)" id="buyer-phone" hint="Prints on the bill." error={error?.fields?.buyerPhone}>
             <input id="buyer-phone" type="tel" inputMode="tel" autoComplete="off" placeholder={EXAMPLES.mobile} value={buyerPhone} onChange={(e) => { setBuyerPhone(e.target.value); setPhoneTyped(true); }} />
@@ -715,7 +716,7 @@ export default function NewBill({ ctx }) {
       </section>
 
       </fieldset>
-      {(creditOn || pay.mode) && <PaymentCard customer={customer} pay={pay} setPay={setPay} total={preview.sums.totalPaise} creditOn={creditOn} error={error} disabled={waiting} />}
+      {(creditOn || pay.mode) && <PaymentCard mayCancel={Boolean(ctx.isOwner || flags.staff_can_cancel)} customer={customer} pay={pay} setPay={setPay} total={preview.sums.totalPaise} creditOn={creditOn} error={error} disabled={waiting} />}
       <div className="row">
         <div className="card grow1"><fieldset disabled={waiting} className="plain">
           <BillDetails meta={meta} setMeta={setMeta} creditOn={creditOn} />
@@ -750,14 +751,15 @@ export default function NewBill({ ctx }) {
         </div>
       </div>
       <div className="phone-bar no-print" aria-hidden="false">
-        <div><div className="small muted">Total</div><b>{money(preview.sums.totalPaise)}</b></div>
+        <div><div className="small muted">Total</div><b>{money(preview.sums.totalPaise)}</b>
+          {creditOn && customer && pay.mode === 'credit' && (() => { const p = parseRupees(String(pay.paid ?? '').trim()); const c = p == null ? null : preview.sums.totalPaise - p; return c != null && c > 0 ? <div className="small on-credit-bar">{money(c)} on credit</div> : null; })()}</div>
         <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : waiting ? 'Save bill again' : 'Save bill'}</button>
       </div>
     </div>
   );
 }
 
-function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, setBuyerName, setPending }) {
+function CustomerPicker({ credit = false, shopState, book, customer, setCustomer, buyerName, setBuyerName, setPending }) {
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
   const [addingText, setAddingText] = useState(false); // something typed in "Add new customer"
@@ -779,7 +781,7 @@ function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, set
       <input id="cust" placeholder={book === 'gst' ? 'Search name or GSTIN' : 'Or search saved customers'} value={q} onChange={(e) => setQ(e.target.value)} />
       {q && found.data && (
         <ul className="pick-list">
-          {found.data.customers.slice(0, 8).map((c) => <li key={c.id}><button type="button" onClick={() => pick(c)}>{c.name}{c.gstin ? ` · ${c.gstin}` : ''}</button></li>)}
+          {found.data.customers.slice(0, 8).map((c) => <li key={c.id}><button type="button" onClick={() => pick(c)}>{c.name}{c.gstin ? ` · ${c.gstin}` : ''}{credit && (c.phone || c.city) ? <span className="muted">{` · ${[c.phone, c.city].filter(Boolean).join(' · ')}`}</span> : null}</button></li>)}
           {!found.data.customers.length && <li className="muted">No match.</li>}
         </ul>
       )}
@@ -1062,7 +1064,7 @@ function RoomLine({ i, label = '', design, asked, wh, placeId, setPlace }) {
  * Credit's Payment card (CREDIT.md section 8): Paid in full or Some on credit, what is paid now and how. Not printed on
  * the bill. The server's questions come back as the bill's error, and are answered here before Save is pressed again.
  */
-function PaymentCard({ customer, pay, setPay, total, creditOn, error, disabled }) {
+function PaymentCard({ mayCancel = false, customer, pay, setPay, total, creditOn, error, disabled }) {
   const info = useLoad(async () => (customer && creditOn ? get(`/credit/customer/${customer.id}`) : null), [customer?.id, creditOn]);
   const paid = parseRupees(String(pay.paid ?? '').trim());
   const onCredit = pay.mode === 'credit' && paid != null ? total - paid : null;
@@ -1116,8 +1118,10 @@ function PaymentCard({ customer, pay, setPay, total, creditOn, error, disabled }
       )}
       {ask?.code === 'cancel_unanswered' && (
         <div className="notice warn" role="alert">
-          <CancelQuestions list={(ask.extra?.bills || []).map((b) => ({ ...b, name: customer?.name || '' }))} reload={() => {}} />
-          <p className="small">Answered here: press Save bill again. Or leave it for the owner, who can answer on the Credit page.</p>
+          {mayCancel ? <>
+            <CancelQuestions list={(ask.extra?.bills || []).map((b) => ({ ...b, name: customer?.name || '' }))} reload={() => {}} />
+            <p className="small">Answered here: press Save bill again. Or leave it for the owner, who can answer on the Credit page.</p>
+          </> : <p>{(ask.extra?.bills || []).map((b) => `${money(b.paidPaise)} was paid on ${b.number}, cancelled.`).join(' ')} The owner can say on the Credit page whether it was given back.</p>}
           <button type="button" className="btn small" onClick={() => setPay({ ...pay, cancelLater: true })}>Ask the owner later</button>
           {pay.cancelLater && <p className="small">Press Save bill again.</p>}
         </div>

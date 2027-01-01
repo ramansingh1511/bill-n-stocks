@@ -233,7 +233,8 @@ export function createCreditService({ shopRepos, cache, clock }) {
       const supplier = cleanText(String(body.supplier ?? ''), { max: 100 }) || '';
       const nameKey = keyOf(supplier);
       const billNo = cleanText(String(body.billNo ?? ''), { max: 40 }) || '';
-      const fy = financialYear(body.billDate || today());
+      const billDate = typeof body.billDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.billDate) ? body.billDate : undefined; // anything else: today's year, never a 500
+      const fy = financialYear(billDate || today());
       const known = supplier && billNo ? await CR.knownBill(r.db, { shopId: user.shopId, nameKey, billNo, fy }) : null;
       const names = (await r.db.all('SELECT name, name_key FROM suppliers WHERE shop_id = ? ORDER BY name LIMIT 500', user.shopId));
       const near = supplier && !names.some((n) => n.name_key === nameKey) ? names.filter((n) => alike(n.name_key, nameKey) >= 0.6).slice(0, 3).map((n) => n.name) : [];
@@ -268,8 +269,10 @@ export function createCreditService({ shopRepos, cache, clock }) {
           out.cancelMoney = cm && { paidPaise: cm.paidPaise, owedElsewherePaise: cm.owedElsewherePaise,
             later: cm.later.map((x) => ({ invoiceId: x.invoiceId, number: later.find((y) => y.id === x.invoiceId)?.number || '', paidPaise: -x.amountPaise })) };
         }
-        if (!r.may.in) { // staff who may cancel see only what was paid on it
-          return { state: out.state, cancelled: out.cancelled, totalPaise: out.totalPaise, paidPaise: out.paidPaise, cancelMoney: out.cancelMoney ? { paidPaise: out.cancelMoney.paidPaise, owedElsewherePaise: 0, later: [] } : out.cancelMoney };
+        // A cancelled bill: what was saved at its cancel, so a lost answer is told right (agency's second check, point 5).
+        if (out.cancelled) out.outcome = await CR.cancelOutcome(r.db, { shopId: user.shopId, invoiceId: inv.id });
+        if (!r.may.in) { // staff who may cancel see only what was paid on it, and what was saved at the cancel
+          return { state: out.state, cancelled: out.cancelled, totalPaise: out.totalPaise, paidPaise: out.paidPaise, ...(out.outcome ? { outcome: out.outcome } : {}), cancelMoney: out.cancelMoney ? { paidPaise: out.cancelMoney.paidPaise, owedElsewherePaise: 0, later: [] } : out.cancelMoney };
         }
       } else if (inv.state === 'counter') {
         out.paidPaise = out.totalPaise;

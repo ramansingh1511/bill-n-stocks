@@ -67,7 +67,7 @@ test('screens: Bills keeps To on or after From, refuses future days at the box, 
     await page.waitText('Today');
     await page.go('#bills');
     await page.waitText('Last month');
-    const today = dayOf(Date.now());
+    const today = dayOf(srv.clock.now()); // the page's today is the test server's day
     const box = (id) => page.doc.getElementById(id);
     assert.equal(box('to').getAttribute('max'), today, 'no future days in the calendar');
     assert.equal(box('to').getAttribute('min'), box('from').value, 'the calendar greys out days before From');
