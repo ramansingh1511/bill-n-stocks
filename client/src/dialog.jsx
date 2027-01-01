@@ -28,6 +28,8 @@ function Dialog({ ask, onAnswer }) {
   const cancelBtn = useRef(null);
   const inputRef = useRef(null);
   const [value, setValue] = useState(ask.input?.value ?? '');
+  // input.choices: [[value, label]], a pick shown with the input (like Cash, UPI, Bank); the answer is then { text, choice }.
+  const [choice, setChoice] = useState(ask.input?.choices?.[0]?.[0] ?? '');
   const [error, setError] = useState('');
   useEffect(() => {
     const before = document.activeElement;
@@ -38,7 +40,7 @@ function Dialog({ ask, onAnswer }) {
     if (ask.input) {
       const msg = ask.input.check ? ask.input.check(value) : null;
       if (msg) { setError(msg); inputRef.current?.focus(); return; }
-      onAnswer(value);
+      onAnswer(ask.input.choices ? { text: value, choice } : value);
     } else onAnswer(true);
   };
   const no = () => onAnswer(ask.input ? null : false);
@@ -63,6 +65,11 @@ function Dialog({ ask, onAnswer }) {
               onChange={(e) => { setValue(e.target.value); setError(''); }} aria-invalid={Boolean(error)} />
             {error && <div className="field-error" role="alert">{error}</div>}
             {ask.input.hint && <div className="hint">{ask.input.hint}</div>}
+            {ask.input.choices && (
+              <fieldset className="plain modal-choices"><legend className="small">{ask.input.choiceLabel || 'How'}</legend>
+                {ask.input.choices.map(([v, l]) => <label key={v} className="check"><input type="radio" name="modal-choice" checked={choice === v} onChange={() => setChoice(v)} /> {l}</label>)}
+              </fieldset>
+            )}
           </form>
         )}
         <div className="modal-actions">

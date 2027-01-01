@@ -178,6 +178,7 @@ export default function NewBill({ ctx, edit = null }) {
   // own record. Never on the bill. It starts on the usual warehouse on every new bill; it is not remembered from the last.
   // Edit: the place the bill's goods left, when they all left one place.
   const [billPlace, setBillPlace] = useState(() => { if (edit) { const v = [...new Set(Object.values(edit.placeBy || {}))]; return v.length === 1 ? v[0] : ''; } return draft?.placeId || ''; });
+  const firstBillPlace = useRef(billPlace);
   // The customer's number, printed on the bill: from the picked customer, changed or cleared for this bill only.
   const [buyerPhone, setBuyerPhone] = useState(edit ? edit.buyer.phone || '' : draft ? (draft.buyerPhone ?? draft.customer?.phone ?? '') : (dealerWaits?.phone || ''));
   // Credit: how this bill is paid (never printed). Nothing picked to start with, so credit is never forgotten. Kept with
@@ -225,8 +226,9 @@ export default function NewBill({ ctx, edit = null }) {
     }
     return { milli, units };
   }, [edit]);
-  const list = useMemo(() => (products.data?.products || []).map((p) => (!edit || !p.designs.some((d) => own.milli.has(d.id)) ? p
-    : { ...p, stockMilli: p.stockMilli + p.designs.reduce((n, d) => n + (own.milli.get(d.id) || 0), 0), designs: p.designs.map((d) => ({ ...d, stockMilli: d.stockMilli + (own.milli.get(d.id) || 0) })) })), [products.data, own, edit]);
+  const billRate = useMemo(() => new Map((edit?.items || []).map((it) => [it.productId, { gstRateBp: it.gstRateBp, hsn: it.hsn }])), [edit]);
+  const list = useMemo(() => (products.data?.products || []).map((p) => (!edit || !billRate.has(p.id) ? p : { ...p, ...billRate.get(p.id) })).map((p) => (!edit || !p.designs.some((d) => own.milli.has(d.id)) ? p
+    : { ...p, stockMilli: p.stockMilli + p.designs.reduce((n, d) => n + (own.milli.get(d.id) || 0), 0), designs: p.designs.map((d) => ({ ...d, stockMilli: d.stockMilli + (own.milli.get(d.id) || 0) })) })), [products.data, own, edit, billRate]);
   const byId = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
   const openPlaces = (ctx.me.warehouses && products.data?.places) || [];
   const whOn = openPlaces.length >= 2;
@@ -532,9 +534,10 @@ export default function NewBill({ ctx, edit = null }) {
         // More than before on a customer's account: paid now (all or part), or on credit. Recorded with the change.
         const more = e.extra?.morePaise || 0;
         const a = await confirm({ title: `${money(more)} more: paid now, or on credit?`, body: 'The bill\'s new total is more than before. Type what the customer pays now; the rest goes on their account.',
-          input: { label: 'Paid now (₹)', value: asBox(more), check: (v) => { const p = parseRupees(String(v).trim() || '0'); return p === null || p < 0 || p > more ? `Type an amount from 0 to ${money(more)}.` : null; } },
+          input: { label: 'Paid now (₹)', value: asBox(more), check: (v) => { const p = parseRupees(String(v).trim() || '0'); return p === null || p < 0 || p > more ? `Type an amount from 0 to ${money(more)}.` : null; },
+            choices: [['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']], choiceLabel: 'Paid by' },
           confirmLabel: 'Paid now', also: { label: 'All on credit', value: 'credit' }, cancelLabel: 'Go back to the bill' });
-        if (a === null || a === false) { sent.current = null; setWaiting(false); } else { again = { ...body, paidNow: a === 'credit' ? '0' : String(a).trim() || '0', paidHow: 'cash' }; sent.current = again; }
+        if (a === null || a === false) { sent.current = null; setWaiting(false); } else { again = { ...body, paidNow: a === 'credit' ? '0' : String(a.text).trim() || '0', paidHow: a === 'credit' ? 'cash' : a.choice || 'cash' }; sent.current = again; }
       } else if (e.code === 'edit_asks') {
         const asks = e.extra?.asks || [];
         const ok = await confirm({ title: 'Before you save this change', body: asks.join('\n\n'), confirmLabel: 'Save the change', cancelLabel: 'Go back to the bill' });
@@ -553,7 +556,7 @@ export default function NewBill({ ctx, edit = null }) {
       if (e.message) e.message = e.message.replace(/\bLine (\d+)/g, (m, n) => (rowLine[Number(n) - 1] ? `Line ${rowLine[Number(n) - 1]}` : m));
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
-      setError(e.code === 'bill_changed' ? { ...e, reopen: true } : e); products.reload(); setStockRound((r) => r + 1);
+      setError(e.code === 'bill_changed' ? { message: e.message, code: e.code, fields: e.fields, reopen: true } : e); products.reload(); setStockRound((r) => r + 1);
       }
     } finally {
       if (running.current === body.editKey) { running.current = false; setBusy(false); }
@@ -676,6 +679,16 @@ export default function NewBill({ ctx, edit = null }) {
       const n = whatsappNumber(wa.phone);
       if (n.error) { setError({ message: `WhatsApp number: ${n.error} Or untick "Send on WhatsApp" to save the bill without sending it.` }); return; }
     }
+    // Edit: a place is sent only where the person picked another one than the bill's record (or for goods new on the bill),
+    // so goods that stay keep the places they left, however many (second check, point 2).
+    const placeSent = (x) => {
+      const chosen = x.placeId && openPlaces.some((o) => o.id === x.placeId) ? x.placeId : '';
+      if (!editing) return chosen;
+      const opened = edit.placeBy?.[x.designId];
+      if (opened === undefined) return partFrom(x);
+      const now = partFrom(x);
+      return now !== opened ? now : '';
+    };
     const body = {
       book, clientKey: clientKey.current, placeOfSupply, meta, note, startedBy: startedBy.current,
       // The total on the screen: the server refuses a bill that would come to another amount.
@@ -692,14 +705,14 @@ export default function NewBill({ ctx, edit = null }) {
           : l.keptPaise != null ? { rate: asBox(l.keptPaise), rateIncludesTax: Boolean(l.keptIncl) } : {};
         // One row per design, as the server keeps them; the server prints them as one line.
         return partsOf(l, byId.get(l.productId)).filter((x) => x.milli > 0).map((x) => (x.unitIds.length ? { designId: x.designId, unitIds: x.unitIds, ...price, discountPct }
-          : { designId: x.designId, qty: x.qtyText, ...price, discountPct, ...(whOn && x.placeId && openPlaces.some((o) => o.id === x.placeId) ? { placeId: x.placeId } : {}) }));
+          : { designId: x.designId, qty: x.qtyText, ...price, discountPct, ...(whOn && placeSent(x) ? { placeId: placeSent(x) } : {}) }));
       }).flat(),
       // The customer's number on this bill ('' for none). It prints on the bill; the saved customer never changes.
       buyerPhone: buyerPhone.trim(),
       // How it is paid: the shop's own record, never printed. Not sent: "not recorded".
       ...(payment ? { payment } : {}),
       // Warehouses: for the owner's own record only. The server never puts it on the bill or refuses a bill for it.
-      ...(whOn && fromId ? { placeId: fromId } : {}),
+      ...(whOn && fromId && (!editing || billPlace !== firstBillPlace.current) ? { placeId: fromId } : {}),
     };
     if (running.current) return;
     if (editing) {
