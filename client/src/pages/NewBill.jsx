@@ -656,6 +656,12 @@ export default function NewBill({ ctx, edit = null }) {
       const why = checkPastDate(meta[k], todayIso(), label);
       if (why) { setError({ message: `${why} It is under Transport and order details.` }); return; }
     }
+    // Edit: only "Goods from" at the top changed, and nothing else: that isn't a change to the bill (third check, point 1).
+    if (editing && whOn && billPlace !== firstBillPlace.current && firstShape.current !== null
+      && JSON.stringify([lines.map(({ typed, key: _k, ...l }) => l), customer?.id ?? buyerName, placeOfSupply, meta, note, buyerPhone, firstBillPlace.current]) === firstShape.current) {
+      setError({ message: 'Only the warehouse is different, and that isn\'t a change to the bill. To put the warehouse right, use Wrong warehouse? on the bill.' });
+      return;
+    }
     if (editing && !reason.trim()) {
       setError({ message: 'Write why this bill is changed. It is kept with the bill as it was.', fields: { reason: 'Write the reason.' } });
       window.document.getElementById('edit-reason')?.focus();
@@ -712,7 +718,8 @@ export default function NewBill({ ctx, edit = null }) {
       // How it is paid: the shop's own record, never printed. Not sent: "not recorded".
       ...(payment ? { payment } : {}),
       // Warehouses: for the owner's own record only. The server never puts it on the bill or refuses a bill for it.
-      ...(whOn && fromId && (!editing || billPlace !== firstBillPlace.current) ? { placeId: fromId } : {}),
+      // Edit: the one at the top is never sent, so it never moves goods that stay on the bill; new goods send their own.
+      ...(whOn && fromId && !editing ? { placeId: fromId } : {}),
     };
     if (running.current) return;
     if (editing) {

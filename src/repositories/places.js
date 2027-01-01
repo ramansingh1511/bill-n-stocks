@@ -63,8 +63,8 @@ export function sale({ shopId, invoiceId, placeId, lines, userId, userName = '',
   const out = lines.filter((l) => !l.unitRowIds?.length).flatMap((l) => countedLine({ ...l, shopId, placeId: l.placeId || placeId, qtyMilli: -l.qtyMilli, kind: 'sale', invoiceId, userId, userName, now }));
   for (let i = 0; i < units.length; i += 500) {
     const part = units.slice(i, i + 500);
-    out.push([`${LOG} SELECT u.shop_id, ?, p.id, u.product_id, u.variant_id, u.id, u.serial, 'sale', -1000, u.invoice_id, NULL, NULL, '', ?, ?
-    FROM stock_units u JOIN places p ON p.id = ${PIECE} WHERE u.shop_id = ? AND u.id IN (${part.map(() => '?').join(',')})`, now, userId, userName, shopId, ...part]);
+    out.push([`${LOG} SELECT u.shop_id, ?, p.id, u.product_id, u.variant_id, u.id, u.serial, 'sale', -1000, ?, NULL, NULL, '', ?, ?
+    FROM stock_units u JOIN places p ON p.id = ${PIECE} WHERE u.shop_id = ? AND u.id IN (${part.map(() => '?').join(',')})`, now, invoiceId, userId, userName, shopId, ...part]);
   }
   return out;
 }
