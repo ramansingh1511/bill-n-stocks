@@ -96,17 +96,37 @@ test('Edit bill with credit: what changes on the account is asked before saving;
   } finally { page?.close(); await ctx.srv.close(); }
 });
 
-test('Edit bill on a bill of an earlier month: not offered, and the page says why', async () => {
+test('Edit bill on a bill of an earlier month, within 30 days: it opens, warns about a filed GSTR-1, and saves', async () => {
   const ctx = await shop();
   let page;
   try {
     const b = await ctx.owner.post('/api/invoices', { book: 'gst', clientKey: key(), customerId: ctx.cu.id, lines: [{ designId: ctx.p.designs[0].id, qty: '2' }] });
-    ctx.srv.clock.advance(8 * 864e5);
+    ctx.srv.clock.advance(8 * 864e5); // 2 Jan
     page = await openPage(ctx.srv.base);
     await signIn(page);
     await page.go(`#bill/${b.body.invoice.id}`);
     await page.click('Edit bill');
-    await page.waitText('This bill is from an earlier month, so it may already be in a filed GST return');
+    await page.waitText(`Edit bill ${b.body.invoice.number}`);
+    await page.waitText('If that month\'s GSTR-1 is already filed, changing the bill here doesn\'t change the return');
+    await page.waitText('₹1,180.00');
+    await page.fill('Line 1 quantity', '3');
+    await page.fill('Why is it changed?', 'One more');
+    await page.click('Save changes');
+    await page.waitText('Changed once');
+  } finally { page?.close(); await ctx.srv.close(); }
+});
+
+test('Edit bill more than 30 days after the bill\'s date: not offered, and the page says why with the last day', async () => {
+  const ctx = await shop();
+  let page;
+  try {
+    const b = await ctx.owner.post('/api/invoices', { book: 'gst', clientKey: key(), customerId: ctx.cu.id, lines: [{ designId: ctx.p.designs[0].id, qty: '2' }] });
+    ctx.srv.clock.advance(31 * 864e5); // 25 Jan
+    page = await openPage(ctx.srv.base);
+    await signIn(page);
+    await page.go(`#bill/${b.body.invoice.id}`);
+    await page.click('Edit bill');
+    await page.waitText('This bill is more than 30 days old (the last day to change it was 24-Jan-27)');
     assert.equal(page.w.location.hash, `#bill/${b.body.invoice.id}`);
   } finally { page?.close(); await ctx.srv.close(); }
 });
