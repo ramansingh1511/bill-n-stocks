@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatPaise, formatQty } from '../../shared/gst.js';
 
 export const money = (p) => `₹${formatPaise(p)}`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "1 Dec" for 2026-12-01; "today" for today. */
+export const dayWord = (iso) => (iso === todayIso() ? 'today' : `on ${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`);
+/** Credit: money paid without a bill named, shown beside Paid now as a line to read (never a question). */
+export const PaidAhead = ({ list }) => (list?.length ? <div className="paid-ahead small" role="note">{list.map((x, i) => <p key={i}>{money(x.amountPaise)} was paid {dayWord(x.day)}. If it was for this bill, don't count it again.</p>)}</div> : null);
 export const qty = formatQty;
 
 /** Loads data, again when `deps` change, and every `pollMs` while the page is visible (other devices' changes). */
@@ -128,7 +133,8 @@ export function useForm(initial, checks = {}, { onConflict } = {}) {
   return { values, setValues, set, setValue, blur, errors, error, busy, submit, setError, dirty };
 }
 
-export const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+// The test pages set window.__today to the test server's own day; a real browser never has it.
+export const todayIso = () => (typeof window !== 'undefined' && window.__today) || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 export const monthStart = () => `${todayIso().slice(0, 8)}01`;
 export const when = (ms) => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 

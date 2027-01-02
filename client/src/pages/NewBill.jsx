@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, newClientKey, post } from '../api.js';
 import { go, hashQuery } from '../App.jsx';
-import { ErrorBox, Field, Segmented, money, qty, selectOnTap, todayIso, useLoad } from '../ui.jsx';
+import { CancelQuestions } from './Credit.jsx';
+import { ErrorBox, Field, PaidAhead, Segmented, money, qty, selectOnTap, todayIso, useLoad } from '../ui.jsx';
 import { checkPastDate } from '../../../shared/dates.js';
 import { clearLeaveGuard, useConfirm, useLeaveGuard } from '../dialog.jsx';
 import { STATE_CODES, computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, printedRates, splitIncluded, taxModeFor, withGst } from '../../../shared/gst.js';
@@ -9,6 +10,7 @@ import { EXAMPLES, whatsappNumber } from '../../../shared/validate.js';
 import BillDetails from './BillDetails.jsx';
 import ProductPicker from '../ProductPicker.jsx';
 import { PlacePick, usualOf } from '../places.jsx';
+import { editBlock } from './BillView.jsx';
 
 // typedRate: a person typed the price in the box. A price nobody typed is never sent: the server uses the product's
 // stored price with its own GST setting, and the box only shows it the way the bill's prices are.
@@ -20,7 +22,8 @@ const asBox = (paise) => formatPaise(paise).replace(/,/g, '');
  * The product's price as it was when it was picked on this line (keptPaise, keptIncl), so an open bill never changes
  * its total when the owner changes the price meanwhile. Lines kept before this was added follow the product.
  */
-const basis = (l, p) => ({ ...p, pricePaise: l.keptPaise ?? p.pricePaise, priceIncludesTax: l.keptIncl ?? p.priceIncludesTax });
+// A line of a saved bill being edited also keeps the GST rate and HSN printed on it (keptRate, keptHsn): the server keeps them.
+const basis = (l, p) => ({ ...p, pricePaise: l.keptPaise ?? p.pricePaise, priceIncludesTax: l.keptIncl ?? p.priceIncludesTax, gstRateBp: l.keptRate ?? p.gstRateBp, hsn: l.keptHsn ?? p.hsn });
 
 /**
  * One line on the screen is one product (30 Dec 2026); its parts are the designs on it, each saved as a row of its own,
@@ -82,31 +85,64 @@ export function shownPrice(p, want, taxMode) {
 const draftKey = (me) => `new-bill-${me.shop?.id || me.shop?.code || ''}-${me.user?.id || ''}`;
 const readDraft = (me) => { try { return JSON.parse(window.sessionStorage.getItem(draftKey(me)) || 'null'); } catch { return null; } };
 
-export default function NewBill({ ctx }) {
+/**
+ * A saved bill's rows as lines on the screen (Edit): rows of one product at the same price, GST setting and discount
+ * make one line, as on the printed bill. Each keeps its price as it was on the bill, never today's price.
+ */
+export function linesOfBill(items, placeBy = null) {
+  const by = new Map();
+  for (const it of items) {
+    const k = [it.productId, it.ratePaise, it.rateIncludesTax ? 1 : 0, it.discountBp].join('|');
+    if (!by.has(k)) by.set(k, { ...emptyLine(), productId: it.productId, productName: it.description, designId: '', qty: '', qtyBy: {}, unitIds: [], unitDesign: {},
+      keptPaise: it.ratePaise, keptIncl: Boolean(it.rateIncludesTax), keptRate: it.gstRateBp, keptHsn: it.hsn, placeBy: {}, discountPct: it.discountBp ? String(it.discountBp / 100) : '' });
+    const l = by.get(k);
+    if (it.serials?.length) for (const x of it.serials) { l.unitIds.push(x.id); l.unitDesign[x.id] = it.designId; }
+    else l.qtyBy[it.designId] = String((Number(l.qtyBy[it.designId] || 0) * 1000 + it.qtyMilli) / 1000);
+    if (placeBy?.[it.designId]) l.placeBy[it.designId] = placeBy[it.designId];
+  }
+  // One design on the line: its quantity is also the line's own, so the box shows it before the products have loaded.
+  return [...by.values()].map((l) => {
+    if (l.unitIds.length) return { ...l, qtyBy: null, placeBy: null };
+    const ds = Object.keys(l.qtyBy);
+    return ds.length === 1 ? { ...l, designId: ds[0], qty: l.qtyBy[ds[0]], placeId: l.placeBy[ds[0]] || '' } : l;
+  });
+}
+
+export default function NewBill({ ctx, edit = null }) {
   const { shop, flags } = ctx.me;
+  // Edit: the saved bill, as GET /invoices/:id/edit gives it. Nothing of it is kept on the device: it is on the server.
+  const editing = Boolean(edit);
   // A shop without a GSTIN can't charge GST, so all its bills are to customers without GSTIN.
   const canGst = Boolean(shop.gstin);
   const canNg = Boolean(flags.non_gst_billing);
   const [draft] = useState(() => {
+    if (edit) return null;
     const d = readDraft(ctx.me);
     // A bill that waits for an answer always comes back, even if its book was switched off meanwhile (it may be saved).
     return d && (d.sent || (d.book === 'gst' ? canGst : canNg)) && Array.isArray(d.lines) && d.lines.length ? d : null;
   });
-  const [book, setBook] = useState(draft?.book || (!canGst || (hashQuery().get('book') === 'ng' && canNg) ? 'ng' : 'gst'));
+  const [book, setBook] = useState(edit ? edit.book : draft?.book || (!canGst || (hashQuery().get('book') === 'ng' && canNg) ? 'ng' : 'gst'));
   const products = useLoad(() => get('/products'), [], { pollMs: 20000 });
-  const [customer, setCustomer] = useState(draft?.customer || null);
-  const [buyerName, setBuyerName] = useState(draft?.buyerName ?? 'Cash customer');
-  const [placeOfSupply, setPlaceOfSupply] = useState(draft?.placeOfSupply || shop.stateCode);
-  const [lines, setLines] = useState(() => (draft ? draft.lines.map((l) => ({ ...emptyLine(), ...l, typed: null,
+  // Dealers' New supply: the dealer comes with the address, unless a bill kept on this device opens first.
+  const [dealerWaits] = useState(() => { try { const d = hashQuery().get('dealer') ? JSON.parse(window.sessionStorage.getItem('new-bill-dealer') || 'null') : null; window.sessionStorage.removeItem('new-bill-dealer'); return d; } catch { return null; } });
+  const editCustomer = edit?.customerId ? { id: edit.customerId, name: edit.buyer.name, gstin: edit.buyer.gstin, stateCode: edit.buyer.stateCode, address: edit.buyer.address, city: edit.buyer.city, phone: edit.buyer.phone } : null;
+  const [customer, setCustomer] = useState(edit ? editCustomer : draft?.customer || (dealerWaits && !draft ? dealerWaits : null));
+  const [buyerName, setBuyerName] = useState(edit && !edit.customerId ? edit.buyer.name : draft?.buyerName ?? 'Cash customer');
+  const [placeOfSupply, setPlaceOfSupply] = useState(edit ? edit.placeOfSupply : draft?.placeOfSupply || (!draft && dealerWaits?.stateCode) || shop.stateCode);
+  const [lines, setLines] = useState(() => (edit ? linesOfBill(edit.items, edit.placeBy) : draft ? draft.lines.map((l) => ({ ...emptyLine(), ...l, typed: null,
     // A line kept before typed prices were told apart had its price filled in and always sent: it counts as typed.
     typedRate: l.typedRate ?? (typeof l.rate === 'string' && l.rate !== '') })) : [emptyLine()]));
-  const [meta, setMeta] = useState(draft?.meta || {});
-  const [note, setNote] = useState(draft?.note || '');
+  const [meta, setMeta] = useState(edit ? { ...edit.meta } : draft?.meta || {});
+  const [note, setNote] = useState(edit ? edit.note || '' : draft?.note || '');
+  const [reason, setReason] = useState(''); // Edit: why the bill is changed, kept with the copy of the bill as it was
+  const [doneEdit, setDoneEdit] = useState(false);
+  const editKey = useRef(newClientKey()); // Edit: the same key for every retry of this change
   const [restored, setRestored] = useState(Boolean(draft));
   // Final price: a bill keeps the way it was started. A bill begun before the owner switched it on goes on without
   // the choice; one begun with it keeps it, even if it is switched off meanwhile.
   const fpOn = Boolean(flags.final_price_billing && shop.gstin);
-  const [fpRow, setFpRow] = useState(() => (draft ? Boolean(draft.fpRow) : fpOn));
+  // Edit: each line keeps its price as it was on the bill, with its own GST setting, so the choice is not shown.
+  const [fpRow, setFpRow] = useState(() => (edit ? false : draft ? Boolean(draft.fpRow) : fpOn));
   const [priceMode, setPriceMode] = useState(draft?.priceMode || 'final');
   const [modeNote, setModeNote] = useState('');
   const introKey = `final-price-intro-${ctx.me.user?.id || ''}`;
@@ -140,9 +176,16 @@ export default function NewBill({ ctx }) {
   const [wa, setWa] = useState(draft?.wa || { send: false, phone: '' });
   // Warehouses (only while the administrator has them on, and from the second open one): "Goods from", for the owner's
   // own record. Never on the bill. It starts on the usual warehouse on every new bill; it is not remembered from the last.
-  const [billPlace, setBillPlace] = useState(draft?.placeId || '');
+  // Edit: the place the bill's goods left, when they all left one place.
+  const [billPlace, setBillPlace] = useState(() => { if (edit) { const v = [...new Set(Object.values(edit.placeBy || {}))]; return v.length === 1 ? v[0] : ''; } return draft?.placeId || ''; });
+  const firstBillPlace = useRef(billPlace);
   // The customer's number, printed on the bill: from the picked customer, changed or cleared for this bill only.
-  const [buyerPhone, setBuyerPhone] = useState(draft ? (draft.buyerPhone ?? draft.customer?.phone ?? '') : '');
+  const [buyerPhone, setBuyerPhone] = useState(edit ? edit.buyer.phone || '' : draft ? (draft.buyerPhone ?? draft.customer?.phone ?? '') : (dealerWaits?.phone || ''));
+  // Credit: how this bill is paid (never printed). Nothing picked to start with, so credit is never forgotten. Kept with
+  // the half-made bill and sent with it even when credit was switched off meanwhile, so that the server can refuse it.
+  const noChoice = { mode: '', paid: '', how: 'cash', newMoney: false, cancelLater: false };
+  const [pay, setPay] = useState(draft?.pay || noChoice);
+  const creditOn = Boolean(ctx.me.credit);
   // Typed by hand (not taken from a customer): kept when a customer with no number is picked.
   const [phoneTyped, setPhoneTyped] = useState(Boolean(draft?.buyerPhoneTyped));
   const [placeNote, setPlaceNote] = useState('');
@@ -155,7 +198,7 @@ export default function NewBill({ ctx }) {
   // A customer with a number brings it. A number typed while no customer was on the bill stays when a customer without a
   // number is picked or added. Once a number belongs to one customer, any change of customer (another one, a new one,
   // taken off, a typed name, another book) clears it, and the WhatsApp number with it: it is never sent to someone else.
-  const prevCustomer = useRef(draft?.customer || null);
+  const prevCustomer = useRef(edit ? editCustomer : draft ? draft.customer || null : dealerWaits || null);
   useEffect(() => {
     if (firstDraw.current) return;
     const prev = prevCustomer.current;
@@ -163,6 +206,7 @@ export default function NewBill({ ctx }) {
     if ((prev?.id ?? null) === (customer?.id ?? null)) return;
     const keep = !prev && customer && !customer.phone && phoneTyped ? buyerPhone : '';
     if (!keep) setPhoneTyped(false);
+    setPay(noChoice); // another customer clears the choice, as it clears the WhatsApp number
     setWa({ send: tickFor(customer), phone: customer?.phone || keep });
     setBuyerPhone(customer?.phone || keep);
     if (customer?.phone) setPhoneTyped(false);
@@ -172,7 +216,19 @@ export default function NewBill({ ctx }) {
   useEffect(() => { if (!firstDraw.current) setWa((w) => (w.typed || !buyerPhone.trim() ? w : { ...w, phone: buyerPhone })); }, [buyerPhone]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { firstDraw.current = false; }, []);
 
-  const list = products.data?.products || [];
+  // Edit: what this bill already took is free for it again, so its own stock and pieces count as available.
+  const own = useMemo(() => {
+    const milli = new Map(); const units = new Map();
+    for (const it of edit?.items || []) {
+      if (!it.designId) continue;
+      milli.set(it.designId, (milli.get(it.designId) || 0) + it.qtyMilli);
+      for (const x of it.serials || []) units.set(it.productId, [...(units.get(it.productId) || []), { id: x.id, serial: x.serial, variantId: it.designId, design: x.design }]);
+    }
+    return { milli, units };
+  }, [edit]);
+  const billRate = useMemo(() => new Map((edit?.items || []).map((it) => [it.productId, { gstRateBp: it.gstRateBp, hsn: it.hsn }])), [edit]);
+  const list = useMemo(() => (products.data?.products || []).map((p) => (!edit || !billRate.has(p.id) ? p : { ...p, ...billRate.get(p.id) })).map((p) => (!edit || !p.designs.some((d) => own.milli.has(d.id)) ? p
+    : { ...p, stockMilli: p.stockMilli + p.designs.reduce((n, d) => n + (own.milli.get(d.id) || 0), 0), designs: p.designs.map((d) => ({ ...d, stockMilli: d.stockMilli + (own.milli.get(d.id) || 0) })) })), [products.data, own, edit, billRate]);
   const byId = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
   const openPlaces = (ctx.me.warehouses && products.data?.places) || [];
   const whOn = openPlaces.length >= 2;
@@ -232,16 +288,20 @@ export default function NewBill({ ctx }) {
 
   const started = lines.some((l) => l.productId) || Boolean(customer) || Object.values(meta).some(Boolean) || Boolean(note);
   // Moving to another page keeps the bill (below), so it doesn't ask; closing the tab still warns.
-  useLeaveGuard(started, 'This bill is not saved yet.', { kept: true });
+  // Edit: warns only when something on the screen differs from the bill as it opened.
+  const editShape = JSON.stringify([lines.map(({ typed, key: _k, ...l }) => l), customer?.id ?? buyerName, placeOfSupply, meta, note, buyerPhone, billPlace]);
+  const firstShape = useRef(null);
+  if (editing && firstShape.current === null && products.data) firstShape.current = editShape;
+  useLeaveGuard(editing ? !doneEdit && firstShape.current !== null && (editShape !== firstShape.current || Boolean(reason.trim())) : started, editing ? 'Your changes to this bill are not saved.' : 'This bill is not saved yet.', { kept: !editing });
   const finished = useRef(false); // saved (or found saved): nothing of it is kept any more, even by a last redraw
   useEffect(() => { // keep the bill on this device until it is saved
-    if (finished.current) return;
+    if (finished.current || editing) return;
     try {
-      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
+      if (started) window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, pay, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
       else window.sessionStorage.removeItem(draftKey(ctx.me));
     } catch { /* a full or blocked storage: the bill only isn't kept */ }
-  }, [started, book, customer, buyerName, buyerPhone, phoneTyped, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode, billPlace]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [started, book, customer, buyerName, buyerPhone, phoneTyped, pay, placeOfSupply, meta, note, wa, lines, waiting, fpRow, priceMode, billPlace]); // eslint-disable-line react-hooks/exhaustive-deps
   const confirm = useConfirm();
   // "Start a new bill" clears everything on this bill: it asks first when there is something to lose.
   const startAgain = async () => {
@@ -267,7 +327,7 @@ export default function NewBill({ ctx }) {
     setLines([emptyLine()]); setCustomer(null); setBuyerName('Cash customer'); setMeta({}); setNote(''); setError(null); setRestored(false);
     setFpRow(fpOn); setPriceMode('final'); setModeNote('');
     setWa({ send: false, phone: '' });
-    setBillPlace(''); setPlaceNote(''); setBuyerPhone(''); setPhoneTyped(false);
+    setBillPlace(''); setPlaceNote(''); setBuyerPhone(''); setPhoneTyped(false); setPay(noChoice);
   };
 
   // "Total is now …" is about one tap: anything else that changes the bill takes it away (F2).
@@ -359,8 +419,9 @@ export default function NewBill({ ctx }) {
 
   /** Keeps the bill on this device now, not at the next redraw: before a Save goes, and when its answer comes. */
   const keepNow = () => {
+    if (editing) return;
     try {
-      window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
+      window.sessionStorage.setItem(draftKey(ctx.me), JSON.stringify({ book, customer, buyerName, buyerPhone, buyerPhoneTyped: phoneTyped, pay, placeOfSupply, meta, note, wa, fpRow, priceMode, placeId: billPlace,
         lines: lines.map(({ typed, ...l }) => l), clientKey: clientKey.current, sent: sent.current, unanswered: legacy.current, startedBy: startedBy.current }));
     } catch { /* storage blocked */ }
   };
@@ -400,6 +461,7 @@ export default function NewBill({ ctx }) {
     return 'none';
   }
   useEffect(() => {
+    if (editing) return undefined;
     const look = () => { if (window.document.visibilityState === 'visible') lookUp(); };
     look();
     window.document.addEventListener('visibilitychange', look);
@@ -452,15 +514,68 @@ export default function NewBill({ ctx }) {
       // A piece sold meanwhile on another device comes off this bill, so what is left on screen can be saved.
       const sold = e.extra?.soldUnitIds || [];
       if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
+      if (e.code === 'account_changed') setPay((p) => ({ ...p, newMoney: false, cancelLater: false })); // read again: answers were for the figures as they were
       setError(e); products.reload(); setStockRound((r) => r + 1);
     } finally { if (running.current === key) { running.current = false; setBusy(false); } }
   }
 
+  /** Edit: sends the change as kept, and acts on the answer. A Save with no answer sends exactly the same change again. */
+  async function sendEdit(body) {
+    if (running.current) return;
+    running.current = body.editKey; setBusy(true);
+    let again = null;
+    try {
+      const r = await post(`/invoices/${edit.id}/edit`, body, { timeoutMs: 60_000 });
+      finished.current = true; sent.current = null; setWaiting(false); setDoneEdit(true); clearLeaveGuard();
+      go(`bill/${edit.id}?${r.unchanged ? 'unchanged' : 'edited'}=1`);
+    } catch (e) {
+      if (!alive.current) return;
+      if (e.code === 'edit_paid_now') {
+        // More than before on a customer's account: paid now (all or part), or on credit. Recorded with the change.
+        const more = e.extra?.morePaise || 0;
+        const a = await confirm({ title: `${money(more)} more: paid now, or on credit?`, body: 'The bill\'s new total is more than before. Type what the customer pays now; the rest goes on their account.',
+          input: { label: 'Paid now (₹)', value: asBox(more), check: (v) => { const p = parseRupees(String(v).trim() || '0'); return p === null || p < 0 || p > more ? `Type an amount from 0 to ${money(more)}.` : null; },
+            choices: [['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']], choiceLabel: 'Paid by' },
+          confirmLabel: 'Paid now', also: { label: 'All on credit', value: 'credit' }, cancelLabel: 'Go back to the bill' });
+        if (a === null || a === false) { sent.current = null; setWaiting(false); } else { again = { ...body, paidNow: a === 'credit' ? '0' : String(a.text).trim() || '0', paidHow: a === 'credit' ? 'cash' : a.choice || 'cash' }; sent.current = again; }
+      } else if (e.code === 'edit_asks') {
+        const asks = e.extra?.asks || [];
+        const ok = await confirm({ title: 'Before you save this change', body: asks.join('\n\n'), confirmLabel: 'Save the change', cancelLabel: 'Go back to the bill' });
+        if (ok) { again = { ...body, okAsks: asks.join('\n') }; sent.current = again; } else { sent.current = null; setWaiting(false); }
+      } else {
+      const definite = e.code !== 'bad_json' && [400, 403, 404, 409].includes(e.status);
+      if (!definite) {
+        const n = noAnswers + 1; setNoAnswers(n);
+        const why = e.status === 401 ? e.message : e.status === 429 ? e.message : e.status >= 500 ? 'The server had a problem and gave no clear answer.'
+          : e.code === 'timeout' ? 'No answer came from the server within a minute.' : 'No connection to the server.';
+        setError({ message: `${why} The change may already be saved. Press Save changes again: the same change is sent, and it is never saved twice.` });
+        return;
+      }
+      sent.current = null; setWaiting(false); setNoAnswers(0);
+      const rowLine = lines.filter((l) => l.productId).flatMap((l) => partsOf(l, byId.get(l.productId)).filter((x) => x.milli > 0).map(() => lines.indexOf(l) + 1));
+      if (e.message) e.message = e.message.replace(/\bLine (\d+)/g, (m, n) => (rowLine[Number(n) - 1] ? `Line ${rowLine[Number(n) - 1]}` : m));
+      const sold = e.extra?.soldUnitIds || [];
+      if (sold.length) setLines((ls) => ls.map((l) => ({ ...l, unitIds: l.unitIds.filter((u) => !sold.includes(u)) })));
+      setError(e.code === 'bill_changed' ? { message: e.message, code: e.code, fields: e.fields, reopen: true } : e); products.reload(); setStockRound((r) => r + 1);
+      }
+    } finally {
+      if (running.current === body.editKey) { running.current = false; setBusy(false); }
+    }
+    if (again) await sendEdit(again);
+  }
+
+  /** The payment as the server takes it, or null (credit off and nothing kept, or "Save without recording the payment"). */
+  function paymentBody() {
+    if (pay.dropped) return null;
+    if (!customer && (creditOn || pay.mode)) return { mode: 'full', how: pay.how || 'cash', ...(pay.newMoney ? { newMoney: true } : {}) };
+    if (!pay.mode) return null;
+    return { mode: pay.mode, how: pay.how || 'cash', ...(pay.mode === 'credit' ? { paid: pay.paid } : {}), ...(pay.newMoney ? { newMoney: true } : {}), ...(pay.cancelLater ? { cancelLater: true } : {}) };
+  }
   async function save() {
     // This bill was found saved and is opening: a press in the moment before the page changes sends nothing.
     if (finished.current) return;
     setError(null);
-    if (sent.current) { await send(sent.current); return; } // exactly the bill that was sent, with its key
+    if (sent.current) { await (editing ? sendEdit(sent.current) : send(sent.current)); return; } // exactly the bill that was sent, with its key
     if (legacy.current) {
       // A bill kept by the version before, whose Save got no answer: saved only after the server clearly said it has no
       // bill with this key, and only while it is still the same bill.
@@ -541,11 +656,45 @@ export default function NewBill({ ctx }) {
       const why = checkPastDate(meta[k], todayIso(), label);
       if (why) { setError({ message: `${why} It is under Transport and order details.` }); return; }
     }
-    const sendWa = wa.send; // ticked, also when WhatsApp stopped or was disconnected meanwhile: the server keeps why it didn't go
+    // Edit: only "Goods from" at the top changed, and nothing else: that isn't a change to the bill (third check, point 1).
+    if (editing && whOn && billPlace !== firstBillPlace.current && firstShape.current !== null
+      && JSON.stringify([lines.map(({ typed, key: _k, ...l }) => l), customer?.id ?? buyerName, placeOfSupply, meta, note, buyerPhone, firstBillPlace.current]) === firstShape.current) {
+      setError({ message: 'Only the warehouse is different, and that isn\'t a change to the bill. To put the warehouse right, use Wrong warehouse? on the bill.' });
+      return;
+    }
+    if (editing && !reason.trim()) {
+      setError({ message: 'Write why this bill is changed. It is kept with the bill as it was.', fields: { reason: 'Write the reason.' } });
+      window.document.getElementById('edit-reason')?.focus();
+      return;
+    }
+    // Credit: a saved customer needs Paid in full or Some on credit picked; a typed name is paid in full by itself.
+    // An edit asks nothing here: the bill's money stays as it was recorded, and the server says what changes.
+    const payment = editing ? null : paymentBody();
+    if (!editing && creditOn && customer && !pay.mode && !pay.dropped) {
+      setError({ message: 'Is this bill paid in full, or is some on credit?', fields: { payment: 'Pick one.' } });
+      window.document.querySelector('[aria-label="Payment"] button')?.focus();
+      return;
+    }
+    if (payment && payment.mode === 'credit' && String(payment.paid).trim() === '') {
+      setError({ message: 'Type how much is paid now. Type 0 if nothing is paid.', fields: { payment: 'Type the amount paid now.' } });
+      window.document.getElementById('pay-now')?.focus();
+      return;
+    }
+    const sendWa = !editing && wa.send; // ticked, also when WhatsApp stopped or was disconnected meanwhile: the server keeps why it didn't go
     if (sendWa) {
       const n = whatsappNumber(wa.phone);
       if (n.error) { setError({ message: `WhatsApp number: ${n.error} Or untick "Send on WhatsApp" to save the bill without sending it.` }); return; }
     }
+    // Edit: a place is sent only where the person picked another one than the bill's record (or for goods new on the bill),
+    // so goods that stay keep the places they left, however many (second check, point 2).
+    const placeSent = (x) => {
+      const chosen = x.placeId && openPlaces.some((o) => o.id === x.placeId) ? x.placeId : '';
+      if (!editing) return chosen;
+      const opened = edit.placeBy?.[x.designId];
+      if (opened === undefined) return partFrom(x);
+      const now = partFrom(x);
+      return now !== opened ? now : '';
+    };
     const body = {
       book, clientKey: clientKey.current, placeOfSupply, meta, note, startedBy: startedBy.current,
       // The total on the screen: the server refuses a bill that would come to another amount.
@@ -562,14 +711,24 @@ export default function NewBill({ ctx }) {
           : l.keptPaise != null ? { rate: asBox(l.keptPaise), rateIncludesTax: Boolean(l.keptIncl) } : {};
         // One row per design, as the server keeps them; the server prints them as one line.
         return partsOf(l, byId.get(l.productId)).filter((x) => x.milli > 0).map((x) => (x.unitIds.length ? { designId: x.designId, unitIds: x.unitIds, ...price, discountPct }
-          : { designId: x.designId, qty: x.qtyText, ...price, discountPct, ...(whOn && x.placeId && openPlaces.some((o) => o.id === x.placeId) ? { placeId: x.placeId } : {}) }));
+          : { designId: x.designId, qty: x.qtyText, ...price, discountPct, ...(whOn && placeSent(x) ? { placeId: placeSent(x) } : {}) }));
       }).flat(),
       // The customer's number on this bill ('' for none). It prints on the bill; the saved customer never changes.
       buyerPhone: buyerPhone.trim(),
+      // How it is paid: the shop's own record, never printed. Not sent: "not recorded".
+      ...(payment ? { payment } : {}),
       // Warehouses: for the owner's own record only. The server never puts it on the bill or refuses a bill for it.
-      ...(whOn && fromId ? { placeId: fromId } : {}),
+      // Edit: the one at the top is never sent, so it never moves goods that stay on the bill; new goods send their own.
+      ...(whOn && fromId && !editing ? { placeId: fromId } : {}),
     };
     if (running.current) return;
+    if (editing) {
+      const { clientKey: _k, startedBy: _s, book: _b, ...rest } = body;
+      const change = { ...rest, version: edit.version, editKey: editKey.current, reason: reason.trim() };
+      sent.current = change; setWaiting(true); setNoAnswers(0);
+      await sendEdit(change);
+      return;
+    }
     // Kept, with its key and the waiting mark, before it goes: a reload or another page while "Saving…" shows finds it.
     sent.current = body; setWaiting(true); setNoAnswers(0); keepNow();
     await send(body);
@@ -592,36 +751,44 @@ export default function NewBill({ ctx }) {
   return (
     <div className="page">
       <div className="head">
-        <h1>New bill</h1>
-        {canGst && canNg && !waiting && (
+        <h1>{editing ? `Edit bill ${edit.number}` : 'New bill'}</h1>
+        {editing && <a className="btn" href={`#bill/${edit.id}`}>Keep the bill as it is</a>}
+        {!editing && canGst && canNg && !waiting && (
           <Segmented label="Bill type" value={book} onChange={setBook}
             options={[['gst', 'Customer with GSTIN', 'gst-text'], ['ng', 'Customer without GSTIN', 'ng-text']]} />
         )}
-        {!canGst && <span className="muted">No GST: the shop has no GSTIN</span>}
+        {!editing && !canGst && <span className="muted">No GST: the shop has no GSTIN</span>}
       </div>
-      {lateSaved && !started && (
+      {editing && <p className="notice" role="note">The bill keeps its number {edit.number} and its date. Stock follows the change when you save, and the bill as it was is kept with who changed it and why.</p>}
+      {editing && edit.date.slice(0, 7) !== todayIso().slice(0, 7) && (
+        <p className="notice warn" role="note">This bill is dated in an earlier month. If that month's GSTR-1 is already filed, changing the bill here doesn't change the return: ask your accountant about an amendment or a credit or debit note.</p>
+      )}
+      {!editing && lateSaved && !started && (
         <div className="ok" role="status">Your last bill{lateSaved.number ? `, ${lateSaved.number},` : ''} was saved after you left the page. <a href={`#bill/${lateSaved.id}`}>Open it</a></div>
       )}
       {savedBefore && (
         <div className="ok warn-box" role="alert">{savedBefore.message}
           <div className="actions">
             <a className="btn primary" href={`#bill/${savedBefore.id}`} onClick={() => { try { window.sessionStorage.removeItem(draftKey(ctx.me)); } catch { /* nothing kept */ } finished.current = true; clearLeaveGuard(); }}>Open bill {savedBefore.number}</a>
-            <button type="button" className="btn" onClick={() => { clientKey.current = newClientKey(); sent.current = null; legacy.current = false; setWaiting(false); setSavedBefore(null); keepNow(); }}>Make a new bill with this</button>
+            <button type="button" className="btn" onClick={() => { clientKey.current = newClientKey(); sent.current = null; legacy.current = false; setWaiting(false); setSavedBefore(null); setPay((p) => ({ ...p, newMoney: false, cancelLater: false })); keepNow(); }}>Make a new bill with this</button>
           </div>
         </div>
       )}
-      {waiting ? (
+      {editing ? (waiting && <div className={busy ? 'ok' : 'ok warn-box'} role="status">{busy ? 'Saving the change…' : 'This change is waiting for an answer from the server, so the bill is locked: it is never changed twice. Press Save changes again.'}</div>)
+      : waiting ? (
         <div className={busy ? 'ok' : 'ok warn-box'} role="status">{busy ? 'Saving this bill…' : 'This bill is waiting for an answer from the server, so it is locked: it is never billed twice. Press Save bill again.'}
           {' '}<button type="button" className="link-btn" onClick={startAgain}>Start a new bill</button></div>
       ) : restored && (
         <div className="ok" role="status">This is the bill you started earlier on this device. It is not saved yet.
           {' '}<button type="button" className="link-btn" onClick={startAgain}>Start a new bill</button></div>
       )}
+      {dealerWaits && draft && <p className="notice warn">Finish the bill you started first. Then press New supply for {dealerWaits.name} again.</p>}
       <ErrorBox error={error} />
+      {editing && error?.reopen && <div className="actions"><a className="btn" href={`#bill/${edit.id}`} onClick={() => clearLeaveGuard()}>Open the bill as it is now</a></div>}
       <fieldset disabled={waiting} className="plain bill-form">
       <div className="card grid3">
         <div>
-          <CustomerPicker shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName}
+          <CustomerPicker credit={creditOn} shopState={shop.stateCode} book={book} customer={customer} setCustomer={setCustomer} buyerName={buyerName} setBuyerName={setBuyerName}
             setPending={setCustomerPending} />
           <Field label="Mobile number (optional)" id="buyer-phone" hint="Prints on the bill." error={error?.fields?.buyerPhone}>
             <input id="buyer-phone" type="tel" inputMode="tel" autoComplete="off" placeholder={EXAMPLES.mobile} value={buyerPhone} onChange={(e) => { setBuyerPhone(e.target.value); setPhoneTyped(true); }} />
@@ -632,9 +799,15 @@ export default function NewBill({ ctx }) {
             {Object.entries(STATE_CODES).map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}
           </select>
         </Field>
-        <Field label="Bill number" id="no" hint="Given automatically when you save, in the next free number.">
-          <input id="no" readOnly value={shop.billLetters ? `${shop.billLetters}/…` : book === 'gst' ? 'GST/…' : 'NG/…'} />
-        </Field>
+        {editing ? (
+          <Field label="Bill number" id="no" hint="Stays the same, with the bill's date.">
+            <input id="no" readOnly value={edit.number} />
+          </Field>
+        ) : (
+          <Field label="Bill number" id="no" hint="Given automatically when you save, in the next free number.">
+            <input id="no" readOnly value={shop.billLetters ? `${shop.billLetters}/…` : book === 'gst' ? 'GST/…' : 'NG/…'} />
+          </Field>
+        )}
       </div>
 
       <section className="card scroll-x lines-card">
@@ -673,7 +846,7 @@ export default function NewBill({ ctx }) {
                 others={elsewhere(i)} stockRound={stockRound} canAdd={ctx.isOwner} waiting={waiting} want={want}
                 productsLoading={products.loading && !products.data} productsError={products.data ? null : products.error} retryProducts={products.reload}
                 amount={preview.perLine[i]} rates={preview.rates[i]} mark={mark?.line === i ? mark : null} remove={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [emptyLine()]))}
-                pieceElsewhere={pieceElsewhere}
+                pieceElsewhere={pieceElsewhere} ownUnits={own.units.get(l.productId)} editing={editing}
                 wh={whOn ? { places: openPlaces, fromOf: (pl) => partFrom({ placeId: pl }), billFrom: fromId, usual: usualPlace, takenFor: (designId) => roomTaken(i, designId), owner: ctx.isOwner, name: placeName,
                   many: lines.filter((x) => x.productId).length >= 2 } : null} />
             ))}
@@ -684,18 +857,19 @@ export default function NewBill({ ctx }) {
       </section>
 
       </fieldset>
+      {!editing && (creditOn || pay.mode) && <PaymentCard mayCancel={Boolean(ctx.isOwner || flags.staff_can_cancel)} customer={customer} pay={pay} setPay={setPay} total={preview.sums.totalPaise} creditOn={creditOn} error={error} disabled={waiting} />}
       <div className="row">
         <div className="card grow1"><fieldset disabled={waiting} className="plain">
-          <BillDetails meta={meta} setMeta={setMeta} />
-          {!waConnected && wa.send && (
+          <BillDetails meta={meta} setMeta={setMeta} creditOn={creditOn} />
+          {!editing && !waConnected && wa.send && (
             <p className="bad small" role="status">WhatsApp was disconnected for this shop, so this bill will be saved but not sent on WhatsApp. The bill page will say so.</p>
           )}
-          {waConnected && !waReady && (
+          {!editing && waConnected && !waReady && (
             <p className={wa.send ? 'bad small' : 'small muted'} role="status">{wa.send
               ? 'WhatsApp is waiting for the shop owner, so this bill will be saved but not sent on WhatsApp. The bill page will say so, and the owner sees it.'
               : 'Bills aren\'t sent on WhatsApp right now: it is waiting for the shop owner.'}</p>
           )}
-          {(waReady || wa.send) && (
+          {!editing && (waReady || wa.send) && (
             <div className="wa-choice">
               <label className="check"><input type="checkbox" checked={wa.send} onChange={(e) => setWa({ ...wa, send: e.target.checked })} /> Send on WhatsApp</label>
               {wa.send && (
@@ -706,6 +880,11 @@ export default function NewBill({ ctx }) {
             </div>
           )}
           <Field label="Note on the bill (optional)" id="note" hint="Printed at the bottom of the bill, like a guarantee period or a thank-you."><input id="note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+          {editing && (
+            <Field label="Why is it changed?" id="edit-reason" hint="Kept with the bill as it was. Not printed." error={error?.fields?.reason}>
+              <input id="edit-reason" maxLength={200} value={reason} placeholder="For example: the customer added one more." onChange={(e) => setReason(e.target.value)} />
+            </Field>
+          )}
         </fieldset></div>
         <div className="card grow1 totals">
           <div className="t-row"><span>{taxMode === 'none' ? 'Subtotal' : 'Taxable value'}</span><span>{money(preview.sums.taxablePaise)}</span></div>
@@ -713,19 +892,20 @@ export default function NewBill({ ctx }) {
           {taxMode === 'inter' && <div className="t-row muted"><span>IGST</span><span>{money(preview.sums.igstPaise)}</span></div>}
           <div className="t-row muted"><span>Round off</span><span>{formatPaise(preview.sums.roundOffPaise)}</span></div>
           <div className="t-row total"><span>Total</span><span>{money(preview.sums.totalPaise)}</span></div>
-          <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : waiting ? 'Save bill again' : 'Save bill'}</button>
-          <p className="hint">Saving takes these items off stock. You can print the bill on the next screen.</p>
+          <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : editing ? (waiting ? 'Save changes again' : 'Save changes') : waiting ? 'Save bill again' : 'Save bill'}</button>
+          <p className="hint">{editing ? 'Saving changes the stock to match the bill. You can print the bill again on the next screen.' : 'Saving takes these items off stock. You can print the bill on the next screen.'}</p>
         </div>
       </div>
       <div className="phone-bar no-print" aria-hidden="false">
-        <div><div className="small muted">Total</div><b>{money(preview.sums.totalPaise)}</b></div>
-        <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : waiting ? 'Save bill again' : 'Save bill'}</button>
+        <div><div className="small muted">Total</div><b>{money(preview.sums.totalPaise)}</b>
+          {creditOn && customer && pay.mode === 'credit' && (() => { const p = parseRupees(String(pay.paid ?? '').trim()); const c = p == null ? null : preview.sums.totalPaise - p; return c != null && c > 0 ? <div className="small on-credit-bar">{money(c)} on credit</div> : null; })()}</div>
+        <button type="button" className={`btn ${book === 'gst' ? 'gst' : 'ng'}`} disabled={busy} onClick={save}>{busy ? 'Saving…' : editing ? (waiting ? 'Save changes again' : 'Save changes') : waiting ? 'Save bill again' : 'Save bill'}</button>
       </div>
     </div>
   );
 }
 
-function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, setBuyerName, setPending }) {
+function CustomerPicker({ credit = false, shopState, book, customer, setCustomer, buyerName, setBuyerName, setPending }) {
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
   const [addingText, setAddingText] = useState(false); // something typed in "Add new customer"
@@ -747,7 +927,7 @@ function CustomerPicker({ shopState, book, customer, setCustomer, buyerName, set
       <input id="cust" placeholder={book === 'gst' ? 'Search name or GSTIN' : 'Or search saved customers'} value={q} onChange={(e) => setQ(e.target.value)} />
       {q && found.data && (
         <ul className="pick-list">
-          {found.data.customers.slice(0, 8).map((c) => <li key={c.id}><button type="button" onClick={() => pick(c)}>{c.name}{c.gstin ? ` · ${c.gstin}` : ''}</button></li>)}
+          {found.data.customers.slice(0, 8).map((c) => <li key={c.id}><button type="button" onClick={() => pick(c)}>{c.name}{c.gstin ? ` · ${c.gstin}` : ''}{credit && (c.phone || c.city) ? <span className="muted">{` · ${[c.phone, c.city].filter(Boolean).join(' · ')}`}</span> : null}</button></li>)}
           {!found.data.customers.length && <li className="muted">No match.</li>}
         </ul>
       )}
@@ -802,8 +982,14 @@ export const rateNote = (p, taxMode, want = null, filled = false) => {
 // Every product that has this serial in stock: two suppliers may use the same numbers, so none is taken silently.
 const findSerial = async (serial) => { const r = await get(`/units/find?serial=${encodeURIComponent(serial)}`); return r.units || (r.unit ? [r.unit] : []); };
 
-function BillLine({ line, i, products, product, update, flags, taxMode, amount, rates, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts, want, wh, pieceElsewhere, mark }) {
-  const units = useLoad(async () => ({ forProduct: product?.id, ...(product?.trackSerials ? await get(`/products/${product.id}/units`) : { units: [] }) }), [product?.id, stockRound]);
+function BillLine({ line, i, products, product, update, flags, taxMode, amount, rates, remove, others, stockRound, canAdd, waiting, productsLoading, productsError, retryProducts, want, wh, pieceElsewhere, mark, ownUnits = null, editing = false }) {
+  // Edit: the pieces already on this bill are offered too, as they can stay on it.
+  const units = useLoad(async () => {
+    if (!product?.trackSerials) return { forProduct: product?.id, units: [] };
+    const got = await get(`/products/${product.id}/units`);
+    const mine = (ownUnits || []).filter((u) => !got.units.some((x) => x.id === u.id));
+    return { forProduct: product.id, ...got, units: [...mine, ...got.units] };
+  }, [product?.id, stockRound]);
   // Only a list loaded for this very product may take pieces off the line (not the list of the product picked before).
   const inStockIds = units.data && !units.loading && product?.trackSerials && units.data.forProduct === product.id ? units.data.units.map((u) => u.id) : null;
   useEffect(() => { // a ticked piece that is no longer in stock comes off this line
@@ -815,7 +1001,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   const productLeft = (p) => p.stockMilli - (others.product.get(p.id) || 0);
   const designLeft = (d) => d.stockMilli - (others.design.get(d.id) || 0);
   const stockNote = (left, onBill, whole) => {
-    if (!onBill) return whole <= 0 ? 'out of stock' : `${qty(whole)} in stock`;
+    if (!onBill) return whole <= 0 ? 'out of stock' : `${qty(whole)} ${editing ? 'free for this bill' : 'in stock'}`;
     if (left <= 0) return 'none left, the rest is on this bill';
     return `${qty(left)} left after this bill's other lines`;
   };
@@ -827,7 +1013,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
   // The price as it stands now is kept on the line: the bill doesn't change if the owner changes it meanwhile.
   // A product not in the page's list yet (added a moment ago): nothing of the line's earlier product stays (check B).
   // The GST setting is kept only together with a price: a product with no price yet follows its price once added.
-  const keep = (p) => (p ? { keptPaise: p.pricePaise ?? null, keptIncl: p.pricePaise == null ? null : Boolean(p.priceIncludesTax), productName: p.name } : { keptPaise: null, keptIncl: null, productName: '' });
+  const keep = (p) => (p ? { keptPaise: p.pricePaise ?? null, keptIncl: p.pricePaise == null ? null : Boolean(p.priceIncludesTax), keptRate: null, keptHsn: null, productName: p.name } : { keptPaise: null, keptIncl: null, keptRate: null, keptHsn: null, productName: '' });
   const fresh = { qty: '1', qtyBy: null, placeBy: null, unitDesign: {}, placeId: '' };
   const pickProduct = (id, serial) => {
     const p = products.find((x) => x.id === id);
@@ -924,7 +1110,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
                     aria-invalid={badQty(qtyBy[d.id]) || (mark && (mark.designId === d.id || (!mark.designId && d === designs[0]))) || undefined}
                     onChange={(e) => update(i, { qtyBy: { ...qtyBy, [d.id]: e.target.value }, placeBy, designId: '' })} />
                   {badQty(qtyBy[d.id]) && <div className="bad small">Check this quantity. Like 2 or 2.5.</div>}
-                  {!waiting && asked > left && <div className="bad small">{others.design.has(d.id) ? `Only ${qty(Math.max(0, left))} left after the bill's other lines.` : `Only ${qty(d.stockMilli)} in stock.`} {negativeOk ? 'Stock will go below zero.' : 'Lower the quantity, or add the stock you received first.'}</div>}
+                  {!waiting && asked > left && <div className="bad small">{others.design.has(d.id) ? `Only ${qty(Math.max(0, left))} left after the bill's other lines.` : `Only ${qty(d.stockMilli)} ${editing ? 'free for this bill' : 'in stock'}.`} {negativeOk ? 'Stock will go below zero.' : 'Lower the quantity, or add the stock you received first.'}</div>}
                   {wh && asked > 0 && <RoomLine i={i} label={d.design || 'Default'} designId={d.id} design={d} asked={asked} wh={{ ...wh, from: wh.fromOf(placeBy[d.id]), taken: wh.takenFor(d.id) }} placeId={placeBy[d.id] || ''}
                     setPlace={(id) => update(i, { placeBy: { ...placeBy, [d.id]: id }, qtyBy, designId: '' })} />}
                 </div>
@@ -940,7 +1126,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
               {d && !waiting && asked > designLeft(d) && (
                 <div className="bad small">{others.design.has(d.id)
                   ? `Only ${qty(Math.max(0, designLeft(d)))} left after line ${(others.linesOf.get(product.id) || []).join(' and ')}.`
-                  : `Only ${qty(d.stockMilli)} in stock.`} {negativeOk ? 'Stock will go below zero.' : 'Lower the quantity, or add the stock you received first. This bill stays here while you do.'}</div>
+                  : `Only ${qty(d.stockMilli)} ${editing ? 'free for this bill' : 'in stock'}.`} {negativeOk ? 'Stock will go below zero.' : 'Lower the quantity, or add the stock you received first. This bill stays here while you do.'}</div>
               )}
               {wh && d && <RoomLine i={i} designId={d.id} design={d} asked={asked} wh={{ ...wh, from: wh.fromOf(line.placeId), taken: wh.takenFor(d.id) }} placeId={line.placeId || ''} setPlace={(id) => update(i, { placeId: id })} />}
             </>
@@ -960,7 +1146,7 @@ function BillLine({ line, i, products, product, update, flags, taxMode, amount, 
       ) : <td className="c-rate" data-label="Rate (₹)">{rateBox}</td>}
       {flags.line_discounts && <td className="c-disc" data-label="Discount %"><input aria-label={`Line ${i + 1} discount`} inputMode="decimal" {...selectOnTap} aria-invalid={parseDiscount(line.discountPct) === null || undefined} value={line.discountPct} onChange={(e) => update(i, { discountPct: e.target.value })} />
         {parseDiscount(line.discountPct) === null && <div className="bad small">A percent from 0 to 100, like 2.5.</div>}</td>}
-      {taxMode !== 'none' && <td className="pad c-gst" data-label="GST">{product ? `${product.gstRateBp / 100}%` : '—'}</td>}
+      {taxMode !== 'none' && <td className="pad c-gst" data-label="GST">{product ? `${basis(line, product).gstRateBp / 100}%` : "—"}</td>}
       <td className="num pad c-amt" data-label="Amount (₹)">{amount == null ? '—' : formatPaise(amount)}</td>
       <td className="c-remove"><button type="button" className="icon-btn" aria-label={`Remove line ${i + 1}`} onClick={remove}><span aria-hidden="true">×</span><span className="only-phone"> Remove this line</span></button></td>
     </tr>
@@ -1024,4 +1210,93 @@ function RoomLine({ i, label = '', design, asked, wh, placeId, setPlace }) {
       )}
     </div>
   );
+}
+
+/**
+ * Credit's Payment card (CREDIT.md section 8): Paid in full or Some on credit, what is paid now and how. Not printed on
+ * the bill. The server's questions come back as the bill's error, and are answered here before Save is pressed again.
+ */
+function PaymentCard({ mayCancel = false, customer, pay, setPay, total, creditOn, error, disabled }) {
+  const info = useLoad(async () => (customer && creditOn ? get(`/credit/customer/${customer.id}`) : null), [customer?.id, creditOn]);
+  const paid = parseRupees(String(pay.paid ?? '').trim());
+  const onCredit = pay.mode === 'credit' && paid != null ? total - paid : null;
+  const set = (patch) => setPay({ ...pay, newMoney: false, cancelLater: false, dropped: false, ...patch });
+  // An answer belongs to the figure it was given for: a new total forgets "new money" and "ask the owner later" (agency fix 4).
+  const answeredFor = useRef(total);
+  useEffect(() => {
+    if (answeredFor.current === total) return;
+    answeredFor.current = total;
+    if (pay.newMoney || pay.cancelLater) setPay({ ...pay, newMoney: false, cancelLater: false });
+  }, [total]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ask = error && ['has_extra', 'cancel_unanswered', 'credit_off'].includes(error.code) ? error : null;
+  const howBox = (
+    <div className="field"><span className="small"><b>How</b></span>
+      <Segmented label="How paid" value={pay.how || 'cash'} onChange={(how) => setPay({ ...pay, how })} options={[['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank']]} /></div>
+  );
+  return (
+    <section className="card payment-card no-print"><fieldset disabled={disabled} className="plain">
+      <h2>Payment</h2>
+      {!creditOn && pay.mode && <p className="bad small">Credit was switched off for this shop. This bill was kept as {pay.mode === 'full' ? 'Paid in full' : `Some on credit, ${money(parseRupees(pay.paid || '0') || 0)} paid now`}.</p>}
+      {!customer ? (
+        <>
+          <p className="small">Paid in full. Credit needs a saved customer: pick or add the customer.</p>
+          {howBox}
+        </>
+      ) : (
+        <>
+          {info.data?.owedPaise > 0 && <p className="small">{customer.name} already owes <b>{money(info.data.owedPaise)}</b>.</p>}
+          {info.data?.extraPaise > 0 && <p className="small">{money(info.data.extraPaise)} of theirs is with you.</p>}
+          {info.data?.recent?.length > 0 && <p className="small muted">Paid lately under Add payment: {info.data.recent.map((r) => `${money(r.amountPaise)} on ${r.day.slice(8)}/${r.day.slice(5, 7)}${r.by ? ` (${r.by})` : ''}`).join(', ')}.</p>}
+          <div aria-label="Payment" role="group" className={error?.fields?.payment && !pay.mode ? 'invalid' : ''}>
+            <Segmented label="Payment choice" value={pay.mode} onChange={(mode) => set({ mode, paid: mode === 'credit' ? pay.paid : '' })} options={[['full', 'Paid in full'], ['credit', 'Some on credit']]} />
+          </div>
+          {pay.mode === 'credit' && (
+            <Field label="Paid now (₹)" id="pay-now" hint="Type 0 if nothing is paid." error={paid != null && paid > total ? 'That is more than this bill. Add the rest with Add payment on the customer.' : undefined}>
+              <input id="pay-now" inputMode="decimal" value={pay.paid} onChange={(e) => set({ paid: e.target.value })} />
+            </Field>
+          )}
+          {pay.mode && (pay.mode === 'full' || paid > 0) && <PaidAhead list={info.data?.ahead} />}
+          {pay.mode && (pay.mode === 'full' || paid > 0) && howBox}
+          {pay.mode === 'credit' && onCredit != null && onCredit >= 0 && <div className="on-credit"><span>Goes on credit</span><b>{money(onCredit)}</b></div>}
+        </>
+      )}
+      {ask?.code === 'has_extra' && (
+        <div className="notice warn" role="alert">
+          <p>{ask.extra?.justPaidPaise ? `${money(ask.extra.justPaidPaise)} was added under Add payment a moment ago. Is this the same money, or new money?` : `${money(Math.max(ask.extra?.extraPaise || 0, ask.extra?.keptPaise || 0))} of theirs is already with you. Is this new money, or the money that is already here?`}</p>
+          <button type="button" className="btn small" onClick={() => setPay({ ...pay, newMoney: true })}>It's new money</button>{' '}
+          <button type="button" className="btn small" onClick={() => setPay({ ...pay, mode: 'credit', paid: '0', newMoney: false })}>It's their money already here</button>
+          {pay.newMoney && <p className="small">Press Save bill again.</p>}
+        </div>
+      )}
+      {ask?.code === 'cancel_unanswered' && (
+        <div className="notice warn" role="alert">
+          {mayCancel ? <>
+            <CancelQuestions list={(ask.extra?.bills || []).map((b) => ({ ...b, name: customer?.name || '' }))} reload={() => {}} />
+            <p className="small">Answered here: press Save bill again. Or leave it for the owner, who can answer on the Credit page.</p>
+          </> : <p>{(ask.extra?.bills || []).map((b) => `${money(b.paidPaise)} was paid on ${b.number}, cancelled.`).join(' ')} The owner can say on the Credit page whether it was given back.</p>}
+          <button type="button" className="btn small" onClick={() => setPay({ ...pay, cancelLater: true })}>Ask the owner later</button>
+          {pay.cancelLater && <p className="small">Press Save bill again.</p>}
+        </div>
+      )}
+      {ask?.code === 'credit_off' && (
+        <div className="notice warn" role="alert">
+          <button type="button" className="btn small" onClick={() => setPay({ ...noPayment, dropped: true })}>Save without recording the payment</button>
+          {pay.dropped && <p className="small">Press Save bill again. The bill's payment shows as not recorded.</p>}
+        </div>
+      )}
+      <p className="small good"><b>Not printed on the bill. Only your shop sees this.</b></p>
+    </fieldset></section>
+  );
+}
+const noPayment = { mode: '', paid: '', how: 'cash', newMoney: false, cancelLater: false };
+
+/** Edit bill: loads the saved bill, then the same screen as New bill, filled in with it (BILL-EDIT.md). */
+export function EditBill({ ctx, id }) {
+  const bill = useLoad(() => get(`/invoices/${id}/edit`), [id]);
+  if (bill.error) return <div className="page"><ErrorBox error={bill.error} /></div>;
+  if (!bill.data) return <div className="page muted">Loading…</div>;
+  const inv = bill.data.invoice;
+  const why = inv.status === 'cancelled' ? 'This bill is cancelled, so it can\'t be changed.' : editBlock(inv, todayIso());
+  if (why) return <div className="page"><h1>Edit bill {inv.number}</h1><p className="notice warn">{why}</p><a className="btn" href={`#bill/${inv.id}`}>Back to the bill</a></div>;
+  return <NewBill key={`${inv.id}-${inv.version}`} ctx={ctx} edit={inv} />;
 }

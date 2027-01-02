@@ -17,6 +17,15 @@ export const FLAG_DEFAULTS = Object.freeze({
  */
 export const ADMIN_FLAGS = Object.freeze({
   warehouses: false, // the owner keeps a private record of which room or godown goods are in (never on a bill)
+  credit: false, // money to receive from customers and to pay to suppliers (the shop's own record, never on a bill)
+});
+
+/**
+ * Owner settings that exist only while an administrator's switch is on. Kept in shop_flags, but out of FLAG_DEFAULTS
+ * so that /me is the same as before for every shop without the switch. Each with its value when never set.
+ */
+export const SWITCH_SETTINGS = Object.freeze({
+  staff_credit: true, // staff may give credit and see To receive (credit)
 });
 
 const SHOP_FIELDS = ['name', 'address', 'city', 'state_code', 'gstin', 'pan', 'phone', 'email', 'bank_name', 'bank_account',
@@ -79,6 +88,13 @@ export function shopsRepo(db) {
     async features(shopId) {
       const out = { ...ADMIN_FLAGS };
       for (const r of await db.all(`SELECT key, is_on FROM shop_flags WHERE shop_id = ? AND key IN (${Object.keys(ADMIN_FLAGS).map(() => '?').join(',')})`, shopId, ...Object.keys(ADMIN_FLAGS))) {
+        out[r.key] = Number(r.is_on) === 1;
+      }
+      return out;
+    },
+    async switchSettings(shopId) {
+      const out = { ...SWITCH_SETTINGS };
+      for (const r of await db.all(`SELECT key, is_on FROM shop_flags WHERE shop_id = ? AND key IN (${Object.keys(SWITCH_SETTINGS).map(() => '?').join(',')})`, shopId, ...Object.keys(SWITCH_SETTINGS))) {
         out[r.key] = Number(r.is_on) === 1;
       }
       return out;

@@ -107,11 +107,18 @@ export function catalogRepo(db) {
       return rows.map((r) => ({ ...toProduct(r), variantRowId: Number(r.v_id), variantId: r.v_pid, design: r.design,
         variantStockMilli: Number(r.v_stock), variantActive: Number(r.v_active) === 1 }));
     },
+    /** The public ids of designs and their products, by the designs' row ids. */
+    async publicIdsOf(shopId, variantRowIds) {
+      const ids = [...new Set(variantRowIds)]; if (!ids.length) return new Map();
+      const rows = await db.all(`SELECT v.id, v.public_id AS design_id, p.public_id AS product_id FROM variants v JOIN products p ON p.id = v.product_id
+        WHERE v.shop_id = ? AND v.id IN (${ids.map(() => '?').join(',')})`, shopId, ...ids);
+      return new Map(rows.map((r) => [Number(r.id), { designId: r.design_id, productId: r.product_id }]));
+    },
     async unitsByIds(shopId, ids) {
       if (!ids.length) return [];
-      const rows = await db.all(`SELECT u.id, u.public_id, u.serial, u.status, u.variant_id, v.public_id AS variant_pid, v.design
+      const rows = await db.all(`SELECT u.id, u.public_id, u.serial, u.status, u.variant_id, u.invoice_id, v.public_id AS variant_pid, v.design
         FROM stock_units u JOIN variants v ON v.id = u.variant_id WHERE u.shop_id = ? AND u.public_id IN (${ids.map(() => '?').join(',')})`, shopId, ...ids);
-      return rows.map((r) => ({ rowId: Number(r.id), id: r.public_id, serial: r.serial, status: r.status, variantRowId: Number(r.variant_id), variantId: r.variant_pid, design: r.design }));
+      return rows.map((r) => ({ rowId: Number(r.id), id: r.public_id, serial: r.serial, status: r.status, variantRowId: Number(r.variant_id), variantId: r.variant_pid, design: r.design, invoiceId: r.invoice_id ?? null }));
     },
     /**
      * Pieces in stock with this serial number (any capitals), or ending with it (4 characters or more): "0252" finds

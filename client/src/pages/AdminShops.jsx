@@ -165,6 +165,7 @@ function ManageShop({ shop, onChange, onHide, conflict, onConflict }) {
       </div>
 
       <ExtraFeatures shop={shop} onChange={onChange} />
+      <CreditFeature shop={shop} onChange={onChange} />
 
       <div className="part">
         <h3>Owner's password</h3>
@@ -231,6 +232,50 @@ function ExtraFeatures({ shop, onChange }) {
       <div className="actions">
         <button type="button" className={`btn ${on ? 'danger' : ''}`} disabled={busy || (on && !where.data)} onClick={change}>
           {busy ? 'Saving…' : on ? 'Switch off warehouses…' : 'Switch on warehouses…'}</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Credit for one shop, set only by the administrator. Before switching off, counts only: the administrator isn't the shop
+ * and sees no amounts.
+ */
+function CreditFeature({ shop, onChange }) {
+  const confirm = useConfirm();
+  const on = Boolean(shop.features?.credit);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [msg, setMsg] = useState('');
+  const counts = useLoad(() => (on ? get(`/admin/shops/${shop.code}/features/credit`) : Promise.resolve(null)), [shop.code, on]);
+  const change = async () => {
+    setErr(null); setMsg('');
+    let c = counts.data || {};
+    if (on) { try { c = await get(`/admin/shops/${shop.code}/features/credit`); } catch (e) { setErr(e); return; } } // read again: the counts as they are now
+    const who = [c.customers ? `${c.customers} ${c.customers === 1 ? 'customer' : 'customers'}` : '', c.suppliers ? `${c.suppliers} ${c.suppliers === 1 ? 'supplier' : 'suppliers'}` : ''].filter(Boolean).join(' and ');
+    const ok = await confirm(on
+      ? { title: `Switch off credit for ${shop.name}?`,
+        body: `${who ? `${who} ${c.customers + c.suppliers === 1 ? 'has' : 'have'} a balance. It stays saved, but nobody can see it.` : 'Nobody has a balance.'} Bills made while it is off have no payment recorded.`,
+        confirmLabel: 'Switch off', danger: true }
+      : { title: `Switch on credit for ${shop.name}?`,
+        body: 'The shop sees Credit in the menu. New bills ask whether they are paid in full or some on credit. Nothing about money is printed on a bill.', confirmLabel: 'Switch on' });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await put(`/admin/shops/${shop.code}/features/credit`, { on: !on });
+      setMsg(on ? `Credit is off for ${shop.name}.` : `Credit is on for ${shop.name}. The owner sees Credit in the menu within half a minute.`);
+      onChange();
+    } catch (e) { setErr(e); } finally { setBusy(false); }
+  };
+  return (
+    <div className="part">
+      <ErrorBox error={err} />{msg && <div className="ok" role="status">{msg}</div>}
+      <p><b>Credit</b> · {on ? 'On' : 'Off'}</p>
+      <p className="hint">Money to receive from customers and to pay to suppliers. The owner can't change this.</p>
+      {on && counts.error && <p className="small bad">Could not load the counts. <button type="button" className="link-btn" onClick={counts.reload}>Try again</button></p>}
+      <div className="actions">
+        <button type="button" className={`btn ${on ? 'danger' : ''}`} disabled={busy || (on && !counts.data)} onClick={change}>
+          {busy ? 'Saving…' : on ? 'Switch off credit…' : 'Switch on credit…'}</button>
       </div>
     </div>
   );

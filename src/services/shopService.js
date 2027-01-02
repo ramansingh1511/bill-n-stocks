@@ -3,7 +3,8 @@ import { dayOf, financialYear } from '../../shared/dates.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { publicId, shopCode } from '../lib/ids.js';
 import { checkShopDbUrl } from '../db/shopPool.js';
-import { ADMIN_FLAGS, FLAG_DEFAULTS } from '../repositories/shops.js';
+import { ADMIN_FLAGS, FLAG_DEFAULTS, SWITCH_SETTINGS } from '../repositories/shops.js';
+import * as CR from '../repositories/credit.js';
 import { amountsText, placeCounts } from './placesService.js';
 import {
   checkGstin, checkIfsc, compactId, checkName, checkPan, checkPassword, checkPhone, checkStateCode, checkUsername, cleanText, normalizeUsername,
@@ -102,8 +103,8 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
   return {
     // ---- platform admin -----------------------------------------------------------------------------------------
     async listShops() {
-      const [all, warehouses] = await Promise.all([shops.listAll(), shops.featureOn('warehouses')]);
-      return all.map((s) => ({ ...adminShop(s), userCount: s.userCount, features: { warehouses: warehouses.has(s.id) } }));
+      const [all, warehouses, credit] = await Promise.all([shops.listAll(), shops.featureOn('warehouses'), shops.featureOn('credit')]);
+      return all.map((s) => ({ ...adminShop(s), userCount: s.userCount, features: { warehouses: warehouses.has(s.id), credit: credit.has(s.id) } }));
     },
 
     /** What is in each warehouse of a shop, for the box before switching warehouses off. */
@@ -147,6 +148,50 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
       cache.forget(shop.id);
       await step().catch(() => {}); // the next opening of the database puts it right if this fails
       return { features: await shops.features(shop.id), moved };
+    },
+
+    /**
+     * For the box before switching credit off: only how many customers and suppliers have a balance. The administrator
+     * isn't the shop, so never amounts or names.
+     */
+    async creditCounts(code) {
+      const shop = await shops.findByCode(String(code));
+      if (!shop) throw notFound('That shop does not exist.');
+      const { db } = await shopRepos(shop.id);
+      const r = await db.get("SELECT COALESCE(SUM(side = 'in'), 0) AS customers, COALESCE(SUM(side = 'out'), 0) AS suppliers FROM accounts WHERE shop_id = ? AND balance_paise <> 0", shop.id);
+      return { features: { credit: (await shops.features(shop.id)).credit }, customers: Number(r.customers), suppliers: Number(r.suppliers) };
+    },
+
+    /**
+     * The administrator's switch for credit. On: the day from which bills should have their money recorded is kept in
+     * the shop's database first (once: switching off and on again doesn't move it), then the switch, then that day once
+     * more in case another copy of the server opened the database in between. Off: the pages go, nothing is deleted.
+     */
+    async setCredit(admin, code, on) {
+      if (typeof on !== 'boolean') throw badRequest('Send on as true or false.');
+      const shop = await shops.findByCode(String(code));
+      if (!shop) throw notFound('That shop does not exist.');
+      const { db } = await shopRepos(shop.id);
+      const now = clock.now();
+      const first = () => db.batch([CR.firstOn({ shopId: shop.id, now: clock.now() })]);
+      if (on) await first();
+      await shops.setFlag(shop.id, 'credit', on, admin.id, now);
+      await audit.add({ shopId: shop.id, userId: admin.id, userName: admin.name, action: on ? 'credit_on' : 'credit_off', target: '', detail: {}, now });
+      cache.forget(shop.id);
+      if (on) await first().catch(() => {});
+      return { features: await shops.features(shop.id) };
+    },
+
+    /** The owner's own setting while credit is on: whether staff may give credit and see To receive. */
+    async setStaffCredit(user, on) {
+      if (typeof on !== 'boolean') throw badRequest('Send on as true or false.');
+      const { features } = await cache.get(user.shopId);
+      if (!features?.credit) throw conflict('credit_off', 'Credit is switched off for this shop.');
+      const now = clock.now();
+      await shops.setFlag(user.shopId, 'staff_credit', on, user.id, now);
+      await audit.add({ shopId: user.shopId, userId: user.id, userName: user.name, action: 'flag_changed', target: 'staff_credit', detail: { on }, now });
+      cache.forget(user.shopId);
+      return { staff: (await shops.switchSettings(user.shopId)).staff_credit };
     },
 
     /** Opens a shop with its legal details and its owner, who must pick a new password at first login. */
@@ -286,6 +331,7 @@ export function createShopService({ shops, users, sessions, audit, auth, clock, 
 
     async setFlag(user, key, on) {
       if (Object.hasOwn(ADMIN_FLAGS, key)) throw forbidden('Only the administrator can change this.');
+      if (Object.hasOwn(SWITCH_SETTINGS, key)) throw notFound('No such setting.'); // its own address, while its switch is on
       if (!Object.hasOwn(FLAG_DEFAULTS, key)) throw notFound('No such setting.');
       if (typeof on !== 'boolean') throw badRequest('Send on as true or false.');
       const now = clock.now();

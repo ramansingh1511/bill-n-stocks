@@ -9,9 +9,9 @@ export function createShopCache({ shops, clock, ttlMs = 30_000, max = 500 }) {
     async get(shopId) {
       const hit = map.get(shopId);
       if (hit && clock.now() - hit.at < ttlMs) return hit.value;
-      const [shop, flags, features] = await Promise.all([shops.findById(shopId), shops.flags(shopId), shops.features(shopId)]);
+      const [shop, flags, features, settings] = await Promise.all([shops.findById(shopId), shops.flags(shopId), shops.features(shopId), shops.switchSettings(shopId)]);
       if (map.size >= max) map.clear();
-      const value = { shop, flags, features };
+      const value = { shop, flags, features, staffCredit: settings.staff_credit };
       map.set(shopId, { at: clock.now(), value });
       return value;
     },

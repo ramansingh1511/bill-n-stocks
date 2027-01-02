@@ -234,7 +234,7 @@ test('review 8 and 9: a missing design is named; staff are told who can cancel a
     assert.equal((await ravi.post('/api/me/password', { currentPassword: GOOD_PW, newPassword: NEW_PW })).status, 200);
     page = await signIn(srv, 'ravi');
     await page.go(billHash);
-    await page.waitText('Wrong bill? Ask the shop owner to cancel it');
+    await page.waitText('Wrong bill? Ask the shop owner to change or cancel it');
     assert.ok(!page.text().includes('Cancel bill'));
     await page.go('#stock');
     await page.waitText('Ask the shop owner to correct the stock');

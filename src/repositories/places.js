@@ -63,9 +63,30 @@ export function sale({ shopId, invoiceId, placeId, lines, userId, userName = '',
   const out = lines.filter((l) => !l.unitRowIds?.length).flatMap((l) => countedLine({ ...l, shopId, placeId: l.placeId || placeId, qtyMilli: -l.qtyMilli, kind: 'sale', invoiceId, userId, userName, now }));
   for (let i = 0; i < units.length; i += 500) {
     const part = units.slice(i, i + 500);
-    out.push([`${LOG} SELECT u.shop_id, ?, p.id, u.product_id, u.variant_id, u.id, u.serial, 'sale', -1000, u.invoice_id, NULL, NULL, '', ?, ?
-    FROM stock_units u JOIN places p ON p.id = ${PIECE} WHERE u.shop_id = ? AND u.id IN (${part.map(() => '?').join(',')})`, now, userId, userName, shopId, ...part]);
+    out.push([`${LOG} SELECT u.shop_id, ?, p.id, u.product_id, u.variant_id, u.id, u.serial, 'sale', -1000, ?, NULL, NULL, '', ?, ?
+    FROM stock_units u JOIN places p ON p.id = ${PIECE} WHERE u.shop_id = ? AND u.id IN (${part.map(() => '?').join(',')})`, now, invoiceId, userId, userName, shopId, ...part]);
   }
+  return out;
+}
+
+/**
+ * An edited bill (BILL-EDIT.md): only what changed moves. moves: [{ productRowId, variantRowId, placeId (public), qtyMilli }],
+ * + more out of that place, - back into it. Pieces: those added go out of their own place; those taken off go back to
+ * the place they last left for this bill (or the first, if it isn't open). Runs after the app's own piece statements.
+ */
+export function edit({ shopId, invoiceId, moves, addedUnitRowIds = [], backUnitRowIds = [], note = '', userId, userName = '', now }) {
+  const out = moves.filter((m) => m.qtyMilli).flatMap((m) => countedLine({ shopId, placeId: m.placeId, productRowId: m.productRowId, variantRowId: m.variantRowId,
+    qtyMilli: -m.qtyMilli, kind: m.qtyMilli > 0 ? 'sale' : 'sale_cancelled', invoiceId, note, userId, userName, now }));
+  if (backUnitRowIds.length) {
+    const q = backUnitRowIds.map(() => '?').join(',');
+    out.push([`UPDATE stock_units SET place_id = (SELECT p.id FROM place_log l JOIN places p ON p.id = l.place_id AND p.state = 'open' AND p.is_first = 0
+      WHERE l.invoice_id = ? AND l.unit_id = stock_units.id AND l.kind = 'sale' ORDER BY l.id DESC LIMIT 1) WHERE shop_id = ? AND id IN (${q})
+      AND EXISTS (SELECT 1 FROM place_log l WHERE l.invoice_id = ? AND l.unit_id = stock_units.id)`, invoiceId, shopId, ...backUnitRowIds, invoiceId]);
+    out.push([`${LOG} SELECT u.shop_id, ?, p.id, u.product_id, u.variant_id, u.id, u.serial, 'sale_cancelled', 1000, ?, NULL, NULL, ?, ?, ?
+      FROM stock_units u JOIN places p ON p.id = ${PIECE} WHERE u.shop_id = ? AND u.id IN (${q})
+      AND EXISTS (SELECT 1 FROM place_log l WHERE l.invoice_id = ? AND l.unit_id = u.id)`, now, invoiceId, note, userId, userName, shopId, ...backUnitRowIds, invoiceId]);
+  }
+  if (addedUnitRowIds.length) out.push(...sale({ shopId, invoiceId, placeId: null, userId, userName, now, lines: [{ unitRowIds: addedUnitRowIds }] }));
   return out;
 }
 
@@ -77,8 +98,10 @@ export function sale({ shopId, invoiceId, placeId, lines, userId, userName = '',
 export function cancel({ shopId, invoiceId, note = '', userId, userName = '', now }) {
   const same = '((l.unit_id IS NULL) = (pr.track_serials = 0))';
   return [
+    // Only pieces still out on this bill (a piece taken off it by an edit, and moved or sold since, is left alone), each back
+    // to the place it last left for this bill.
     [`UPDATE stock_units SET place_id = (SELECT p.id FROM place_log l JOIN places p ON p.id = l.place_id AND p.state = 'open' AND p.is_first = 0
-      WHERE l.invoice_id = ? AND l.unit_id = stock_units.id AND l.kind = 'sale') WHERE shop_id = ? AND id IN (SELECT unit_id FROM place_log WHERE invoice_id = ? AND unit_id IS NOT NULL)`, invoiceId, shopId, invoiceId],
+      WHERE l.invoice_id = ? AND l.unit_id = stock_units.id AND l.kind = 'sale' ORDER BY l.id DESC LIMIT 1) WHERE shop_id = ? AND id IN (SELECT unit_id FROM place_log WHERE invoice_id = ? AND unit_id IS NOT NULL GROUP BY unit_id HAVING SUM(qty_milli) < 0)`, invoiceId, shopId, invoiceId],
     [`INSERT INTO place_stock (variant_id, place_id, shop_id, stock_milli) SELECT l.variant_id, l.place_id, l.shop_id, -SUM(l.qty_milli) FROM place_log l
       JOIN places p ON p.id = l.place_id AND p.state = 'open' AND p.is_first = 0 JOIN products pr ON pr.id = l.product_id AND pr.track_serials = 0
       WHERE +l.shop_id = ? AND l.invoice_id = ? AND l.unit_id IS NULL GROUP BY l.variant_id, l.place_id HAVING SUM(l.qty_milli) <> 0 ${UPSERT}`, shopId, invoiceId],
@@ -241,11 +264,13 @@ export function placesRepo(db) {
       return r ? r.name : null;
     },
     /** A bill's record: what left (or came back to) which place, added up per design, place and piece. */
-    async forInvoice(shopId, invoiceId) {
-      return (await db.all(`SELECT l.variant_id, l.product_id, l.place_id, l.unit_id, l.serial, l.kind = 'sale_cancelled' AS back, SUM(l.qty_milli) AS qty_milli, MIN(l.id) AS first_log,
+    // cancelledAt: for a cancelled bill, its lines written at the cancel are "back"; an edit's lines before it are netted in
+    // with the sale. A saved bill (cancelledAt null): every line netted, so the page shows what is out now, not every version.
+    async forInvoice(shopId, invoiceId, cancelledAt = null) {
+      return (await db.all(`SELECT l.variant_id, l.product_id, l.place_id, l.unit_id, l.serial, (l.kind = 'sale_cancelled' AND l.at = ?) AS back, SUM(l.qty_milli) AS qty_milli, MIN(l.id) AS first_log,
           p.public_id, p.name, v.public_id AS variant_pid
         FROM place_log l JOIN places p ON p.id = l.place_id JOIN variants v ON v.id = l.variant_id WHERE l.invoice_id = ? AND +l.shop_id = ?
-        GROUP BY l.variant_id, l.place_id, l.unit_id, l.kind = 'sale_cancelled' ORDER BY MIN(l.id)`, invoiceId, shopId))
+        GROUP BY l.variant_id, l.place_id, l.unit_id, (l.kind = 'sale_cancelled' AND l.at = ?) ORDER BY MIN(l.id)`, cancelledAt ?? -1, invoiceId, shopId, cancelledAt ?? -1))
         .map((r) => ({ variantRowId: Number(r.variant_id), designId: r.variant_pid, productRowId: Number(r.product_id), placeRowId: Number(r.place_id), unitRowId: r.unit_id == null ? null : Number(r.unit_id),
           serial: r.serial, cancelled: Number(r.back) === 1, qtyMilli: Number(r.qty_milli), firstLog: Number(r.first_log), placeId: r.public_id, placeName: r.name }));
     },
@@ -259,6 +284,12 @@ export function placesRepo(db) {
         moved.set(v, (await tx.all(...movedSinceSql({ shopId, invoiceId, variantRowId: v }))).map((r) => ({ fromRowId: Number(r.from_id), toRowId: Number(r.to_id), qtyMilli: Number(r.qty_milli) })));
       }
       return { fix, targets, moved };
+    },
+    /** Counted goods out on a bill now, per design and place: [{ variantRowId, placeRowId, placeId, isFirst, open, qtyMilli }]. */
+    async outOnBill(shopId, invoiceId) {
+      return (await db.all(`SELECT l.variant_id, MAX(l.product_id) AS product_id, l.place_id, -SUM(l.qty_milli) AS n, p.public_id, p.is_first, p.state FROM place_log l JOIN places p ON p.id = l.place_id
+        WHERE l.invoice_id = ? AND +l.shop_id = ? AND l.unit_id IS NULL GROUP BY l.variant_id, l.place_id HAVING SUM(l.qty_milli) <> 0`, invoiceId, shopId))
+        .map((r) => ({ variantRowId: Number(r.variant_id), productRowId: Number(r.product_id), placeRowId: Number(r.place_id), placeId: r.public_id, isFirst: Number(r.is_first) === 1, open: r.state === 'open', qtyMilli: Number(r.n) }));
     },
     hasRecord: async (shopId, invoiceId) => Boolean(await db.get('SELECT 1 FROM place_log WHERE invoice_id = ? AND shop_id = ? LIMIT 1', invoiceId, shopId)),
     /** Every piece's place, for these pieces: { rowId → { placeId, placeName } }, its own if open, else the first. */
