@@ -118,10 +118,11 @@ so both fit in one account.
 1. Make the change on the `testing` branch and push. The testing site redeploys by itself.
 2. Check it on the testing site: sign in, make bills in both books, add stock, try two devices at once.
 3. On GitHub, open a pull request **from the part's own branch** into `main`, never from `testing`: `testing` can
-   carry parts that are not ready for the live site yet. Today that is `bill-layout` (the new bill layout) first, and
-   `credit` (Credit, Dealers, payments) only later and only on the owner's word. Before merging, read the pull
-   request's file list: the bill layout must hold nothing of credit (no `011_credit.sql`, no `account_entries`, no
-   `me.credit`). The tests and the secret scan run on the pull request.
+   carry parts that are not ready for the live site yet. Since 2 Jan 2027 the live site carries `bill-edit`: Edit bill,
+   with credit in it (migrations `013_credit.sql` and `014_bill_edits.sql`). Credit stays switched off for every shop
+   until the owner asks the administrator to switch it on for one. Edit has no switch: every shop has it, and staff too
+   where "Staff can cancel and change bills" is on. Before merging, read the pull request's file list. The tests and the
+   secret scan run on the pull request.
 4. When both pass, merge it. The production site redeploys by itself.
 5. If production misbehaves, revert the merge on GitHub (the pull request's **Revert** button) and merge that revert.
 

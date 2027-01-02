@@ -110,7 +110,7 @@ test('who may edit: the owner, and staff only where staff may cancel; a reason i
   } finally { await ctx.srv.close(); }
 });
 
-test('GST: only a bill of this month can be edited, and never one with an e-invoice number', async () => {
+test('the limit: a bill can be edited up to 30 days after its date, also in the next month; never one with an e-invoice number', async () => {
   const ctx = await shop();
   try {
     const inv = await made(ctx, [{ designId: ctx.red, qty: '2' }]);
@@ -118,11 +118,19 @@ test('GST: only a bill of this month can be edited, and never one with an e-invo
     const lines = [{ designId: ctx.red, qty: '3', rate: '500', rateIncludesTax: false }];
     const e = await edit(ctx.owner, irn, lines, { meta: { irn: 'a'.repeat(64) } });
     assert.equal(e.body.error?.code, 'edit_e_invoice');
-    ctx.srv.clock.advance(8 * 864e5); // 25 Dec to 2 Jan: the next month
-    const late = await edit(ctx.owner, inv, lines);
+    ctx.srv.clock.advance(8 * 864e5); // 25 Dec to 2 Jan: the next month, day 8
+    const jan = await edit(ctx.owner, inv, lines);
+    assert.equal(jan.status, 200, JSON.stringify(jan.body));
+    assert.deepEqual([jan.body.invoice.number, jan.body.invoice.date], [inv.number, '2026-12-25'], 'number and date stay');
+    ctx.srv.clock.advance(22 * 864e5); // 24 Jan: day 30, the last day
+    const last = await edit(ctx.owner, jan.body.invoice, [{ designId: ctx.red, qty: '4', rate: '500', rateIncludesTax: false }]);
+    assert.equal(last.status, 200, JSON.stringify(last.body));
+    ctx.srv.clock.advance(864e5); // 25 Jan: day 31
+    const late = await edit(ctx.owner, last.body.invoice, lines);
     assert.equal(late.status, 409);
     assert.equal(late.body.error.code, 'edit_too_late');
-    assert.match(late.body.error.message, /earlier month/);
+    assert.match(late.body.error.message, /dated 25-Dec-26, more than 30 days ago/);
+    assert.equal(late.body.error.lastDay, '2027-01-24');
   } finally { await ctx.srv.close(); }
 });
 
@@ -294,4 +302,21 @@ test('GST files and the PDF: the edited figures, and the bill says when it was r
     assert.ok(got.editedAt);
     assert.equal(got.totalPaise, 177000);
   } finally { await ctx.srv.close(); }
+});
+
+test('the limit across a financial year: a bill of 20 March edited on 5 April keeps its number and date; new bills take the new year\'s numbers', async () => {
+  const srv = await startServer({ now: Date.UTC(2027, 2, 20, 6, 30) });
+  const s = await openShop(srv);
+  try {
+    const p = await addProduct(s.owner, { name: 'Gift Hamper', designs: ['Red'], stock: 20, price: '500', gstRateBp: 1800 });
+    const cu = await addCustomer(s.owner); cuNow = cu.id;
+    const b = await s.owner.post('/api/invoices', { book: 'gst', clientKey: key(), customerId: cu.id, lines: [{ designId: p.designs[0].id, qty: '2' }] });
+    assert.equal(b.body.invoice.number, 'GST/26-27/0001');
+    srv.clock.advance(16 * 864e5); // 5 April 2027: the next financial year
+    const r = await edit(s.owner, b.body.invoice, [{ designId: p.designs[0].id, qty: '3', rate: '500', rateIncludesTax: false }]);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.invoice.number, r.body.invoice.date], ['GST/26-27/0001', '2027-03-20']);
+    const next = await s.owner.post('/api/invoices', { book: 'gst', clientKey: key(), customerId: cu.id, lines: [{ designId: p.designs[0].id, qty: '1' }] });
+    assert.equal(next.body.invoice.number, 'GST/27-28/0001');
+  } finally { await srv.close(); }
 });

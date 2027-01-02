@@ -760,6 +760,9 @@ export default function NewBill({ ctx, edit = null }) {
         {!editing && !canGst && <span className="muted">No GST: the shop has no GSTIN</span>}
       </div>
       {editing && <p className="notice" role="note">The bill keeps its number {edit.number} and its date. Stock follows the change when you save, and the bill as it was is kept with who changed it and why.</p>}
+      {editing && edit.date.slice(0, 7) !== todayIso().slice(0, 7) && (
+        <p className="notice warn" role="note">This bill is dated in an earlier month. If that month's GSTR-1 is already filed, changing the bill here doesn't change the return: ask your accountant about an amendment or a credit or debit note.</p>
+      )}
       {!editing && lateSaved && !started && (
         <div className="ok" role="status">Your last bill{lateSaved.number ? `, ${lateSaved.number},` : ''} was saved after you left the page. <a href={`#bill/${lateSaved.id}`}>Open it</a></div>
       )}

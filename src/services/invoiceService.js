@@ -2,7 +2,7 @@ import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/erro
 import { publicId } from '../lib/ids.js';
 import { computeInvoice, formatPaise, parseDiscount, parseQty, parseRupees, STATE_CODES, taxModeFor } from '../../shared/gst.js';
 import { bodyHash } from '../repositories/requestKeys.js';
-import { checkDateRange, checkPastDate, dayOf, financialYear, isIsoDate } from '../../shared/dates.js';
+import { EDIT_DAYS, canEditOn, checkDateRange, checkPastDate, dayOf, financialYear, isIsoDate, lastEditDay, printDate } from '../../shared/dates.js';
 import { INVOICE_META_FIELDS, checkPhone, cleanText } from '../../shared/validate.js';
 import * as W from '../repositories/places.js';
 import * as CR from '../repositories/credit.js';
@@ -368,10 +368,10 @@ export function createInvoiceService({ shopRepos, cache, clock, log = console })
       if (!reason) throw badRequest('Write why this bill is changed.', { fields: { reason: 'Write the reason.' } });
       const now = clock.now();
       const today = dayOf(now);
-      // GST: a bill goes into the return of its month, filed from the 1st of the next month. Only a bill of this month
-      // can still be changed here; after that, the return may be filed, and the change is a new bill or a credit or debit note.
-      if (inv.date.slice(0, 7) !== today.slice(0, 7)) {
-        throw conflict('edit_too_late', `Bill ${inv.number} is dated ${inv.date.split('-').reverse().join('-')}, in an earlier month, so it may already be in a filed GST return. It can't be changed here. For goods added, make a new bill. For a lower amount, cancel it and make a new one, or ask your accountant about a credit note.`);
+      // A bill can be changed up to 30 days after its date (the owner's choice, 2 Jan 2027; before, only in its own month).
+      // A bill of an earlier month may already be in a filed GST return: the page warns, and the change doesn't reach the return.
+      if (!canEditOn(inv.date, today)) {
+        throw conflict('edit_too_late', `Bill ${inv.number} is dated ${printDate(inv.date)}, more than ${EDIT_DAYS} days ago, so it can't be changed here. For goods added, make a new bill. For a lower amount, cancel it and make a new one, or ask your accountant about a credit note.`, { lastDay: lastEditDay(inv.date) });
       }
       if (inv.meta?.irn) throw conflict('edit_e_invoice', `Bill ${inv.number} has an e-invoice number (IRN), which can't be changed. Cancel the e-invoice on the e-invoice portal and this bill here, then make a new bill.`);
       // A product switched between counted and serial numbers since the bill: its stock and pieces would disagree.

@@ -62,3 +62,12 @@ export function quickRanges(today) {
     ['This financial year', `${fyStart}-04-01`, today],
   ];
 }
+
+/** Edit bill: a saved bill can be changed up to this many days after its date (the user's choice, 2 Jan 2027). */
+export const EDIT_DAYS = 30;
+/** The last day a bill of this date can be changed: its date plus EDIT_DAYS, India dates as YYYY-MM-DD. */
+export function lastEditDay(isoDate) {
+  const d = new Date(`${isoDate}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + EDIT_DAYS); return d.toISOString().slice(0, 10);
+}
+/** True when a bill of this date can still be changed today: from its date to the 30th day after it, both counted. */
+export const canEditOn = (isoDate, today) => today >= isoDate && today <= lastEditDay(isoDate);

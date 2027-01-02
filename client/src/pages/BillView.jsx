@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { get, post } from '../api.js';
 import { hashQuery } from '../App.jsx';
 import { formatQty, parseRupees } from '../../../shared/gst.js';
-import { dayOf, printDate } from '../../../shared/dates.js';
+import { EDIT_DAYS, canEditOn, dayOf, lastEditDay, printDate } from '../../../shared/dates.js';
 import { BackButton, ErrorBox, OkBox, StatusTag, todayIso, useLoad } from '../ui.jsx';
 import { useConfirm } from '../dialog.jsx';
 import StandardLayout from '../bill/StandardLayout.jsx';
@@ -74,7 +74,7 @@ function stockSummary(items) {
 
 /** Why Edit is not offered on a saved bill, or null when it is. */
 export function editBlock(inv, today) {
-  if (inv.date.slice(0, 7) !== today.slice(0, 7)) return 'This bill is from an earlier month, so it may already be in a filed GST return and can\'t be changed here. For goods added, make a new bill.';
+  if (!canEditOn(inv.date, today)) return `This bill is more than ${EDIT_DAYS} days old (the last day to change it was ${printDate(lastEditDay(inv.date))}), so it can't be changed here. For goods added, make a new bill.`;
   if (inv.meta?.irn) return 'This bill has an e-invoice number (IRN), which can\'t be changed. To change it, cancel the e-invoice and this bill, then make a new bill.';
   return null;
 }
